@@ -1,0 +1,17 @@
+# Videos and generated media never go in git
+egocentric_sample/
+proxies/
+*.mp4
+*.mp4.part
+# Local runtime state and secrets
+.env
+ls-data/
+.gstack/
+__pycache__/
+.pytest_cache/
+# Review app: accounts database, built web app, dependencies, exports, interrupted saves
+app.db
+web/node_modules/
+web/dist/
+exports/
+reviews/*.tmp

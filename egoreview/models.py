@@ -1,0 +1,107 @@
+"""Prediction file format: what any model (or a hand-written seed) writes for one video.
+
+Frames are 0-based integers in the original video, in half-open ranges
+[start_frame, end_frame).
+"""
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+Level = Literal["cycle", "episode", "subtask", "other"]
+
+
+class PredictedSegment(BaseModel):
+    level: Level
+    start_frame: int = Field(ge=0)
+    end_frame: int
+    text: str
+    confidence: float | None = None
+
+    @model_validator(mode="after")
+    def _end_after_start(self):
+        if self.end_frame <= self.start_frame:
+            raise ValueError(f"end_frame {self.end_frame} must be greater than start_frame {self.start_frame}")
+        return self
+
+
+class PredictionFile(BaseModel):
+    video_id: str
+    model: str
+    version: str
+    segments: list[PredictedSegment]
+
+
+# Reviews file: reviews/<video_id>.json, the one canonical record of reviewed labels.
+
+Status = Literal["pending", "approved", "rejected"]
+
+
+class Original(BaseModel):
+    start_frame: int
+    end_frame: int
+    text: str
+
+
+class Comment(BaseModel):
+    author: str
+    at: str
+    text: str
+
+
+class Provenance(BaseModel):
+    model: str
+    version: str
+    confidence: float | None = None
+
+
+class Review(BaseModel):
+    status: Status = "pending"
+    reviewer: str | None = None
+    reviewed_at: str | None = None
+    original: Original | None = None  # None for segments a reviewer added
+    derived_from: list[str] = []
+    comments: list[Comment] = []
+
+
+class Segment(BaseModel):
+    id: str
+    level: Level
+    parent_id: str | None = None
+    start_frame: int = Field(ge=0)
+    end_frame: int
+    text: str
+    provenance: Provenance
+    review: Review = Review()
+    validation_error: str | None = None
+
+    @model_validator(mode="after")
+    def _end_after_start(self):
+        if self.end_frame <= self.start_frame:
+            raise ValueError(f"{self.id}: end_frame {self.end_frame} must be greater than start_frame {self.start_frame}")
+        return self
+
+
+class VideoInfo(BaseModel):
+    video_id: str
+    fps: float
+    num_frames: int
+
+
+class PredictionSet(BaseModel):
+    file: str
+    model: str
+    version: str
+
+
+class ReviewFile(BaseModel):
+    video: VideoInfo
+    prediction_set: PredictionSet | None = None
+    revision: int = 0  # 0 = built from predictions, never saved; each save writes revision + 1
+    saved_at: str | None = None
+    saved_by: str | None = None
+    segments: list[Segment]
+
+
+def live(segments: list[Segment]) -> list[Segment]:
+    """Segments the hierarchy rules apply to. Rejected segments stay in the file but are ignored (eng review D5)."""
+    return [s for s in segments if s.review.status != "rejected"]

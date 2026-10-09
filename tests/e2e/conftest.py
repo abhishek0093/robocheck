@@ -1,0 +1,103 @@
+"""A live review server on a temporary data folder, for the browser tests (eng review D9).
+
+The folder holds a 20 s synthetic ffmpeg clip (600 frames at 30 fps) as the proxy of video
+vid_00000, a hand-written prediction file, and a second video vid_00001 with no proxy. The built
+web app (web/dist) is linked in, so the tests drive the same page reviewers use.
+"""
+import json
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import uvicorn
+
+from egoreview.accounts import Accounts
+from egoreview.server import create_app
+
+REPO = Path(__file__).resolve().parents[2]
+VIDEO = "vid_00000"
+PREDICTION = {"video_id": VIDEO, "model": "seed-test", "version": "1", "segments": [
+    {"level": "cycle", "start_frame": 0, "end_frame": 600, "text": "Pack shirts"},
+    {"level": "episode", "start_frame": 0, "end_frame": 300, "text": "Pack one shirt"},
+    {"level": "subtask", "start_frame": 0, "end_frame": 90, "text": "Pick up a polybag"},
+    {"level": "subtask", "start_frame": 90, "end_frame": 180, "text": "Insert the shirt"},
+    {"level": "subtask", "start_frame": 180, "end_frame": 300, "text": "Seal the bag"},
+    {"level": "episode", "start_frame": 300, "end_frame": 600, "text": "Pack one shirt"},
+    {"level": "subtask", "start_frame": 300, "end_frame": 450, "text": "Pick up a polybag"},
+    {"level": "subtask", "start_frame": 450, "end_frame": 600, "text": "Insert the shirt"},
+]}
+
+
+class Clock:
+    def __init__(self):
+        self.t = time.time()
+
+    def __call__(self):
+        return self.t
+
+
+class LiveServer:
+    """uvicorn in a thread; stop() and start() again on the same port simulate a server restart."""
+
+    def __init__(self, app, port):
+        self.app, self.port = app, port
+        self.url = f"http://127.0.0.1:{port}"
+
+    def start(self):
+        self.server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=self.port, log_level="warning"))
+        self.thread = threading.Thread(target=self.server.run, daemon=True)
+        self.thread.start()
+        deadline = time.time() + 10
+        while not self.server.started:
+            if time.time() > deadline:
+                raise RuntimeError("review server did not start")
+            time.sleep(0.05)
+
+    def stop(self):
+        self.server.should_exit = True
+        self.thread.join(timeout=10)
+
+
+@pytest.fixture(scope="session")
+def clip(tmp_path_factory):
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("needs ffmpeg")
+    if not (REPO / "web" / "dist" / "index.html").exists():
+        pytest.skip("web app not built; run make install")
+    path = tmp_path_factory.mktemp("clip") / "clip.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                    "-i", "testsrc2=size=320x240:rate=30", "-frames:v", "600", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-g", "30", "-movflags", "+faststart", str(path)], check=True)
+    return path
+
+
+@pytest.fixture
+def server(tmp_path, clip):
+    for d in ("egocentric_sample", "proxies", "predictions", "web"):
+        (tmp_path / d).mkdir()
+    (tmp_path / "web" / "dist").symlink_to(REPO / "web" / "dist")
+    for vid in (VIDEO, "vid_00001"):
+        (tmp_path / "egocentric_sample" / f"{vid}.json").write_text(
+            json.dumps({"factory_id": "factory_t", "worker_id": "worker_t"}))
+    shutil.copy(clip, tmp_path / "proxies" / f"{VIDEO}.mp4")
+    (tmp_path / "proxies" / f"{VIDEO}.json").write_text(json.dumps({"num_frames": 600, "fps": 30.0}))
+    (tmp_path / "predictions" / f"{VIDEO}.seed-test.json").write_text(json.dumps(PREDICTION))
+
+    clock = Clock()
+    accounts = Accounts(tmp_path / "app.db", clock=clock)
+    accounts.add_user("ann", "pw-ann")
+    accounts.add_user("bo", "pw-bo")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    live = LiveServer(create_app(tmp_path, accounts), port)
+    live.start()
+    yield SimpleNamespace(url=live.url, root=tmp_path, clock=clock, live=live,
+                          reviews=tmp_path / "reviews" / f"{VIDEO}.json")
+    if live.thread.is_alive():
+        live.stop()

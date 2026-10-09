@@ -1,0 +1,93 @@
+// Guided-walk navigation (design D6) over the walk order the server computes, plus tree moves.
+import type { ReviewFile, Segment, WalkLevel } from "./types";
+
+export function byId(doc: ReviewFile): Map<string, Segment> {
+  return new Map(doc.segments.map((s) => [s.id, s]));
+}
+
+const byTime = (a: Segment, b: Segment) => a.start_frame - b.start_frame || a.end_frame - b.end_frame;
+
+/** Next (dir 1) or previous (dir -1) item in the walk. A selection outside the walk (say a rejected
+ *  segment) continues from its start: J goes to the first item at or after it, K to the last item
+ *  before it. An episode close-out row sits at its episode's end, after its subtasks. Stops at the
+ *  ends instead of wrapping. */
+export function step(walk: string[], doc: ReviewFile, current: string | null, dir: 1 | -1): string | null {
+  if (walk.length === 0) return null;
+  if (current === null) return dir === 1 ? walk[0] : walk[walk.length - 1];
+  const i = walk.indexOf(current);
+  if (i >= 0) return walk[Math.min(walk.length - 1, Math.max(0, i + dir))];
+  const segs = byId(doc);
+  const at = segs.get(current)?.start_frame ?? 0;
+  const inWalk = new Set(walk);
+  const isCloseOut = (s: Segment) =>
+    s.level === "episode" && doc.segments.some((c) => c.parent_id === s.id && inWalk.has(c.id));
+  const keys = walk.map((id) => {
+    const s = segs.get(id)!;
+    return isCloseOut(s) ? s.end_frame : s.start_frame;
+  });
+  if (dir === 1) return walk[keys.findIndex((k) => k >= at)] ?? walk[walk.length - 1];
+  const before = keys.map((k, n) => (k < at ? n : -1)).filter((n) => n >= 0);
+  return before.length ? walk[before[before.length - 1]] : walk[0];
+}
+
+/** The next pending item after the current one in walk order, wrapping once around the video. */
+export function nextPending(walk: string[], doc: ReviewFile, current: string | null): string | null {
+  const segs = byId(doc);
+  const from = current === null ? -1 : walk.indexOf(current);
+  for (let k = 1; k <= walk.length; k++) {
+    const id = walk[(from + k + walk.length) % walk.length];
+    if (segs.get(id)?.review.status === "pending") return id;
+  }
+  return null;
+}
+
+export function firstChild(doc: ReviewFile, id: string): string | null {
+  const kids = doc.segments.filter((s) => s.parent_id === id && s.review.status !== "rejected").sort(byTime);
+  return kids[0]?.id ?? null;
+}
+
+export function children(doc: ReviewFile, id: string | null, level: Segment["level"]): Segment[] {
+  return doc.segments.filter((s) => s.level === level && s.parent_id === id).sort(byTime);
+}
+
+export function ancestors(doc: ReviewFile, id: string | null): Segment[] {
+  const segs = byId(doc);
+  const out: Segment[] = [];
+  let cur = id ? segs.get(id) : undefined;
+  while (cur?.parent_id) {
+    cur = segs.get(cur.parent_id);
+    if (cur) out.unshift(cur);
+  }
+  return out;
+}
+
+export function walkLevelFor(level: Segment["level"]): WalkLevel {
+  return level === "other" ? "subtask" : level;
+}
+
+/** The zoom-strip window (design D3): the selected episode ±5 s; a subtask shows its episode; a cycle
+ *  shows itself. Returns frames and the level of the blocks to draw. */
+export function zoomWindow(doc: ReviewFile, selected: Segment | null) {
+  const pad = Math.round(5 * doc.video.fps);
+  const segs = byId(doc);
+  let anchor = selected;
+  if (selected?.level === "subtask" && selected.parent_id) anchor = segs.get(selected.parent_id) ?? selected;
+  const level: Segment["level"] = anchor?.level === "cycle" ? "episode" : "subtask";
+  const from = Math.max(0, (anchor?.start_frame ?? 0) - pad);
+  const to = Math.min(doc.video.num_frames, (anchor?.end_frame ?? Math.min(doc.video.num_frames, 60 * doc.video.fps)) + pad);
+  return { from, to, level, anchor };
+}
+
+/** Frames for "+": about 2 s at the playhead, inside the parent, before the next same-level segment. */
+export function addRange(doc: ReviewFile, level: Segment["level"], parentId: string | null, playhead: number) {
+  const segs = byId(doc);
+  const parent = parentId ? segs.get(parentId) : undefined;
+  const limit = Math.min(
+    parent ? parent.end_frame : doc.video.num_frames,
+    ...doc.segments
+      .filter((s) => s.level === level && s.review.status !== "rejected" && s.start_frame > playhead)
+      .map((s) => s.start_frame),
+  );
+  const end = Math.min(playhead + Math.round(2 * doc.video.fps), limit);
+  return end > playhead ? { start_frame: playhead, end_frame: end } : null;
+}

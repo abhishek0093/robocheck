@@ -1,0 +1,50 @@
+import type { Edit, ReviewFile, Snapshot, VideoItem } from "./types";
+
+export class ApiError extends Error {
+  constructor(public status: number, public detail: unknown) {
+    super(typeof detail === "string" ? detail : ((detail as { message?: string })?.message ?? `HTTP ${status}`));
+  }
+}
+
+let signedOut: () => void = () => {};
+
+/** Any 401 sends the reviewer back to sign-in; unsaved edits are lost (accepted shortcut, eng D6). */
+export function onSignedOut(handler: () => void) {
+  signedOut = handler;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "Server not responding");
+  }
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (res.status === 401 && path !== "/api/login") {
+    signedOut();
+    throw new ApiError(401, "Sign in again");
+  }
+  if (!res.ok) throw new ApiError(res.status, data?.detail ?? `Server error ${res.status}`);
+  return data as T;
+}
+
+export const api = {
+  login: (username: string, password: string) => request<{ username: string }>("POST", "/api/login", { username, password }),
+  logout: () => request<null>("POST", "/api/logout"),
+  me: () => request<{ username: string | null }>("GET", "/api/me"),
+  videos: () => request<VideoItem[]>("GET", "/api/videos"),
+  open: (id: string) => request<Snapshot>("GET", `/api/videos/${encodeURIComponent(id)}`),
+  apply: (doc: ReviewFile, edit: Edit) =>
+    request<Snapshot>("POST", `/api/videos/${encodeURIComponent(doc.video.video_id)}/apply`, { doc, edit }),
+  save: (doc: ReviewFile, baseRevision: number, overwrite = false) =>
+    request<Snapshot>("PUT", `/api/videos/${encodeURIComponent(doc.video.video_id)}`, {
+      doc, base_revision: baseRevision, overwrite,
+    }),
+  proxyUrl: (id: string) => `/api/videos/${encodeURIComponent(id)}/proxy`,
+};

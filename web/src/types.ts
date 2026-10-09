@@ -1,0 +1,73 @@
+// Mirrors egoreview/models.py (ReviewFile) and egoreview/reviews.py (view). Python owns the rules.
+
+export type Level = "cycle" | "episode" | "subtask" | "other";
+export type Status = "pending" | "approved" | "rejected";
+export type WalkLevel = "cycle" | "episode" | "subtask";
+
+export interface Segment {
+  id: string;
+  level: Level;
+  parent_id: string | null;
+  start_frame: number;
+  end_frame: number;
+  text: string;
+  provenance: { model: string; version: string; confidence: number | null };
+  review: {
+    status: Status;
+    reviewer: string | null;
+    reviewed_at: string | null;
+    original: { start_frame: number; end_frame: number; text: string } | null;
+    derived_from: string[];
+    comments: { author: string; at: string; text: string }[];
+  };
+  validation_error: string | null;
+}
+
+export interface ReviewFile {
+  video: { video_id: string; fps: number; num_frames: number };
+  prediction_set: { file: string; model: string; version: string } | null;
+  revision: number;
+  saved_at: string | null;
+  saved_by: string | null;
+  segments: Segment[];
+}
+
+export interface View {
+  labels: Record<string, string>;
+  edited: Record<string, boolean>;
+  walk: Record<WalkLevel, string[]>;
+  counts: Record<WalkLevel, [number, number]>;
+  children: Record<string, [number, number]>;
+  errors: number;
+  first_pending: string | null;
+}
+
+export interface Snapshot {
+  doc: ReviewFile;
+  view: View;
+}
+
+export type Edit =
+  | { op: "set_status"; id: string; status: Status }
+  | { op: "set_text"; id: string; text: string }
+  | { op: "comment"; id: string; text: string }
+  | { op: "set_bounds"; id: string; start_frame: number; end_frame: number }
+  | { op: "add"; level: Level; start_frame: number; end_frame: number; text: string }
+  | { op: "split"; id: string; at_frame: number };
+
+export interface VideoItem {
+  video_id: string;
+  factory_id: string | null;
+  worker_id: string | null;
+  clip: string;
+  problem: string | null;
+  revision: number;
+  counts: Record<WalkLevel, [number, number]> | null;
+}
+
+export const LEVEL_NAMES: Record<Level, string> = {
+  cycle: "Cycle",
+  episode: "Episode",
+  subtask: "Subtask",
+  other: "Other",
+};

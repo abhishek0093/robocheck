@@ -1,0 +1,53 @@
+/* Design tokens from DESIGN.md (2026-10-09). Light chrome around a dark stage; no dark mode by design. */
+:root {
+  --chrome-ground: #E8EDE9;
+  --chrome-field: #F6F8F6;
+  --chrome-hover: #DCE3DE;
+  --chrome-rule: #C6CFC9;
+  --chrome-edge: #7A877F;
+  --row-selected: #D6E2F8;
+  --ink-1: #17201B;
+  --ink-2: #44504A;
+  --ink-3: #56635B;
+
+  --stage-well: #111213;
+  --stage-ground: #1B1C1D;
+  --stage-lane: #26282A;
+  --stage-segment: #33363A;
+  --stage-rule: #4A4D52;
+  --stage-ink-1: #ECEDEE;
+  --stage-ink-2: #A7ABB0;
+
+  --accent: #1B54C0;
+  --accent-hover: #16479F;
+  --on-accent: #FFFFFF;
+  --accent-on-dark: #78A6FF;
+
+  --pending: #4A5560;
+  --approved: #16693A;
+  --rejected: #AE2318;
+  --error: #855300;
+  --approved-tint: #DDEBE1;
+  --rejected-tint: #F6E0DD;
+  --error-tint: #F6E8CF;
+  --pending-dark: #B4B9BE;
+  --approved-dark: #62C985;
+  --rejected-dark: #FF8F85;
+  --error-dark: #EDB24A;
+
+  --lane-pending: #A7ABB0;
+  --lane-approved: #5A7E64;
+  --lane-rejected: #B85C52;
+  --lane-error: #EDB24A;
+
+  --sans: "IBM Plex Sans", sans-serif;
+  --mono: "IBM Plex Mono", monospace;
+  --ease-out: cubic-bezier(.2, .7, .3, 1);
+
+  --outline-w: 280px;
+  --editor-w: 340px;
+}
+
+@media (max-width: 1439px) {
+  :root { --outline-w: 240px; --editor-w: 300px; }
+}

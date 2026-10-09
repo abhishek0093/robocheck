@@ -1,0 +1,136 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { formatFrame } from "./frames";
+import { Glyph, STATUS_WORD } from "./Glyph";
+import { ancestors } from "./nav";
+import { LEVEL_NAMES, type ReviewFile, type Segment, type View } from "./types";
+
+export interface EditorHandle {
+  focusText: () => void;
+  focusComment: () => void;
+}
+
+interface Props {
+  doc: ReviewFile;
+  view: View;
+  seg: Segment | null;
+  disabled: boolean;
+  blocked: string | null;
+  onStatus: (status: "approved" | "rejected") => void;
+  onText: (text: string) => void;
+  onComment: (text: string) => void;
+  onSetStart: () => void;
+  onSetEnd: () => void;
+}
+
+export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const commentRef = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState(p.seg?.text ?? "");
+  const [comment, setComment] = useState("");
+
+  useEffect(() => setDraft(p.seg?.text ?? ""), [p.seg?.id, p.seg?.text]);
+  useEffect(() => setComment(""), [p.seg?.id]);
+
+  useImperativeHandle(ref, () => ({
+    focusText: () => textRef.current?.focus(),
+    focusComment: () => commentRef.current?.focus(),
+  }));
+
+  if (!p.seg) {
+    return <aside className="editor" aria-label="Selected segment"><p className="meta">Select a segment in the outline or the lanes.</p></aside>;
+  }
+  const s = p.seg;
+  const label = p.view.labels[s.id];
+  const edited = p.view.edited[s.id];
+  const original = s.review.original;
+  const chain = ancestors(p.doc, s.id);
+  const fps = p.doc.video.fps;
+  const [done, total] = p.view.children[s.id] ?? [0, 0];
+
+  function commitText() {
+    if (draft !== s.text) p.onText(draft);
+  }
+
+  return (
+    <aside className="editor" aria-label="Selected segment">
+      <div className="crumb">
+        {chain.length === 0 ? <span>&nbsp;</span> : chain.map((a, i) => (
+          <span key={a.id}>{i > 0 && " › "}{LEVEL_NAMES[a.level]} <span className="mono">{p.view.labels[a.id]}</span></span>
+        ))}
+      </div>
+      <h2 className="ehead">
+        {s.level === "other" ? "Other" : <>{LEVEL_NAMES[s.level]} <span className="mono">{label}</span></>}
+      </h2>
+      <div className="statusline">
+        <Glyph name={s.review.status} /><span className="word">{STATUS_WORD[s.review.status]}</span>
+        {edited && <><span className="sep">·</span><Glyph name="edited" /><span>Edited</span></>}
+        {s.review.reviewer && <span className="meta">· {s.review.reviewer}</span>}
+      </div>
+      {s.validation_error && (
+        <div className="msg err" role="note"><Glyph name="error" /><span>{s.validation_error}</span></div>
+      )}
+      {p.blocked && (
+        <div className="msg err" role="alert"><Glyph name="error" /><span>{p.blocked}</span></div>
+      )}
+      <div className="meta">
+        From <span className="mono">{s.provenance.model}</span>
+        {s.provenance.version && <> · {s.provenance.version}</>}
+        {s.provenance.confidence !== null && <> · confidence <span className="mono">{s.provenance.confidence.toFixed(2)}</span></>}
+        {s.review.derived_from.length > 0 && <> · split from <span className="mono">{s.review.derived_from.join(", ")}</span></>}
+      </div>
+      <div className="frames">
+        <label>Start</label>
+        <div className="field"><span className="f">f</span>{formatFrame(s.start_frame)}</div>
+        <button className="btn" onClick={p.onSetStart} disabled={p.disabled}><kbd>[</kbd> to playhead</button>
+        <label>End</label>
+        <div className="field"><span className="f">f</span>{formatFrame(s.end_frame)}</div>
+        <button className="btn" onClick={p.onSetEnd} disabled={p.disabled}><kbd>]</kbd> to playhead</button>
+        <label>Length</label>
+        <div className="meta"><span className="mono">{((s.end_frame - s.start_frame) / fps).toFixed(2)}</span> s</div>
+        <span />
+      </div>
+      {original && (original.start_frame !== s.start_frame || original.end_frame !== s.end_frame) && (
+        <div className="orig">Original frames: <s className="mono">{formatFrame(original.start_frame)}–{formatFrame(original.end_frame)}</s></div>
+      )}
+      <div>
+        <label className="sr-only" htmlFor="desc">{s.level === "episode" ? "Task name" : "Description"}</label>
+        <textarea id="desc" ref={textRef} rows={3} value={draft} disabled={p.disabled}
+          placeholder={s.level === "episode" ? "Task name" : "Describe what happens"}
+          onChange={(e) => setDraft(e.target.value)} onBlur={commitText}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitText(); e.currentTarget.blur(); }
+            if (e.key === "Escape") { e.preventDefault(); setDraft(s.text); requestAnimationFrame(() => textRef.current?.blur()); }
+          }} />
+        {original && original.text !== s.text && <div className="orig">Original: <s>{original.text}</s></div>}
+      </div>
+      {s.level === "episode" && total > 0 && (
+        <div className="closeout-note">
+          Episode <span className="mono">{label}</span> · <span className="num">{done}</span><span className="dimnum">/{total}</span> subtasks decided · Approve episode? <kbd>A</kbd>
+        </div>
+      )}
+      <div className="actions">
+        <button className="btn primary" onClick={() => p.onStatus("approved")} disabled={p.disabled}>Approve <kbd>A</kbd></button>
+        <button className="btn reject" onClick={() => p.onStatus("rejected")} disabled={p.disabled}>Reject <kbd>R</kbd></button>
+      </div>
+      <section className="comments" aria-label="Comments">
+        {s.review.comments.map((c, i) => (
+          <div className="comment" key={i}>
+            <div className="who">{c.author} · <span className="mono">{c.at.slice(11, 16)}</span></div>
+            <p>{c.text}</p>
+          </div>
+        ))}
+        <label className="sr-only" htmlFor="comment">Add a comment</label>
+        <input id="comment" ref={commentRef} className="comment-input" placeholder="Add a comment (C), Enter to post"
+          value={comment} disabled={p.disabled} onChange={(e) => setComment(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && comment.trim()) { p.onComment(comment.trim()); setComment(""); }
+            if (e.key === "Escape") e.currentTarget.blur();
+          }} />
+      </section>
+      <div className="keys">
+        <span><kbd>J</kbd><kbd>K</kbd> next / previous</span><span><kbd>N</kbd> next pending</span><span><kbd>?</kbd> all keys</span>
+      </div>
+    </aside>
+  );
+});
+

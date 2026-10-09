@@ -1,0 +1,232 @@
+"""Review server API on a temporary data folder (no real videos)."""
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from egoreview import cli
+from egoreview.accounts import SESSION_SECONDS, Accounts
+from egoreview.server import create_app
+
+NUM_FRAMES = 900
+PRED = {"video_id": "v1", "model": "m", "version": "1", "segments": [
+    {"level": "episode", "start_frame": 0, "end_frame": 300, "text": "Pack one shirt"},
+    {"level": "subtask", "start_frame": 0, "end_frame": 100, "text": "Pick up a polybag"},
+    {"level": "subtask", "start_frame": 100, "end_frame": 200, "text": "Insert the shirt"},
+]}
+
+
+class Clock:
+    t = 1_000_000.0
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def env(tmp_path):
+    for d in ("egocentric_sample", "proxies", "predictions"):
+        (tmp_path / d).mkdir()
+
+    def add_video(video_id, proxy=True, sidecar=True, empty=False):
+        (tmp_path / "egocentric_sample" / f"{video_id}.json").write_text(
+            json.dumps({"factory_id": "factory_002", "worker_id": "worker_007"}))
+        (tmp_path / "egocentric_sample" / f"{video_id}.mp4").write_bytes(b"" if empty else b"x")
+        if proxy:
+            (tmp_path / "proxies" / f"{video_id}.mp4").write_bytes(bytes(range(256)) * 40)
+        if sidecar:
+            (tmp_path / "proxies" / f"{video_id}.json").write_text(json.dumps({"num_frames": NUM_FRAMES, "fps": 30.0}))
+
+    add_video("v1")
+    (tmp_path / "predictions" / "v1.m.json").write_text(json.dumps(PRED))
+    clock = Clock()
+    accounts = Accounts(tmp_path / "app.db", clock=clock)
+    accounts.add_user("ann", "pw-ann")
+    accounts.add_user("bo", "pw-bo")
+    app = create_app(tmp_path, accounts)
+    return SimpleNamespace(root=tmp_path, add_video=add_video, clock=clock, app=app)
+
+
+def signed_in(env, user="ann"):
+    client = TestClient(env.app)
+    r = client.post("/api/login", json={"username": user, "password": f"pw-{user}"})
+    assert r.status_code == 200
+    return client
+
+
+def opened(client, video_id="v1"):
+    r = client.get(f"/api/videos/{video_id}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def sub_id(body, start):
+    return next(s["id"] for s in body["doc"]["segments"] if s["level"] == "subtask" and s["start_frame"] == start)
+
+
+# ---------------------------------------------------------------- sign-in
+
+def test_wrong_password_is_refused_with_the_screen_message(env):
+    r = TestClient(env.app).post("/api/login", json={"username": "ann", "password": "nope"})
+    assert r.status_code == 401 and r.json()["detail"] == "Username or password is wrong"
+
+
+def test_api_needs_a_session_and_sessions_end_after_12_hours(env):
+    assert TestClient(env.app).get("/api/videos").status_code == 401
+    client = signed_in(env)
+    assert client.get("/api/me").json() == {"username": "ann"}
+    env.clock.t += SESSION_SECONDS + 1
+    assert client.get("/api/me").json() == {"username": None}
+    assert client.get("/api/videos").status_code == 401
+
+
+def test_logout_ends_the_session(env):
+    client = signed_in(env)
+    client.post("/api/logout")
+    assert client.get("/api/me").json() == {"username": None}
+    assert client.get("/api/videos").status_code == 401
+
+
+# ---------------------------------------------------------------- opening videos
+
+def test_unsaved_video_opens_as_revision_zero_from_predictions(env):
+    body = opened(signed_in(env))
+    assert body["doc"]["revision"] == 0 and len(body["doc"]["segments"]) == 3
+    assert body["view"]["first_pending"] == sub_id(body, 0)
+
+
+@pytest.mark.parametrize("video_id", ["nope", "..%2F.env", "..%2Fapp"])
+def test_unknown_or_path_like_ids_are_not_found(env, video_id):
+    client = signed_in(env)
+    assert client.get(f"/api/videos/{video_id}").status_code == 404
+    assert client.get(f"/api/videos/{video_id}/proxy").status_code == 404
+
+
+def test_problem_videos_are_listed_with_their_reason(env):
+    env.add_video("v2", proxy=False, sidecar=False, empty=True)
+    env.add_video("v3", sidecar=False)
+    listed = {v["video_id"]: v for v in signed_in(env).get("/api/videos").json()}
+    assert listed["v1"]["problem"] is None
+    assert "empty (0 bytes)" in listed["v2"]["problem"]
+    assert "Run make proxies" in listed["v3"]["problem"]
+    r = signed_in(env).get("/api/videos/v3")
+    assert r.status_code == 409 and "make proxies" in r.json()["detail"]["message"]
+
+
+def test_video_without_predictions_opens_empty(env):
+    env.add_video("v4")
+    body = opened(signed_in(env), "v4")
+    assert body["doc"]["segments"] == [] and body["view"]["first_pending"] is None
+
+
+def test_several_prediction_files_show_an_error_instead_of_crashing(env):
+    (env.root / "predictions" / "v1.other.json").write_text(json.dumps(PRED))
+    r = signed_in(env).get("/api/videos/v1")
+    assert r.status_code == 409 and "several prediction files" in r.json()["detail"]["message"]
+
+
+@pytest.mark.parametrize("content", ["<<<<<<< HEAD\n{", json.dumps({"video": {"video_id": "v1"}})])
+def test_damaged_reviews_file_blocks_the_video_and_its_save(env, content):
+    client = signed_in(env)
+    body = opened(client)
+    (env.root / "reviews").mkdir()
+    (env.root / "reviews" / "v1.json").write_text(content)
+    r = client.get("/api/videos/v1")
+    assert r.status_code == 409 and "reviews/v1.json can't be read" in r.json()["detail"]["message"]
+    r = client.put("/api/videos/v1", json={"doc": body["doc"], "base_revision": 0, "overwrite": True})
+    assert r.status_code == 409
+    assert (env.root / "reviews" / "v1.json").read_text() == content
+
+
+def test_proxy_supports_byte_ranges_for_seeking(env):
+    r = signed_in(env).get("/api/videos/v1/proxy", headers={"Range": "bytes=100-199"})
+    assert r.status_code == 206 and r.headers["content-range"] == f"bytes 100-199/{256 * 40}"
+    assert TestClient(env.app).get("/api/videos/v1/proxy").status_code == 401
+
+
+# ---------------------------------------------------------------- edits
+
+def test_apply_returns_the_new_document_and_view(env):
+    client = signed_in(env)
+    body = opened(client)
+    edit = {"op": "set_status", "id": sub_id(body, 0), "status": "approved"}
+    r = client.post("/api/videos/v1/apply", json={"doc": body["doc"], "edit": edit})
+    assert r.status_code == 200
+    s = next(s for s in r.json()["doc"]["segments"] if s["id"] == edit["id"])
+    assert s["review"]["status"] == "approved" and s["review"]["reviewer"] == "ann"
+    assert r.json()["view"]["counts"]["subtask"] == [1, 2]
+
+
+def test_blocked_and_malformed_edits_return_their_message(env):
+    client = signed_in(env)
+    body = opened(client)
+    blocked = {"op": "set_bounds", "id": sub_id(body, 0), "start_frame": 0, "end_frame": 350}
+    r = client.post("/api/videos/v1/apply", json={"doc": body["doc"], "edit": blocked})
+    assert r.status_code == 422 and r.json()["detail"] == "Extend Episode –.1 first"
+    r = client.post("/api/videos/v1/apply", json={"doc": body["doc"], "edit": {"op": "set_bounds", "id": sub_id(body, 0)}})
+    assert r.status_code == 422 and r.json()["detail"].startswith("Malformed edit")
+
+
+def test_documents_for_another_video_or_frame_count_are_refused(env):
+    client = signed_in(env)
+    doc = opened(client)["doc"]
+    other = json.loads(json.dumps(doc))
+    other["video"]["video_id"] = "v9"
+    edit = {"op": "comment", "id": doc["segments"][0]["id"], "text": "x"}
+    assert client.post("/api/videos/v1/apply", json={"doc": other, "edit": edit}).status_code == 422
+    other = json.loads(json.dumps(doc))
+    other["video"]["num_frames"] = 5
+    assert client.put("/api/videos/v1", json={"doc": other, "base_revision": 0}).status_code == 422
+
+
+# ---------------------------------------------------------------- saving
+
+def test_save_writes_the_next_revision_atomically(env):
+    client = signed_in(env)
+    body = opened(client)
+    r = client.put("/api/videos/v1", json={"doc": body["doc"], "base_revision": 0})
+    assert r.status_code == 200 and r.json()["doc"]["revision"] == 1
+    saved = json.loads((env.root / "reviews" / "v1.json").read_text())
+    assert saved["revision"] == 1 and saved["saved_by"] == "ann" and saved["saved_at"]
+    assert not (env.root / "reviews" / "v1.json.tmp").exists()
+    assert opened(client)["doc"]["revision"] == 1  # reopening loads the latest revision
+    assert signed_in(env).get("/api/videos").json()[0]["revision"] == 1
+
+
+def test_second_save_on_a_stale_revision_conflicts_until_overwrite(env):
+    ann, bo = signed_in(env, "ann"), signed_in(env, "bo")
+    doc_ann, doc_bo = opened(ann)["doc"], opened(bo)["doc"]
+    assert ann.put("/api/videos/v1", json={"doc": doc_ann, "base_revision": 0}).status_code == 200
+    r = bo.put("/api/videos/v1", json={"doc": doc_bo, "base_revision": 0})
+    assert r.status_code == 409
+    assert r.json()["detail"]["conflict"]["revision"] == 1 and r.json()["detail"]["conflict"]["saved_by"] == "ann"
+    r = bo.put("/api/videos/v1", json={"doc": doc_bo, "base_revision": 0, "overwrite": True})
+    assert r.status_code == 200 and r.json()["doc"]["revision"] == 2 and r.json()["doc"]["saved_by"] == "bo"
+
+
+# ---------------------------------------------------------------- startup
+
+def test_review_command_binds_localhost_and_bootstraps_the_first_account(env, monkeypatch, tmp_path):
+    root = tmp_path / "fresh"
+    root.mkdir()
+    calls = []
+    monkeypatch.setattr(cli, "ROOT", root)
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: calls.append(kw))
+    monkeypatch.delenv("REVIEW_USERNAME", raising=False)
+    monkeypatch.delenv("REVIEW_PASSWORD", raising=False)
+    with pytest.raises(SystemExit, match="REVIEW_USERNAME and REVIEW_PASSWORD"):
+        cli.cmd_review(SimpleNamespace(port=8000))
+    monkeypatch.setenv("REVIEW_USERNAME", "lead")
+    monkeypatch.setenv("REVIEW_PASSWORD", "secret")
+    cli.cmd_review(SimpleNamespace(port=8123))
+    assert calls == [{"host": "127.0.0.1", "port": 8123, "log_level": "warning"}]
+    assert Accounts(root / "app.db").verify("lead", "secret")
+
+
+def test_unknown_api_paths_are_404_even_with_the_web_app_built(env):
+    (env.root / "web" / "dist" / "assets").mkdir(parents=True)
+    (env.root / "web" / "dist" / "index.html").write_text("<!doctype html><title>egoreview</title>")
+    client = TestClient(create_app(env.root, env.app.state.accounts))
+    assert client.get("/api/nope").status_code == 404
+    assert "egoreview" in client.get("/videos/v1").text

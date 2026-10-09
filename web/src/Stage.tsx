@@ -1,0 +1,317 @@
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { formatFrame, frameAt, playRange, timecode, timeOf } from "./frames";
+import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
+import { slide } from "./motion";
+import { zoomWindow } from "./nav";
+import type { ReviewFile, Segment, View } from "./types";
+
+export interface PlayerHandle {
+  playSegment: (seg: Segment) => void;
+  toggle: () => void;
+  step: (frames: number) => void;
+}
+
+interface Props {
+  src: string;
+  doc: ReviewFile;
+  view: View;
+  selected: Segment | null;
+  loop: boolean;
+  playhead: number;
+  onPlayhead: (frame: number) => void;
+  onSelect: (id: string) => void;
+  onBounds: (id: string, start: number, end: number) => void;
+  banner: ReactNode;
+  toast: ReactNode;
+}
+
+type FrameCallbackVideo = HTMLVideoElement & {
+  requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number;
+  cancelVideoFrameCallback?: (handle: number) => void;
+};
+
+export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
+  const videoRef = useRef<FrameCallbackVideo>(null);
+  const rangeRef = useRef<{ id: string; from: number; to: number } | null>(null);
+  const loopRef = useRef(p.loop);
+  // The frame on screen. While playing, the decoder can run a frame ahead of what is presented, so
+  // pausing snaps the player back to this frame, and stepping and [ ] count from it.
+  const shownRef = useRef<number | null>(null);
+  const [ready, setReady] = useState(false);
+  const [spinner, setSpinner] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const fps = p.doc.video.fps;
+  const lastFrameTime = p.doc.video.num_frames / fps;
+
+  loopRef.current = p.loop;
+
+  // When the selected segment's bounds are edited, playback and replay follow the new range.
+  const sel = p.selected;
+  useEffect(() => {
+    if (!sel || rangeRef.current?.id !== sel.id) return;
+    rangeRef.current = { id: sel.id, ...playRange(sel.start_frame, sel.end_frame, fps, p.doc.video.num_frames) };
+  }, [sel?.id, sel?.start_frame, sel?.end_frame, fps, p.doc.video.num_frames]);
+
+  // Pause at the padded end (design D13), checked on every presented frame. timeupdate is a coarse backup.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    let handle = 0;
+    const atEnd = (t: number) => {
+      const r = rangeRef.current;
+      if (!r || t < r.to - 0.5 / fps) return;
+      if (loopRef.current) v.currentTime = r.from;
+      else v.pause();
+    };
+    const show = (f: number) => {
+      shownRef.current = f;
+      p.onPlayhead(f);
+    };
+    const onFrame = (_: number, meta: { mediaTime: number }) => {
+      show(frameAt(meta.mediaTime, fps));
+      atEnd(meta.mediaTime);
+      if (!v.paused) handle = v.requestVideoFrameCallback!(onFrame);
+    };
+    const onPlay = () => {
+      if (v.requestVideoFrameCallback) handle = v.requestVideoFrameCallback(onFrame);
+    };
+    const onTime = () => {
+      if (!v.requestVideoFrameCallback) {
+        show(frameAt(v.currentTime, fps));
+        atEnd(v.currentTime);
+      }
+    };
+    const onSettled = () => {
+      setSpinner(false);
+      clearTimeout(spinTimer);
+      if (v.paused) show(frameAt(v.currentTime, fps));
+    };
+    const onPause = () => {
+      const shown = shownRef.current;
+      if (shown !== null && frameAt(v.currentTime, fps) !== shown) v.currentTime = timeOf(shown, fps);
+      else onSettled();
+    };
+    let spinTimer = 0;
+    const onWaiting = () => {
+      clearTimeout(spinTimer);
+      spinTimer = window.setTimeout(() => setSpinner(true), 300);
+    };
+    v.addEventListener("play", onPlay);
+    v.addEventListener("timeupdate", onTime);
+    v.addEventListener("seeked", onSettled);
+    v.addEventListener("playing", onSettled);
+    v.addEventListener("pause", onPause);
+    v.addEventListener("waiting", onWaiting);
+    v.addEventListener("seeking", onWaiting);
+    return () => {
+      clearTimeout(spinTimer);
+      if (handle && v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(handle);
+      v.removeEventListener("play", onPlay);
+      v.removeEventListener("timeupdate", onTime);
+      v.removeEventListener("seeked", onSettled);
+      v.removeEventListener("playing", onSettled);
+      v.removeEventListener("pause", onPause);
+      v.removeEventListener("waiting", onWaiting);
+      v.removeEventListener("seeking", onWaiting);
+    };
+  }, [fps, p.onPlayhead]);
+
+  useImperativeHandle(ref, () => ({
+    playSegment(seg) {
+      const v = videoRef.current;
+      if (!v) return;
+      rangeRef.current = { id: seg.id, ...playRange(seg.start_frame, seg.end_frame, fps, p.doc.video.num_frames) };
+      v.currentTime = rangeRef.current.from;
+      void v.play().catch(() => {});
+    },
+    toggle() {
+      const v = videoRef.current;
+      const r = rangeRef.current;
+      if (!v) return;
+      if (!v.paused) return v.pause();
+      if (r && (v.currentTime >= r.to - 0.5 / fps || v.currentTime < r.from)) v.currentTime = r.from;
+      void v.play().catch(() => {});
+    },
+    step(frames) {
+      const v = videoRef.current;
+      if (!v) return;
+      v.pause();
+      const from = shownRef.current ?? frameAt(v.currentTime, fps);
+      const target = Math.min(p.doc.video.num_frames - 1, Math.max(0, from + frames));
+      shownRef.current = target;
+      v.currentTime = timeOf(target, fps);
+    },
+  }), [fps, p.doc.video.num_frames]);
+
+  const tc = timecode(p.playhead, fps);
+  return (
+    <main className="stage" aria-label="Video">
+      {p.banner}
+      <div className="video">
+        <video ref={videoRef} src={p.src} preload="auto" muted playsInline
+          onLoadedData={() => setReady(true)}
+          onError={() => setVideoError("The proxy could not be played. Run make proxies, then Reload.")} />
+        {!ready && !videoError && <div className="stage-msg">Loading video…</div>}
+        {videoError && <div className="stage-msg error"><Glyph name="error" />{videoError}</div>}
+        {spinner && ready && <div className="spinner" aria-label="Loading" />}
+        {p.toast}
+      </div>
+      <div className="fbar">
+        <span className="tc"><span className="lead">{tc.lead}</span>{tc.rest}</span>
+        <span className="fr">frame <b>{formatFrame(p.playhead)}</b> / {formatFrame(p.doc.video.num_frames)}</span>
+        {p.loop && <span className="loop-on">Loop on</span>}
+        <span className="hint"><kbd>Space</kbd> play · <kbd>L</kbd> loop · <kbd>←</kbd><kbd>→</kbd> step</span>
+      </div>
+      <Lanes doc={p.doc} selected={p.selected} playhead={p.playhead} onSelect={p.onSelect} />
+      <ZoomStrip doc={p.doc} view={p.view} selected={p.selected} playhead={p.playhead} fps={fps}
+        lastFrameTime={lastFrameTime} onSelect={p.onSelect} onBounds={p.onBounds} />
+    </main>
+  );
+});
+
+/** Rejected segments draw underneath, so the live segments that replaced them stay readable. */
+function rejectedFirst(segs: Segment[]): Segment[] {
+  return [...segs].sort((a, b) => Number(b.review.status === "rejected") - Number(a.review.status === "rejected"));
+}
+
+function blockClass(s: Segment, selected: Segment | null) {
+  const flagged = s.validation_error !== null;
+  return `${flagged ? "error" : s.review.status}${s.level === "other" ? " other" : ""}${selected?.id === s.id ? " sel" : ""}`;
+}
+
+function Lanes({ doc, selected, playhead, onSelect }: {
+  doc: ReviewFile; selected: Segment | null; playhead: number; onSelect: (id: string) => void;
+}) {
+  const n = doc.video.num_frames;
+  const pct = (f: number) => `${(f / n) * 100}%`;
+  const lanes: [string, Segment[]][] = [
+    ["Cycle + other", doc.segments.filter((s) => s.level === "cycle" || s.level === "other")],
+    ["Episode", doc.segments.filter((s) => s.level === "episode")],
+    ["Subtask", doc.segments.filter((s) => s.level === "subtask")],
+  ];
+  return (
+    <>
+      <div className="lanes">
+        {lanes.map(([name, segs]) => (
+          <div className="lane" key={name}>
+            <span className="lname">{name}</span>
+            <div className="track">
+              {rejectedFirst(segs).map((s) => (
+                <button key={s.id} className={`blk ${blockClass(s, selected)}`} tabIndex={-1}
+                  style={{ left: pct(s.start_frame), width: pct(s.end_frame - s.start_frame) }}
+                  title={s.text} aria-label={s.text} onClick={() => onSelect(s.id)} />
+              ))}
+              <div className="ph" style={{ left: pct(playhead) }} />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="legend" aria-hidden="true">
+        <span><i className="lp" />Pending</span><span><i className="la" />Approved</span>
+        <span><i className="lr" />Rejected</span><span><i className="le" />Error</span><span>Half height: other</span>
+      </div>
+    </>
+  );
+}
+
+function ZoomStrip({ doc, view, selected, playhead, fps, lastFrameTime, onSelect, onBounds }: {
+  doc: ReviewFile; view: View; selected: Segment | null; playhead: number; fps: number; lastFrameTime: number;
+  onSelect: (id: string) => void; onBounds: (id: string, start: number, end: number) => void;
+}) {
+  const { from, to, level, anchor } = zoomWindow(doc, selected);
+  const span = Math.max(1, to - from);
+  const pct = (f: number) => `${((f - from) / span) * 100}%`;
+  const stripRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const prevFrom = useRef(from);
+  const [drag, setDrag] = useState<{ id: string; start: number; end: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (contentRef.current && from !== prevFrom.current) slide(contentRef.current, Math.sign(from - prevFrom.current));
+    prevFrom.current = from;
+  }, [from]);
+
+  const blocks = rejectedFirst(doc.segments.filter((s) => s.level === level && s.end_frame > from && s.start_frame < to));
+  const tickStep = span > 90 * fps ? 30 * fps : span > 30 * fps ? 10 * fps : 5 * fps;
+  const ticks: number[] = [];
+  const edge = span * 0.04; // a tick label centred closer than this to an edge would be cut off
+  for (let f = Math.ceil(from / tickStep) * tickStep; f < to; f += tickStep) if (f - from > edge && to - f > edge) ticks.push(f);
+
+  const frameAtX = (clientX: number) => {
+    const rect = stripRef.current!.getBoundingClientRect();
+    return Math.round(from + ((clientX - rect.left) / rect.width) * span);
+  };
+
+  // Drag an edge of the selected segment; the edit is sent on release and may be blocked (design D14).
+  function startDrag(e: PointerEvent, seg: Segment, edge: "start" | "end") {
+    e.stopPropagation();
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    const move = (ev: globalThis.PointerEvent) => {
+      const f = Math.min(doc.video.num_frames, Math.max(0, frameAtX(ev.clientX)));
+      setDrag(edge === "start"
+        ? { id: seg.id, start: Math.min(f, seg.end_frame - 1), end: seg.end_frame }
+        : { id: seg.id, start: seg.start_frame, end: Math.max(f, seg.start_frame + 1) });
+    };
+    const up = (ev: globalThis.PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      const f = Math.min(doc.video.num_frames, Math.max(0, frameAtX(ev.clientX)));
+      const start = edge === "start" ? Math.min(f, seg.end_frame - 1) : seg.start_frame;
+      const end = edge === "end" ? Math.max(f, seg.start_frame + 1) : seg.end_frame;
+      setDrag(null);
+      if (start !== seg.start_frame || end !== seg.end_frame) onBounds(seg.id, start, end);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  const handles = (seg: Segment) => (
+    <>
+      <span className="handle start" role="slider" aria-label="Drag start" aria-valuenow={seg.start_frame}
+        onPointerDown={(e) => startDrag(e, seg, "start")} />
+      <span className="handle end" role="slider" aria-label="Drag end" aria-valuenow={seg.end_frame}
+        onPointerDown={(e) => startDrag(e, seg, "end")} />
+    </>
+  );
+  const range = selected ? playRange(selected.start_frame, selected.end_frame, fps, doc.video.num_frames) : null;
+  const anchorSelected = anchor && selected && anchor.id === selected.id && anchor.level !== level;
+
+  return (
+    <div className="zoom" ref={stripRef} aria-label="Zoomed timeline">
+      <div ref={contentRef} className="zcontent">
+        <div className="zruler">
+          {ticks.map((f) => {
+            const t = timecode(f, fps);
+            return <span key={f} className="tick" style={{ left: pct(f) }}><span className="lead">{t.lead}</span>{t.rest.replace(/\.\d+$/, "")}</span>;
+          })}
+          {anchor && (
+            <div className={`anchor${anchorSelected ? " sel" : ""}`} onClick={() => onSelect(anchor.id)}
+              style={{ left: pct(drag?.id === anchor.id ? drag.start : anchor.start_frame),
+                       width: pct(from + (drag?.id === anchor.id ? drag.end - drag.start : anchor.end_frame - anchor.start_frame)) }}>
+              {anchorSelected && handles(anchor)}
+            </div>
+          )}
+        </div>
+        {blocks.map((s) => {
+          const d = drag?.id === s.id ? drag : null;
+          const start = d ? d.start : s.start_frame;
+          const end = d ? d.end : s.end_frame;
+          return (
+            <div key={s.id} className={`zblk ${blockClass(s, selected)}`} onClick={() => onSelect(s.id)}
+              style={{ left: pct(start), width: pct(from + end - start) }}>
+              <span className="zlab"><Glyph name={glyphFor(s.review.status, s.validation_error !== null)} title={STATUS_WORD[glyphFor(s.review.status, s.validation_error !== null)]} /><span className="mono">{view.labels[s.id]}</span></span>
+              {selected?.id === s.id && handles(s)}
+            </div>
+          );
+        })}
+        {range && (
+          <>
+            <div className="pad" style={{ left: pct(range.from * fps), width: pct(from + selected!.start_frame - range.from * fps) }} />
+            <div className="pad" style={{ left: pct(selected!.end_frame), width: pct(from + Math.min(range.to, lastFrameTime) * fps - selected!.end_frame) }} />
+          </>
+        )}
+        <div className="zph" style={{ left: pct(playhead) }} />
+      </div>
+    </div>
+  );
+}

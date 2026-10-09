@@ -1,0 +1,161 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
+import { scrollRowIntoView } from "./motion";
+import { ancestors } from "./nav";
+import { LEVEL_NAMES, type ReviewFile, type Segment, type View, type WalkLevel } from "./types";
+
+interface Props {
+  doc: ReviewFile;
+  view: View;
+  selected: string | null;
+  chip: WalkLevel;
+  onChip: (level: WalkLevel) => void;
+  onSelect: (id: string) => void;
+  onAdd: () => void;
+  onReload: () => void;
+}
+
+interface Row {
+  key: string;
+  seg: Segment;
+  depth: number;
+  closeOut?: boolean;
+  hasKids: boolean;
+  open: boolean;
+}
+
+const CHIPS: [WalkLevel, string][] = [["cycle", "Cycles"], ["episode", "Episodes"], ["subtask", "Subtasks"]];
+const DEPTH_OPEN: Record<WalkLevel, number> = { cycle: 0, episode: 1, subtask: 2 };
+const byTime = (a: Segment, b: Segment) => a.start_frame - b.start_frame || a.end_frame - b.end_frame;
+
+export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onReload }: Props) {
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const treeRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => setToggled({}), [chip]);
+
+  const kids = useMemo(() => {
+    const m = new Map<string | null, Segment[]>();
+    for (const s of doc.segments) {
+      // A parentless episode or subtask sits at the top level, in time order with cycles and others.
+      const key = s.level === "cycle" || s.level === "other" ? null : s.parent_id;
+      m.set(key, [...(m.get(key) ?? []), s]);
+    }
+    for (const list of m.values()) list.sort(byTime);
+    return m;
+  }, [doc]);
+
+  const forcedOpen = useMemo(() => new Set(ancestors(doc, selected).map((a) => a.id)), [doc, selected]);
+
+  const rows = useMemo(() => {
+    const out: Row[] = [];
+    const visit = (s: Segment, depth: number) => {
+      const children = kids.get(s.id) ?? [];
+      const open = children.length > 0 && (forcedOpen.has(s.id) || (toggled[s.id] ?? depth < DEPTH_OPEN[chip]));
+      out.push({ key: s.id, seg: s, depth, hasKids: children.length > 0, open });
+      if (!open) return;
+      children.forEach((c) => visit(c, depth + 1));
+      if (s.level === "episode" && chip === "subtask" && children.length > 0)
+        out.push({ key: `${s.id}-closeout`, seg: s, depth: depth + 1, closeOut: true, hasKids: false, open: false });
+    };
+    (kids.get(null) ?? []).forEach((s) => visit(s, 0));
+    return out;
+  }, [kids, toggled, chip, forcedOpen]);
+
+  // In the subtask walk an episode is reached on its close-out row (design D6), so that row is the selected one.
+  const isSelected = (r: Row) =>
+    r.seg.id === selected && (r.closeOut || !rows.some((x) => x.closeOut && x.seg.id === selected));
+
+  useEffect(() => {
+    const tree = treeRef.current;
+    const row = tree?.querySelector<HTMLElement>("[aria-selected='true']");
+    if (tree && row) scrollRowIntoView(tree, row);
+  }, [selected, rows]);
+
+  function onTreeKey(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const i = rows.findIndex(isSelected);
+    const next = rows[Math.min(rows.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)))];
+    if (next) onSelect(next.seg.id);
+  }
+
+  const counts = useMemo(() => {
+    const c: Record<WalkLevel, number> = { cycle: 0, episode: 0, subtask: 0 };
+    for (const s of doc.segments) if (s.level !== "other") c[s.level] += 1;
+    return c;
+  }, [doc]);
+
+  return (
+    <nav className="outline" aria-label="Outline">
+      <div className="chips" role="group" aria-label="Level">
+        {CHIPS.map(([level, name], i) => (
+          <button key={level} className={`chip${chip === level ? " on" : ""}`} aria-pressed={chip === level}
+            disabled={counts[level] === 0} onClick={() => onChip(level)} title={`${name} (${i + 1})`}>
+            {name}{counts[level] === 0 && " (0)"}
+          </button>
+        ))}
+      </div>
+      {doc.segments.length === 0 ? (
+        <div className="empty">
+          <p>No predictions yet</p>
+          <div className="actions">
+            <button className="btn" onClick={onReload}>Reload</button>
+            <button className="btn" onClick={onAdd}>Add segment at playhead <kbd>+</kbd></button>
+          </div>
+        </div>
+      ) : (
+        <div className="tree" role="tree" aria-label="Segments in time order" ref={treeRef} onKeyDown={onTreeKey}>
+          {rows.map((r) => (
+            <OutlineRow key={r.key} row={r} view={view} selected={isSelected(r)}
+              onToggle={(id, open) => setToggled((t) => ({ ...t, [id]: open }))} onSelect={onSelect} />
+          ))}
+        </div>
+      )}
+    </nav>
+  );
+}
+
+function OutlineRow({ row, view, selected, onSelect, onToggle }: {
+  row: Row; view: View; selected: boolean;
+  onSelect: (id: string) => void; onToggle: (id: string, open: boolean) => void;
+}) {
+  const s = row.seg;
+  const label = view.labels[s.id];
+  const fullName = s.level === "other" ? "Other" : `${LEVEL_NAMES[s.level]} ${label}`;
+  const flagged = s.validation_error !== null;
+  const glyph = glyphFor(s.review.status, flagged);
+  const common = {
+    role: "treeitem", "aria-level": row.depth + 1, "aria-selected": selected, tabIndex: selected ? 0 : -1,
+    onClick: () => onSelect(s.id),
+    style: { ["--d" as string]: row.depth },
+  } as const;
+
+  if (row.closeOut) {
+    const [done, total] = view.children[s.id] ?? [0, 0];
+    return (
+      <div {...common} className={`row closeout${selected ? " selected" : ""}`}
+        aria-label={`${fullName}, ${done} of ${total} subtasks decided, approve episode with A`}>
+        <span className="rname">{label}</span><span>·</span>
+        <span className="num">{done}</span><span className="dimnum">/{total} decided</span>
+        <kbd className="closeout-key" title="Approve episode">A</kbd>
+      </div>
+    );
+  }
+  const statusWord = flagged ? `${STATUS_WORD[s.review.status]}, error: ${s.validation_error}` : STATUS_WORD[s.review.status];
+  return (
+    <div {...common} aria-expanded={row.hasKids ? row.open : undefined} className={`row ${s.review.status}${flagged ? " flagged" : ""}${selected ? " selected" : ""}`}
+      aria-label={`${fullName}, ${s.text}, ${statusWord}${view.edited[s.id] ? ", edited" : ""}`}>
+      {row.hasKids ? (
+        <button className="tw" tabIndex={-1} aria-label={row.open ? "Collapse" : "Expand"}
+          onClick={(e) => { e.stopPropagation(); onToggle(s.id, !row.open); }}>
+          {row.open ? "▾" : "▸"}
+        </button>
+      ) : <span className="tw" />}
+      <Glyph name={glyph} title={flagged ? "Error" : STATUS_WORD[s.review.status]} />
+      <span className="rname">{s.level === "cycle" || s.level === "other" ? fullName : label}</span>
+      <span className="rtext">{s.text || <em className="meta">No description</em>}</span>
+      {view.edited[s.id] && <Glyph name="edited" title="Edited" />}
+    </div>
+  );
+}

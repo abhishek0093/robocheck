@@ -1,0 +1,37 @@
+# All commands run in the egoreview conda env. Settings come from .env (copy .env.example).
+ENV := conda run --no-capture-output -n egoreview
+include .env
+export
+
+.PHONY: install test test-e2e proxies review export ls-start ls-setup
+
+install:
+	$(ENV) python -m pip install -r requirements.txt
+	cd web && $(ENV) npm ci --no-fund --no-audit && $(ENV) npm run build
+
+test:
+	$(ENV) python -m pytest -q -m "not e2e"
+	cd web && $(ENV) npm test
+
+test-e2e:
+	$(ENV) python -m playwright install chromium
+	$(ENV) python -m pytest -q -m e2e
+
+proxies:
+	$(ENV) python -m egoreview.cli proxy
+
+review:
+	$(ENV) python -m egoreview.cli review
+
+export:
+	$(ENV) python -m egoreview.cli export
+
+ls-start:
+	@echo "Starting Label Studio at $(LABEL_STUDIO_URL) (login details in .env)"
+	@LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED=true LABEL_STUDIO_LOCAL_FILES_DOCUMENT_ROOT=$(CURDIR) \
+	$(ENV) label-studio start --port 8080 --data-dir $(CURDIR)/ls-data --no-browser \
+	  --username $(LABEL_STUDIO_USERNAME) --password $(LABEL_STUDIO_PASSWORD) \
+	  --user-token $(LABEL_STUDIO_USER_TOKEN) --enable-legacy-api-token
+
+ls-setup:
+	$(ENV) python -m egoreview.cli ls-setup
