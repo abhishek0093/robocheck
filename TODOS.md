@@ -6,13 +6,13 @@
 
 **What:** Add per-video claims in the custom review app with a Release button and automatic expiry after 30 minutes without saves.
 
-**Why:** v1 has no claims, so two reviewers on the same video can silently overwrite each other once a team shares one instance.
+**Why:** v1 has no claims, so two reviewers can work on the same video at once. The save-time revision check (review-screen eng review D3) stops a silent overwrite, but the second reviewer only learns of the collision at Save. They must then choose Overwrite or Reload, and one of them loses that session's work.
 
-**Context:** v1 ships with no claims and last save wins (eng review D11, 2026-10-08); each segment's `review.reviewer` already records who saved it. Start in the custom app's video list and save path. Trigger: a second reviewer starts working in the same instance. Only relevant if the Label Studio test fails and the custom app (Step 3b) is built.
+**Context:** v1 ships with no claims (eng review D11, 2026-10-08). Each save records `saved_by` and the revision, and each segment records `review.reviewer`. The server listens on 127.0.0.1 only (D4), so this matters once sharing exists (see "Opt-in network sharing") or several reviewers share one machine. Start in the review app's video list and save path (`egoreview/server.py`, `web/src/Review.tsx`). Trigger: a second reviewer starts working in the same instance.
 
 **Effort:** S
 **Priority:** P2
-**Depends on:** Step 3b custom app
+**Depends on:** None (the review app is built)
 
 ### Boundary-accuracy scores in the report
 
