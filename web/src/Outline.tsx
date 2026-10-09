@@ -140,7 +140,7 @@ function OutlineRow({ row, view, selected, onSelect, onToggle }: {
       <div {...common} className={`row closeout${selected ? " selected" : ""}`}
         aria-label={`${fullName}, ${done} of ${total} subtasks decided, approve episode with A`}>
         <span className="rname">{label}</span><span>·</span>
-        <span className="num">{done}</span><span className="dimnum">/{total} decided</span>
+        <span><span className="num">{done}</span><span className="dimnum">/{total} decided</span></span>
         <kbd className="closeout-key" title="Approve episode">A</kbd>
       </div>
     );
