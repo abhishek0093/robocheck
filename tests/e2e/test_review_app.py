@@ -157,3 +157,20 @@ def test_edit_while_the_server_is_down_shows_the_banner_and_retries(page: Page, 
     banner.get_by_role("button", name="Retry").click()
     expect(banner).to_have_count(0)
     expect(page.locator(".statusline .word")).to_have_text("Approved")
+
+
+def test_wrong_password_keeps_the_username_and_sign_out_returns_to_sign_in(page: Page, server):
+    page.goto(server.url)
+    page.get_by_label("Username").fill("ann")
+    page.get_by_label("Password").fill("not-the-password")
+    page.get_by_role("button", name="Sign in").click()
+    expect(page.get_by_role("alert")).to_have_text("Username or password is wrong")
+    expect(page.get_by_label("Username")).to_have_value("ann")
+    expect(page.get_by_label("Password")).to_have_value("")
+    page.get_by_label("Password").fill("pw-ann")
+    page.get_by_role("button", name="Sign in").click()
+    expect(page.get_by_role("button", name="Sign out")).to_be_visible()
+    page.get_by_role("button", name="Sign out").click()
+    expect(page.get_by_label("Password")).to_be_visible()
+    page.reload()
+    expect(page.get_by_label("Password")).to_be_visible()  # the session really ended
