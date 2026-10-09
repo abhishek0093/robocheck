@@ -163,6 +163,8 @@ main.stage { background: var(--stage-ground); color: var(--stage-ink-1); display
 .zblk.rejected { top: 50px; height: 8px; }
 .zblk.rejected .zlab { display: none; }
 .blk.sel, .zblk.sel { outline: 2px solid var(--accent-on-dark); outline-offset: 1px; z-index: 2; }
+/* In the zoom strip the selected block opens no stacking layer, so its label can sit above the playhead. */
+.zblk.sel { z-index: auto; }
 .ph { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--accent-on-dark); z-index: 3; pointer-events: none; }
 .legend { display: flex; gap: 16px; padding: 2px 16px 0 112px; color: var(--stage-ink-2); font-size: 13px; flex: none; }
 .legend i { display: inline-block; width: 18px; height: 12px; vertical-align: -1px; margin-right: 6px; }
@@ -178,6 +180,7 @@ main.stage { background: var(--stage-ground); color: var(--stage-ink-1); display
 .anchor.sel { background: var(--accent-on-dark); }
 .zblk { position: absolute; top: 26px; height: 32px; cursor: pointer; }
 .zlab {
+  z-index: 4;
   position: absolute; left: 4px; top: 6px; display: inline-flex; gap: 4px; align-items: center; padding: 0 4px;
   background: var(--stage-segment); font-size: 13px; color: var(--stage-ink-1); max-width: calc(100% - 8px); overflow: hidden; white-space: nowrap;
 }
