@@ -69,7 +69,10 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
   useEffect(() => {
     const tree = treeRef.current;
     const row = tree?.querySelector<HTMLElement>("[aria-selected='true']");
-    if (tree && row) scrollRowIntoView(tree, row);
+    if (!tree || !row) return;
+    scrollRowIntoView(tree, row);
+    // Roving focus: when the reviewer is moving through the tree with the keyboard, focus follows the selection.
+    if (tree.contains(document.activeElement) && document.activeElement !== row) row.focus({ preventScroll: true });
   }, [selected, rows]);
 
   function onTreeKey(e: KeyboardEvent<HTMLDivElement>) {
