@@ -1,4 +1,4 @@
-"""Review server: serves the web app, the proxies and the review API on 127.0.0.1 only (eng review D4).
+"""Review server: serves the web app, the videos and the review API on 127.0.0.1 only (eng review D4).
 
 The server keeps no per-reviewer state. Unsaved edits live in the page (design review D4); the page
 sends its working document with each edit, and Python applies the rules (eng D2). Save writes the
@@ -40,7 +40,7 @@ class Unavailable(Exception):
 
 
 def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> FastAPI:
-    videos_dir, proxies_dir = root / "egocentric_sample", root / "proxies"
+    videos_dir = root / "egocentric_sample"
     predictions_dir, reviews_dir, web_dir = root / "predictions", root / "reviews", root / "web" / "dist"
     accounts = accounts or Accounts(root / "app.db")
     app = FastAPI(title="egoreview", docs_url=None, redoc_url=None, openapi_url=None)
@@ -59,14 +59,13 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
         return videos_dir / f"{video_id}.json"
 
     def timing(video_id: str) -> dict:
-        proxy = proxies_dir / f"{video_id}.mp4"
         source = videos_dir / f"{video_id}.mp4"
-        if source.exists() and source.stat().st_size == 0 and not proxy.exists():
-            raise Unavailable(f"{source.name} is empty (0 bytes); re-download it, then run make proxies")
-        sidecar = video.read_sidecar(proxy) if proxy.exists() else None
-        if sidecar is None:
-            raise Unavailable("No playable proxy for this video yet. Run make proxies, then Reload")
-        return sidecar
+        if not source.exists() or source.stat().st_size == 0:
+            raise Unavailable(f"{source.name} is missing or empty (0 bytes); re-download it, then run make frames")
+        info = video.read_timing(source)
+        if info is None:
+            raise Unavailable("This video's frames are not checked yet. Run make frames, then Reload")
+        return info
 
     def reviews_path(video_id: str) -> Path:
         return reviews_dir / f"{video_id}.json"
@@ -106,7 +105,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
             raise HTTPException(422, "This document belongs to another video")
         info = timing(video_id)
         if doc.video.num_frames != info["num_frames"]:
-            raise HTTPException(422, "Frame count does not match this video's proxy; reload the video")
+            raise HTTPException(422, "Frame count does not match this video; reload the video")
         reviews.refresh(doc)
         return doc
 
@@ -154,13 +153,14 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
             raise unavailable(err) from err
         return {"doc": doc.model_dump(), "view": reviews.view(doc)}
 
-    @app.get("/api/videos/{video_id}/proxy")
-    def get_proxy(video_id: str, user: str = Depends(current_user)):
+    @app.get("/api/videos/{video_id}/video")
+    def get_video_file(video_id: str, user: str = Depends(current_user)):
+        """The original video file; FileResponse answers byte ranges, which seeking needs."""
         known(video_id)
-        proxy = proxies_dir / f"{video_id}.mp4"
-        if not proxy.exists():
-            raise HTTPException(404, "No proxy; run make proxies")
-        return FileResponse(proxy, media_type="video/mp4")
+        source = videos_dir / f"{video_id}.mp4"
+        if not source.exists():
+            raise HTTPException(404, f"{source.name} is missing; re-download it")
+        return FileResponse(source, media_type="video/mp4")
 
     @app.post("/api/videos/{video_id}/apply")
     def apply(video_id: str, body: ApplyRequest, user: str = Depends(current_user)):

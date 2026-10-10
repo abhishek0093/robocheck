@@ -1,9 +1,8 @@
-"""Where videos, proxies, predictions and reviews live, shared by the CLI and the review server."""
+"""Where videos, predictions and reviews live, shared by the CLI and the review server."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 VIDEOS = ROOT / "egocentric_sample"
-PROXIES = ROOT / "proxies"
 PREDICTIONS = ROOT / "predictions"
 REVIEWS = ROOT / "reviews"
 

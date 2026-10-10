@@ -1,10 +1,13 @@
-"""Proxy timing checks and sidecars, on synthetic clips made with ffmpeg at test time."""
+"""Timing checks and the frame counts stored in the metadata JSON, on synthetic clips made with ffmpeg at test time."""
+import json
 import shutil
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
-from egoreview.video import backfill_sidecar, check_timing, make_proxy, read_sidecar
+from egoreview import cli
+from egoreview.video import check_timing, read_timing, write_timing
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -16,19 +19,20 @@ def clip(path, *extra, frames=45):
     return path
 
 
-def test_constant_30fps_clip_gets_a_proxy_and_a_matching_sidecar(tmp_path):
-    src = clip(tmp_path / "src.mp4")
-    dst = tmp_path / "proxies" / "v.mp4"
-    dst.parent.mkdir()
-    assert make_proxy(src, dst) == 45
-    assert read_sidecar(dst) == {"num_frames": 45, "fps": 30.0}
+def test_checked_video_gets_its_frame_count_added_to_its_metadata(tmp_path):
+    video = clip(tmp_path / "v.mp4")
+    (tmp_path / "v.json").write_text(json.dumps({"factory_id": "factory_002", "codec": "h264", "fps": 30.0}, indent=2))
+    assert read_timing(video) is None
+    assert write_timing(video) == 45
+    assert json.loads((tmp_path / "v.json").read_text()) == {
+        "factory_id": "factory_002", "codec": "h264", "fps": 30.0, "num_frames": 45}
+    assert read_timing(video) == {"num_frames": 45, "fps": 30.0}
 
 
-def test_existing_proxy_without_a_sidecar_is_backfilled(tmp_path):
-    proxy = clip(tmp_path / "v.mp4")
-    assert read_sidecar(proxy) is None
-    assert backfill_sidecar(proxy) == 45
-    assert read_sidecar(proxy) == {"num_frames": 45, "fps": 30.0}
+def test_video_without_metadata_gets_a_new_json(tmp_path):
+    video = clip(tmp_path / "v.mp4")
+    assert write_timing(video) == 45
+    assert json.loads((tmp_path / "v.json").read_text()) == {"fps": 30.0, "num_frames": 45}
 
 
 def test_clip_that_does_not_start_at_zero_is_refused(tmp_path):
@@ -44,8 +48,24 @@ def test_clip_with_uneven_frame_times_is_refused(tmp_path):
         check_timing(src)
 
 
-def test_empty_source_is_refused_before_encoding(tmp_path):
+def test_empty_video_is_refused_and_gets_no_json(tmp_path):
     src = tmp_path / "empty.mp4"
     src.write_bytes(b"")
     with pytest.raises(ValueError, match="0 bytes"):
-        make_proxy(src, tmp_path / "out.mp4")
+        write_timing(src)
+    assert not (tmp_path / "empty.json").exists()
+
+
+def test_frames_command_checks_new_videos_skips_checked_ones_and_reports_failures(tmp_path, monkeypatch, capsys):
+    clip(tmp_path / "new.mp4")
+    clip(tmp_path / "done.mp4")
+    (tmp_path / "done.json").write_text(json.dumps({"fps": 30.0, "num_frames": 7}))
+    (tmp_path / "empty.mp4").write_bytes(b"")
+    monkeypatch.setattr(cli, "VIDEOS", tmp_path)
+    assert cli.cmd_frames(SimpleNamespace(video_ids=[])) == 1
+    out = capsys.readouterr().out
+    assert "new: 45 frames, ready" in out
+    assert "done: frames already checked, skipped" in out
+    assert "empty: FAILED: empty.mp4 is empty (0 bytes)" in out
+    assert json.loads((tmp_path / "done.json").read_text())["num_frames"] == 7
+    assert cli.cmd_frames(SimpleNamespace(video_ids=["new", "done"])) == 0

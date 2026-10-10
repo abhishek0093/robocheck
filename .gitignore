@@ -1,6 +1,5 @@
 # Videos and generated media never go in git
 egocentric_sample/
-proxies/
 *.mp4
 *.mp4.part
 # Local runtime state and secrets
@@ -15,3 +14,4 @@ web/node_modules/
 web/dist/
 exports/
 reviews/*.tmp
+self_notes.txt

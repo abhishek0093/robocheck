@@ -26,17 +26,16 @@ class Clock:
 
 @pytest.fixture
 def env(tmp_path):
-    for d in ("egocentric_sample", "proxies", "predictions"):
+    for d in ("egocentric_sample", "predictions"):
         (tmp_path / d).mkdir()
 
-    def add_video(video_id, proxy=True, sidecar=True, empty=False):
-        (tmp_path / "egocentric_sample" / f"{video_id}.json").write_text(
-            json.dumps({"factory_id": "factory_002", "worker_id": "worker_007"}))
-        (tmp_path / "egocentric_sample" / f"{video_id}.mp4").write_bytes(b"" if empty else b"x")
-        if proxy:
-            (tmp_path / "proxies" / f"{video_id}.mp4").write_bytes(bytes(range(256)) * 40)
-        if sidecar:
-            (tmp_path / "proxies" / f"{video_id}.json").write_text(json.dumps({"num_frames": NUM_FRAMES, "fps": 30.0}))
+    def add_video(video_id, video=True, checked=True, empty=False):
+        meta = {"factory_id": "factory_002", "worker_id": "worker_007", "fps": 30.0}
+        if checked:
+            meta["num_frames"] = NUM_FRAMES
+        (tmp_path / "egocentric_sample" / f"{video_id}.json").write_text(json.dumps(meta))
+        if video:
+            (tmp_path / "egocentric_sample" / f"{video_id}.mp4").write_bytes(b"" if empty else bytes(range(256)) * 40)
 
     add_video("v1")
     (tmp_path / "predictions" / "v1.m.json").write_text(json.dumps(PRED))
@@ -100,18 +99,21 @@ def test_unsaved_video_opens_as_revision_zero_from_predictions(env):
 def test_unknown_or_path_like_ids_are_not_found(env, video_id):
     client = signed_in(env)
     assert client.get(f"/api/videos/{video_id}").status_code == 404
-    assert client.get(f"/api/videos/{video_id}/proxy").status_code == 404
+    assert client.get(f"/api/videos/{video_id}/video").status_code == 404
 
 
 def test_problem_videos_are_listed_with_their_reason(env):
-    env.add_video("v2", proxy=False, sidecar=False, empty=True)
-    env.add_video("v3", sidecar=False)
+    env.add_video("v2", checked=False, empty=True)
+    env.add_video("v3", checked=False)
+    env.add_video("v5", video=False)
     listed = {v["video_id"]: v for v in signed_in(env).get("/api/videos").json()}
     assert listed["v1"]["problem"] is None
     assert "empty (0 bytes)" in listed["v2"]["problem"]
-    assert "Run make proxies" in listed["v3"]["problem"]
+    assert "Run make frames" in listed["v3"]["problem"]
+    assert "v5.mp4 is missing" in listed["v5"]["problem"]
     r = signed_in(env).get("/api/videos/v3")
-    assert r.status_code == 409 and "make proxies" in r.json()["detail"]["message"]
+    assert r.status_code == 409 and "make frames" in r.json()["detail"]["message"]
+    assert signed_in(env).get("/api/videos/v5/video").status_code == 404
 
 
 def test_video_without_predictions_opens_empty(env):
@@ -139,10 +141,10 @@ def test_damaged_reviews_file_blocks_the_video_and_its_save(env, content):
     assert (env.root / "reviews" / "v1.json").read_text() == content
 
 
-def test_proxy_supports_byte_ranges_for_seeking(env):
-    r = signed_in(env).get("/api/videos/v1/proxy", headers={"Range": "bytes=100-199"})
+def test_original_video_supports_byte_ranges_for_seeking(env):
+    r = signed_in(env).get("/api/videos/v1/video", headers={"Range": "bytes=100-199"})
     assert r.status_code == 206 and r.headers["content-range"] == f"bytes 100-199/{256 * 40}"
-    assert TestClient(env.app).get("/api/videos/v1/proxy").status_code == 401
+    assert TestClient(env.app).get("/api/videos/v1/video").status_code == 401
 
 
 # ---------------------------------------------------------------- edits
@@ -222,6 +224,39 @@ def test_review_command_binds_localhost_and_bootstraps_the_first_account(env, mo
     cli.cmd_review(SimpleNamespace(port=8123))
     assert calls == [{"host": "127.0.0.1", "port": 8123, "log_level": "warning"}]
     assert Accounts(root / "app.db").verify("lead", "secret")
+
+
+def test_review_command_syncs_the_env_account_when_other_accounts_exist(env, monkeypatch, tmp_path, capsys):
+    # Regression: app.db already held "reviewer", so a new REVIEW_USERNAME in .env was silently ignored
+    root = tmp_path / "used"
+    root.mkdir()
+    Accounts(root / "app.db").add_user("reviewer", "old")
+    monkeypatch.setattr(cli, "ROOT", root)
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: None)
+    monkeypatch.delenv("REVIEW_USERNAME", raising=False)
+    monkeypatch.delenv("REVIEW_PASSWORD", raising=False)
+    cli.cmd_review(SimpleNamespace(port=8000))  # accounts exist, so no .env account is needed
+    monkeypatch.setenv("REVIEW_USERNAME", "lead")
+    monkeypatch.setenv("REVIEW_PASSWORD", "secret")
+    cli.cmd_review(SimpleNamespace(port=8000))
+    assert "reviewer account 'lead' from .env: created" in capsys.readouterr().out
+    monkeypatch.setenv("REVIEW_PASSWORD", "changed")
+    cli.cmd_review(SimpleNamespace(port=8000))
+    assert "reviewer account 'lead' from .env: password updated" in capsys.readouterr().out
+    cli.cmd_review(SimpleNamespace(port=8000))
+    assert "from .env" not in capsys.readouterr().out
+    accounts = Accounts(root / "app.db")
+    assert accounts.verify("lead", "changed") and not accounts.verify("lead", "secret")
+    assert accounts.verify("reviewer", "old")
+
+
+def test_password_update_ends_that_users_sessions_only(env):
+    accounts = env.app.state.accounts
+    ann, bo = accounts.start_session("ann"), accounts.start_session("bo")
+    assert accounts.sync_user("ann", "pw-ann") == "unchanged"
+    assert accounts.user_for(ann) == "ann"
+    assert accounts.sync_user("ann", "new") == "password updated"
+    assert accounts.user_for(ann) is None and accounts.user_for(bo) == "bo"
 
 
 def test_unknown_api_paths_are_404_even_with_the_web_app_built(env):

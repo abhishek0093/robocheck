@@ -1,7 +1,7 @@
 """A live review server on a temporary data folder, for the browser tests (eng review D9).
 
-The folder holds a 20 s synthetic ffmpeg clip (600 frames at 30 fps) as the proxy of video
-vid_00000, a hand-written prediction file, and a second video vid_00001 with no proxy. The built
+The folder holds a 20 s synthetic ffmpeg clip (600 frames at 30 fps) as video vid_00000, a
+hand-written prediction file, and a second video vid_00001 with no video file. The built
 web app (web/dist) is linked in, so the tests drive the same page reviewers use.
 """
 import json
@@ -78,14 +78,14 @@ def clip(tmp_path_factory):
 
 @pytest.fixture
 def server(tmp_path, clip):
-    for d in ("egocentric_sample", "proxies", "predictions", "web"):
+    for d in ("egocentric_sample", "predictions", "web"):
         (tmp_path / d).mkdir()
     (tmp_path / "web" / "dist").symlink_to(REPO / "web" / "dist")
-    for vid in (VIDEO, "vid_00001"):
-        (tmp_path / "egocentric_sample" / f"{vid}.json").write_text(
-            json.dumps({"factory_id": "factory_t", "worker_id": "worker_t"}))
-    shutil.copy(clip, tmp_path / "proxies" / f"{VIDEO}.mp4")
-    (tmp_path / "proxies" / f"{VIDEO}.json").write_text(json.dumps({"num_frames": 600, "fps": 30.0}))
+    (tmp_path / "egocentric_sample" / f"{VIDEO}.json").write_text(
+        json.dumps({"factory_id": "factory_t", "worker_id": "worker_t", "fps": 30.0, "num_frames": 600}))
+    (tmp_path / "egocentric_sample" / "vid_00001.json").write_text(
+        json.dumps({"factory_id": "factory_t", "worker_id": "worker_t"}))
+    shutil.copy(clip, tmp_path / "egocentric_sample" / f"{VIDEO}.mp4")
     (tmp_path / "predictions" / f"{VIDEO}.seed-test.json").write_text(json.dumps(PREDICTION))
 
     clock = Clock()

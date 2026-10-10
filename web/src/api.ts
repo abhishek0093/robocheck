@@ -46,5 +46,5 @@ export const api = {
     request<Snapshot>("PUT", `/api/videos/${encodeURIComponent(doc.video.video_id)}`, {
       doc, base_revision: baseRevision, overwrite,
     }),
-  proxyUrl: (id: string) => `/api/videos/${encodeURIComponent(id)}/proxy`,
+  videoUrl: (id: string) => `/api/videos/${encodeURIComponent(id)}/video`,
 };

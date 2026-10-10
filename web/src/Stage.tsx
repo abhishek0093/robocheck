@@ -150,7 +150,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
       <div className="video">
         <video ref={videoRef} src={p.src} preload="auto" muted playsInline
           onLoadedData={() => setReady(true)}
-          onError={() => setVideoError("The proxy could not be played. Run make proxies, then Reload.")} />
+          onError={() => setVideoError("This video could not be played. The sample videos are H.265: open the app in Chrome, Edge or Safari, then Reload.")} />
         {!ready && !videoError && <div className="stage-msg">Loading video…</div>}
         {videoError && <div className="stage-msg error"><Glyph name="error" />{videoError}</div>}
         {spinner && ready && <div className="spinner" aria-label="Loading" />}

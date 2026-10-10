@@ -11,32 +11,36 @@ You need:
 - ffmpeg (`brew install ffmpeg`)
 - Node.js in that environment (`conda install -n egoreview -c conda-forge nodejs`)
 
-The sample videos go in `egocentric_sample/`; `get_ego_data.ipynb` downloads them from Hugging Face.
+The sample videos go in `egocentric_sample/`; `get_ego_data.ipynb` downloads them from Hugging Face. The app plays these files directly. They are H.265, so use Chrome, Edge or Safari.
 
 ```bash
 cp .env.example .env    # set REVIEW_USERNAME and REVIEW_PASSWORD (letters and digits)
 make install            # Python dependencies, then builds the web app (web/dist)
-make proxies            # browser-playable 720p copies of every sample video, plus frame-count files
+make frames             # checks each video's timing and adds num_frames to its JSON (about 0.2 s per video)
 make review             # open http://127.0.0.1:8000 and sign in with the .env account
 ```
 
-The server listens on 127.0.0.1 only, so it is reachable from this machine and nowhere else. The first start creates the reviewer account from `.env`. To add more reviewers, run `conda run -n egoreview python -m egoreview.cli add-user NAME`, which asks for a password.
+The server listens on 127.0.0.1 only, so it is reachable from this machine and nowhere else. Every start makes the `.env` reviewer account match `.env`: it creates the account if it is missing, or sets its password to the `.env` value (ending that account's open sessions). To add more reviewers, run `conda run -n egoreview python -m egoreview.cli add-user NAME`, which asks for a password.
 
 ## Reviewing
 
 - **Opening a video.** Pick a video in the header. It opens on the first pending subtask.
-- **Playback.** Selecting a segment plays from 1 s before it to 0.5 s after it, then pauses.
+- **Playback.** Selecting a segment plays from 1 s before it to 0.5 s after it, then pauses. Space, the Play button under the video, or a click on the video plays or pauses. At the segment's end, play replays the segment.
+- **Moving the playhead.** ← and → step one frame (Shift: ten). Click the zoom strip's time ruler, or a lane between blocks, to jump there. After you move the playhead, play continues from there, past the segment's end if you are beyond it.
 - **Common keys:**
   - J and K walk the episode's subtasks, then its close-out row.
-  - A approves and R rejects.
+  - A approves, R rejects and U returns a segment to pending. No decision is final.
+  - I marks idle at the playhead: a span where nothing useful happens.
   - N jumps to the next pending segment.
   - `[` and `]` set the start and end to the playhead.
   - ⌘Z undoes.
   - ⌘S saves.
   - ? lists every key.
 - **Editing boundaries.** Drag a segment's edge on the zoom strip. An edit that breaks the hierarchy is blocked with the fix, for example "Extend Episode 1.1 first".
+- **Rejected segments.** Rejecting keeps the segment, hatched red. You can still select it (outline, lanes, zoom strip, or J/K when nothing replaced it), reshape it with `[` `]` or its edges, and press A to restore it. A restore that would overlap a live segment or leave its episode is blocked with the fix, for example "Would overlap Subtask 1.1.4; crop this one first". To keep part of a rejected span, crop it, then approve it.
+- **Idle.** Reject means "the prediction is wrong". For footage where nothing useful happens, press I: inside an episode it adds an approved idle subtask, and outside every cycle an idle other segment; stretch it with `[` `]`. Inside a cycle but between its episodes it asks you to extend an episode first. Idle subtasks are not exported as training rows. A new other segment (from `+` or I) stops before the next cycle or episode.
 - **Saving.** Each save writes the next revision of `reviews/<video_id>.json`, with who saved it and when. If someone else saved since you opened the video, you choose Overwrite or Reload. Nothing is overwritten silently.
-- **Exporting.** `make export` writes approved subtasks under approved episodes to `exports/<video_id>.jsonl`. It also prints how many approved subtasks it skipped and why.
+- **Exporting.** `make export` writes approved subtasks under approved episodes to `exports/<video_id>.jsonl`. It also prints how many approved subtasks it skipped and why, including idle ones.
 
 The design system is in `DESIGN.md`.
 
@@ -44,7 +48,7 @@ The design system is in `DESIGN.md`.
 
 - **`predictions/<video_id>.<model>.json`.** Model output, never modified. A video opens as revision 0 built from its one prediction file.
 - **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
-- **`proxies/<video_id>.mp4` and `.json`.** A frame-exact 720p proxy, and its verified frame count and fps.
+- **`egocentric_sample/<video_id>.mp4` and `.json`.** The original video and its metadata. `make frames` adds the verified `num_frames` and `fps` to the JSON, and creates the JSON for a video that came without one.
 
 ## Label format
 

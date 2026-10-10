@@ -46,23 +46,24 @@ def to_ls_prediction(pred: PredictionFile, num_frames: int) -> tuple[dict, list[
     return {"model_version": f"{pred.model} ({pred.version})", "result": results}, problems
 
 
-def build_task(video_id: str, proxy_rel_path: str, meta: dict, prediction: dict | None) -> dict:
+def build_task(video_id: str, video_rel_path: str, meta: dict, prediction: dict | None) -> dict:
     """One Label Studio task per video. Factory and worker become Data Manager columns for filtering."""
     clip = video_id.rsplit("_", 1)[-1]
     task = {"data": {
-        "video": f"/data/local-files/?d={proxy_rel_path}",
+        "video": f"/data/local-files/?d={video_rel_path}",
         "video_id": video_id,
-        "factory_id": meta["factory_id"],
-        "worker_id": meta["worker_id"],
+        # make frames creates a bare JSON for a video that came without metadata, so these can be missing.
+        "factory_id": meta.get("factory_id"),
+        "worker_id": meta.get("worker_id"),
         "num_frames": meta["num_frames"],
-        "title": f"{meta['factory_id']} / {meta['worker_id']} / clip {clip}",
+        "title": f"{meta.get('factory_id', '?')} / {meta.get('worker_id', '?')} / clip {clip}",
     }}
     if prediction is not None:
         task["predictions"] = [prediction]
     return task
 
 
-def setup_project(client, title: str, proxies_dir: Path, tasks: list[dict], replace: bool) -> dict:
+def setup_project(client, title: str, videos_dir: Path, tasks: list[dict], replace: bool) -> dict:
     """Create the project and local-file storage if missing, then import tasks.
 
     A video that already has a task is skipped unless replace is True, because
@@ -72,8 +73,8 @@ def setup_project(client, title: str, proxies_dir: Path, tasks: list[dict], repl
     if project is None:
         project = client.projects.create(title=title, label_config=LABEL_CONFIG)
         # Label Studio only serves /data/local-files/ paths that sit inside a project's local storage.
-        client.import_storage.local.create(project=project.id, path=str(proxies_dir.resolve()),
-                                           title="video proxies", use_blob_urls=True)
+        client.import_storage.local.create(project=project.id, path=str(videos_dir.resolve()),
+                                           title="videos", use_blob_urls=True)
     existing = {t.data.get("video_id"): t.id for t in client.tasks.list(project=project.id)}
     to_import, skipped = [], []
     for task in tasks:

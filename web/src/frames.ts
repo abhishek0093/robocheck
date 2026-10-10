@@ -1,4 +1,4 @@
-// Frame and time math. Proxies are constant frame rate from 0 (checked at proxy time, eng D10/D12),
+// Frame and time math. Videos are constant frame rate from 0 (checked by make frames, eng D10/D12),
 // so frame i covers [i/fps, (i+1)/fps).
 
 /** The frame shown at media time t (seconds). The epsilon absorbs float error such as 0.1 * 30. */

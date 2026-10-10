@@ -35,6 +35,18 @@ class Accounts:
         with self.lock, self.db:
             self.db.execute("INSERT INTO users VALUES (?, ?, ?)", (username, salt, _hash(password, salt)))
 
+    def sync_user(self, username: str, password: str) -> str:
+        """Make username sign in with password; a changed password ends that user's sessions."""
+        if self.verify(username, password):
+            return "unchanged"
+        with self.lock:
+            exists = self.db.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone() is not None
+        salt = secrets.token_bytes(16)
+        with self.lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO users VALUES (?, ?, ?)", (username, salt, _hash(password, salt)))
+            self.db.execute("DELETE FROM sessions WHERE username = ?", (username,))
+        return "password updated" if exists else "created"
+
     def verify(self, username: str, password: str) -> bool:
         with self.lock:
             row = self.db.execute("SELECT salt, hash FROM users WHERE username = ?", (username,)).fetchone()

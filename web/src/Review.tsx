@@ -320,7 +320,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         <>
           <Outline doc={doc} view={view} selected={selected} chip={chip} onChip={setChip} onSelect={(id) => select(id)}
             onAdd={() => run("add")} onReload={() => videoId && void doOpen(videoId)} />
-          <Stage ref={player} src={api.proxyUrl(doc.video.video_id)} doc={doc} view={view} selected={sel} loop={loop}
+          <Stage ref={player} src={api.videoUrl(doc.video.video_id)} doc={doc} view={view} selected={sel} loop={loop}
             playhead={playhead} onPlayhead={onPlayhead} onSelect={(id) => select(id)} banner={banner} toast={toastEl}
             onBounds={(id, start, end) => {
               const s = segs.get(id);
