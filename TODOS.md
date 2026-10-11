@@ -42,7 +42,127 @@
 **Priority:** P3
 **Depends on:** Review app server
 
+### Background export for segmentation training
+
+**What:** Export approved idle spans (idle subtasks and idle other segments) as background rows, flagged `idle: true`, for temporal action segmentation training.
+
+**Why:** Segmentation datasets keep non-action frames as a "background" class (Breakfast's SIL, GTEA's background); the review app now labels them but export skips them.
+
+**Context:** Idle is a structured flag on subtask and other segments (2026-10-10 plan, CEO decision C-8). `export_rows` counts idle subtasks under `skipped["idle"]`. Trigger: a model is trained on the exports.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Coverage meter per video
+
+**What:** Show what share of a video's frames are labelled as a task or as idle after review.
+
+**Why:** "Every frame accounted for" is the 10x version of a reviewed video; today a gap and a reviewed-but-empty span look the same.
+
+**Context:** Deferred by the 2026-10-10 CEO review (X5). Compute from approved segments in `reviews.view()`. Time inside a cycle but between its episodes counts as no task, not as a gap: the review app refuses to mark it idle for that reason (DX-16).
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** Idle label (done)
+
+### Merge two segments
+
+**What:** An explicit merge of two adjacent same-level segments into one human segment with `derived_from` both.
+
+**Why:** Models over-segment; today the reviewer rejects one and extends the other, which loses the link between them.
+
+**Context:** The data contract already allows merges (design doc :118). Deferred by the 2026-10-10 CEO review (X6).
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
+### Per-segment status history
+
+**What:** Keep each segment's status changes (who, when, from, to), not just the current decision.
+
+**Why:** Decisions are now reversible; the per-model report and audits want to see a rejection that was later restored.
+
+**Context:** Deferred by the 2026-10-10 CEO review (X7). Today `review.reviewer`/`reviewed_at` keep only the latest change.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
+### Prediction ghost layer with copy-to-labels
+
+**What:** Show the model's original segments as a read-only ghost layer under the reviewed ones, with a "copy to labels" action, instead of restoring a rejected prediction in place.
+
+**Why:** Restoring in place mixes "what the model said" and "what the reviewer decided" in one record; a ghost layer keeps predictions immutable and makes reclaiming a span one copy.
+
+**Context:** CEO F4 (2026-10-10 editable-decisions plan). Decide before the reviews file format is published, since it changes what a rejected segment means.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None
+
+### `egoreview report` and one real model run
+
+**What:** A report command with per-model correction counts (rejected, edited, split, approved as is), plus one real model run on factory002_worker007_00000 to fill it.
+
+**Why:** The review app exists to measure and improve models; today only hand-written seed predictions exist.
+
+**Context:** CEO F12. Count only segments that came from a prediction (`review.original` set) and keep split originals (named in a piece's `derived_from`) apart from outright rejections (CEO F9). Next after the editable-decisions plan.
+
+**Effort:** M
+**Priority:** P1
+**Depends on:** None
+
+### Edge snapping while dragging
+
+**What:** While dragging a zoom-strip edge, snap to a same-level live segment's edge within 4 px.
+
+**Why:** Cropping a rejected segment clear of its neighbour is the main restore fix; snapping makes the touching edge exact without frame stepping.
+
+**Context:** Design review DS-4c (2026-10-10). The crop guide already shows the overlap to clear.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### `egoreview review --root DIR`
+
+**What:** Serve a data folder other than the repo root, for fixture sandboxes such as `tests/fixtures/noisy-predictions.json`.
+
+**Why:** Manual QA on a fixture today needs a Python one-liner around `create_app(root=...)`.
+
+**Context:** DX-14 (2026-10-10). Videos are symlinked into the sandbox, never copied.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Cut the rule passes per edit from three to two
+
+**What:** A geometry edit runs the hierarchy rules three times: the server's `refresh` on the incoming document, `apply_edit`'s before pass on that same document, and the after pass. Reuse the first as the before pass.
+
+**Why:** Benchmark (2026-10-10): 151 segments take about 9 ms per edit, 1,510 about 0.5 s, which a long video will feel.
+
+**Context:** ENG-12. Profile again with the real model run's segment count first.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** `egoreview report` and one real model run
+
 ## Infrastructure
+
+### Getting started without `.env`
+
+**What:** A conda env create command in the README, and `-include .env` in the Makefile so `make test` runs before `.env` exists.
+
+**Why:** A new contributor's first `make test` should not fail on a missing file.
+
+**Context:** DX-17 (2026-10-10).
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
 
 ### CI for pytest, Vitest and Playwright
 

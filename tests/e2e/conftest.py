@@ -1,7 +1,9 @@
 """A live review server on a temporary data folder, for the browser tests (eng review D9).
 
 The folder holds a 20 s synthetic ffmpeg clip (600 frames at 30 fps) as video vid_00000, a
-hand-written prediction file, and a second video vid_00001 with no video file. The built
+hand-written prediction file, a second video vid_00001 with no video file, and the same clip as
+vid_00002 whose prediction leaves gaps (inside an episode, inside a cycle, after every cycle) for
+the idle tests, and the clip once more as vid_00003 with no prediction file (an empty outline). The built
 web app (web/dist) is linked in, so the tests drive the same page reviewers use.
 """
 import json
@@ -31,6 +33,17 @@ PREDICTION = {"video_id": VIDEO, "model": "seed-test", "version": "1", "segments
     {"level": "subtask", "start_frame": 300, "end_frame": 450, "text": "Pick up a polybag"},
     {"level": "subtask", "start_frame": 450, "end_frame": 600, "text": "Insert the shirt"},
 ]}
+GAPS = "vid_00002"
+GAPS_PREDICTION = {"video_id": GAPS, "model": "seed-test", "version": "1", "segments": [
+    {"level": "cycle", "start_frame": 0, "end_frame": 300, "text": "Pack shirts"},
+    {"level": "episode", "start_frame": 0, "end_frame": 120, "text": "Pack one shirt"},
+    {"level": "subtask", "start_frame": 0, "end_frame": 50, "text": "Pick up a polybag"},   # gap 50-80 in the episode
+    {"level": "subtask", "start_frame": 80, "end_frame": 120, "text": "Seal the bag"},     # gap 120-180 in the cycle
+    {"level": "episode", "start_frame": 180, "end_frame": 300, "text": "Pack one shirt"},
+    {"level": "subtask", "start_frame": 180, "end_frame": 300, "text": "Pick up a polybag"},  # 300-600: no cycle
+]}
+
+EMPTY = "vid_00003"
 
 
 class Clock:
@@ -86,6 +99,13 @@ def server(tmp_path, clip):
     (tmp_path / "egocentric_sample" / "vid_00001.json").write_text(
         json.dumps({"factory_id": "factory_t", "worker_id": "worker_t"}))
     shutil.copy(clip, tmp_path / "egocentric_sample" / f"{VIDEO}.mp4")
+    (tmp_path / "egocentric_sample" / f"{GAPS}.json").write_text(
+        json.dumps({"factory_id": "factory_t", "worker_id": "worker_t", "fps": 30.0, "num_frames": 600}))
+    shutil.copy(clip, tmp_path / "egocentric_sample" / f"{GAPS}.mp4")
+    (tmp_path / "predictions" / f"{GAPS}.seed-test.json").write_text(json.dumps(GAPS_PREDICTION))
+    (tmp_path / "egocentric_sample" / f"{EMPTY}.json").write_text(
+        json.dumps({"factory_id": "factory_t", "worker_id": "worker_t", "fps": 30.0, "num_frames": 600}))
+    shutil.copy(clip, tmp_path / "egocentric_sample" / f"{EMPTY}.mp4")
     (tmp_path / "predictions" / f"{VIDEO}.seed-test.json").write_text(json.dumps(PREDICTION))
 
     clock = Clock()

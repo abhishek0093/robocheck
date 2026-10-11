@@ -141,6 +141,35 @@ def test_damaged_reviews_file_blocks_the_video_and_its_save(env, content):
     assert (env.root / "reviews" / "v1.json").read_text() == content
 
 
+def test_cant_be_read_messages_say_where_and_why(env):
+    client = signed_in(env)
+    doc = opened(client)["doc"]
+    (env.root / "reviews").mkdir()
+    episode = next(s for s in doc["segments"] if s["level"] == "episode")
+    episode["idle"] = True
+    (env.root / "reviews" / "v1.json").write_text(json.dumps(doc))
+    message = client.get("/api/videos/v1").json()["detail"]["message"]
+    assert message == (f"reviews/v1.json can't be read: segment {episode['id']}: idle can only mark a subtask or an "
+                       "other segment, not an episode. Fix or move the file, then Reload")
+    (env.root / "reviews" / "v1.json").unlink()
+    pred = json.loads(json.dumps(PRED))
+    del pred["segments"][1]["end_frame"]
+    (env.root / "predictions" / "v1.m.json").write_text(json.dumps(pred))
+    message = client.get("/api/videos/v1").json()["detail"]["message"]
+    assert message == "predictions/v1.m.json can't be read: segment 2, end_frame: Field required"
+
+
+def test_a_reviews_file_that_is_not_text_blocks_only_its_video(env):
+    """Regression: a non-UTF-8 reviews file made /api/videos a 500, so no video could be opened."""
+    (env.root / "reviews").mkdir()
+    (env.root / "reviews" / "v1.json").write_bytes(b"\xff\xfe\x00 not text")
+    client = signed_in(env)
+    listed = client.get("/api/videos")
+    assert listed.status_code == 200
+    assert listed.json()[0]["problem"].startswith("reviews/v1.json can't be read: not UTF-8 text")
+    assert client.get("/api/videos/v1").status_code == 409
+
+
 def test_original_video_supports_byte_ranges_for_seeking(env):
     r = signed_in(env).get("/api/videos/v1/video", headers={"Range": "bytes=100-199"})
     assert r.status_code == 206 and r.headers["content-range"] == f"bytes 100-199/{256 * 40}"
@@ -170,6 +199,28 @@ def test_blocked_and_malformed_edits_return_their_message(env):
     assert r.status_code == 422 and r.json()["detail"].startswith("Malformed edit")
 
 
+def test_a_no_op_edit_reports_changed_false(env):
+    client = signed_in(env)
+    body = opened(client)
+    edit = {"op": "set_status", "id": sub_id(body, 0), "status": "approved"}
+    first = client.post("/api/videos/v1/apply", json={"doc": body["doc"], "edit": edit}).json()
+    assert first["changed"] is True
+    again = client.post("/api/videos/v1/apply", json={"doc": first["doc"], "edit": edit}).json()
+    assert again["changed"] is False and again["doc"] == first["doc"]
+
+
+def test_an_internal_error_is_a_500_not_a_malformed_edit(env, monkeypatch):
+    client = TestClient(env.app, raise_server_exceptions=False)
+    client.post("/api/login", json={"username": "ann", "password": "pw-ann"})
+    body = opened(client)
+
+    def broken(doc, edit, user):
+        raise KeyError("a bug")
+    monkeypatch.setattr("egoreview.reviews.apply_edit", broken)
+    r = client.post("/api/videos/v1/apply", json={"doc": body["doc"], "edit": {"op": "comment"}})
+    assert r.status_code == 500 and "Malformed" not in r.text
+
+
 def test_documents_for_another_video_or_frame_count_are_refused(env):
     client = signed_in(env)
     doc = opened(client)["doc"]
@@ -193,7 +244,9 @@ def test_save_writes_the_next_revision_atomically(env):
     assert saved["revision"] == 1 and saved["saved_by"] == "ann" and saved["saved_at"]
     assert not (env.root / "reviews" / "v1.json.tmp").exists()
     assert opened(client)["doc"]["revision"] == 1  # reopening loads the latest revision
-    assert signed_in(env).get("/api/videos").json()[0]["revision"] == 1
+    listed = signed_in(env).get("/api/videos").json()[0]
+    assert listed["revision"] == 1 and listed["counts"] == opened(client)["view"]["counts"]  # counts only, same numbers
+    assert listed["counts"] == {"cycle": [0, 0], "episode": [0, 1], "subtask": [0, 2]}
 
 
 def test_second_save_on_a_stale_revision_conflicts_until_overwrite(env):

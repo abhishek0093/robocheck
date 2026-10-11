@@ -33,6 +33,8 @@ class PredictionFile(BaseModel):
 
 # Reviews file: reviews/<video_id>.json, the one canonical record of reviewed labels.
 
+IDLE_LEVELS = ("subtask", "other")  # cycles and episodes are tasks, so they are never idle
+
 Status = Literal["pending", "approved", "rejected"]
 
 
@@ -73,11 +75,16 @@ class Segment(BaseModel):
     provenance: Provenance
     review: Review = Review()
     validation_error: str | None = None
+    idle: bool = False  # a span where nothing useful happens: a label on subtask and other segments, not a status
 
     @model_validator(mode="after")
     def _end_after_start(self):
+        # No segment id in these messages: reviews.LoadError names the segment once.
         if self.end_frame <= self.start_frame:
-            raise ValueError(f"{self.id}: end_frame {self.end_frame} must be greater than start_frame {self.start_frame}")
+            raise ValueError(f"end_frame {self.end_frame} must be greater than start_frame {self.start_frame}")
+        if self.idle and self.level not in IDLE_LEVELS:
+            article = "an" if self.level == "episode" else "a"
+            raise ValueError(f"idle can only mark a subtask or an other segment, not {article} {self.level}")
         return self
 
 

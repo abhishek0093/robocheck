@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from . import library, reviews, video
 from .accounts import SESSION_SECONDS, Accounts
@@ -76,9 +76,8 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
             return None
         try:
             return reviews.load(path)
-        except (ValueError, ValidationError) as err:  # eng D8: never fall back to predictions
-            reason = str(err).splitlines()[0]
-            raise Unavailable(f"reviews/{video_id}.json can't be read: {reason}. Fix or move the file, then Reload")
+        except reviews.LoadError as err:  # eng D8: never fall back to predictions
+            raise Unavailable(f"reviews/{video_id}.json can't be read: {err}. Fix or move the file, then Reload")
 
     def open_review(video_id: str) -> ReviewFile:
         info = timing(video_id)
@@ -92,9 +91,9 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
         if pred_path is None:
             return reviews.empty_review(video_id, info["num_frames"], info["fps"])
         try:
-            pred = PredictionFile.model_validate(json.loads(pred_path.read_text()))
-        except (ValueError, ValidationError) as err:
-            raise Unavailable(f"predictions/{pred_path.name} can't be read: {str(err).splitlines()[0]}")
+            pred = reviews.read_model(pred_path, PredictionFile)
+        except reviews.LoadError as err:
+            raise Unavailable(f"predictions/{pred_path.name} can't be read: {err}")
         return reviews.from_prediction(pred, info["num_frames"], info["fps"], pred_path.name)
 
     def unavailable(err: Unavailable) -> HTTPException:
@@ -138,7 +137,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
                 timing(video_id)
                 saved = read_saved(video_id)
                 if saved is not None:
-                    item["revision"], item["counts"] = saved.revision, reviews.view(saved)["counts"]
+                    item["revision"], item["counts"] = saved.revision, reviews.counts(saved)
             except Unavailable as err:
                 item["problem"] = str(err)
             out.append(item)
@@ -165,6 +164,8 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
     @app.post("/api/videos/{video_id}/apply")
     def apply(video_id: str, body: ApplyRequest, user: str = Depends(current_user)):
         known(video_id)
+        # apply_edit checks every edit field itself (BlockedEdit names it), so an exception other than these is
+        # a bug and surfaces as a 500 with its traceback, never as a fake "Malformed edit" (ENG-4).
         try:
             doc = checked(video_id, body.doc)
             new = reviews.apply_edit(doc, body.edit, user)
@@ -172,9 +173,8 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
             raise unavailable(err) from err
         except reviews.BlockedEdit as err:
             raise HTTPException(422, str(err))
-        except (KeyError, TypeError, ValueError) as err:
-            raise HTTPException(422, f"Malformed edit: {err}")
-        return {"doc": new.model_dump(), "view": reviews.view(new)}
+        # changed: false for a no-op edit, so the page adds no undo step and no toast (ENG-10).
+        return {"doc": new.model_dump(), "view": reviews.view(new), "changed": new != doc}
 
     @app.put("/api/videos/{video_id}")
     def save(video_id: str, body: SaveRequest, user: str = Depends(current_user)):

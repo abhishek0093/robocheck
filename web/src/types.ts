@@ -21,6 +21,7 @@ export interface Segment {
     comments: { author: string; at: string; text: string }[];
   };
   validation_error: string | null;
+  idle: boolean; // a subtask or other segment where nothing useful happens; a label, not a rejection
 }
 
 export interface ReviewFile {
@@ -40,6 +41,7 @@ export interface View {
   children: Record<string, [number, number]>;
   errors: number;
   first_pending: string | null;
+  covered: string[]; // rejected segments out of the way: replaced, split or reviewer-added (drawn thin, not walked)
 }
 
 export interface Snapshot {
@@ -47,12 +49,16 @@ export interface Snapshot {
   view: View;
 }
 
+/** An apply answer; changed is false for a no-op edit, which adds no undo step (ENG-10). */
+export type Applied = Snapshot & { changed: boolean };
+
 export type Edit =
   | { op: "set_status"; id: string; status: Status }
   | { op: "set_text"; id: string; text: string }
   | { op: "comment"; id: string; text: string }
   | { op: "set_bounds"; id: string; start_frame: number; end_frame: number }
-  | { op: "add"; level: Level; start_frame: number; end_frame: number; text: string }
+  | { op: "add"; level: Level; start_frame: number; end_frame: number; text: string; idle?: boolean;
+      status?: "pending" | "approved" }
   | { op: "split"; id: string; at_frame: number };
 
 export interface VideoItem {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionFor, type KeyInput } from "./keys";
+import { actionFor, EDIT_ACTIONS, type KeyInput } from "./keys";
 
 const press = (key: string, extra: Partial<KeyInput> = {}): KeyInput => ({
   key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: { tagName: "BODY" }, ...extra,
@@ -17,6 +17,16 @@ describe("key map", () => {
     expect(actionFor(press("Escape"))).toBe("parent");
     expect(actionFor(press("+", { shiftKey: true }))).toBe("add");
     expect(actionFor(press("?", { shiftKey: true }))).toBe("help");
+    expect(actionFor(press("u"))).toBe("markPending");
+    expect(actionFor(press("i"))).toBe("markIdle");
+    expect(actionFor(press("I", { shiftKey: true }))).toBe("markSpanIdle");
+  });
+
+  it("mark pending and the idle actions are edit actions, paused with the others while the server is down", () => {
+    for (const action of ["approve", "reject", "markPending", "markIdle", "markSpanIdle", "add", "split"] as const) {
+      expect(EDIT_ACTIONS.has(action)).toBe(true);
+    }
+    expect(EDIT_ACTIONS.has("next")).toBe(false);
   });
 
   it("undo and redo use Cmd or Ctrl; bare Z does nothing", () => {
@@ -26,7 +36,7 @@ describe("key map", () => {
   });
 
   it("single-letter keys are off while typing; Cmd+S still saves", () => {
-    for (const key of ["a", "r", "j", "k", "n", " ", "[", "s", "Enter", "Escape"]) {
+    for (const key of ["a", "r", "u", "i", "j", "k", "n", " ", "[", "s", "Enter", "Escape"]) {
       expect(actionFor(press(key, { target: textarea }))).toBeNull();
     }
     expect(actionFor(press("a", { target: { tagName: "INPUT" } }))).toBeNull();

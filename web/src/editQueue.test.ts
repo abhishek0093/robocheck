@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { EditQueue } from "./editQueue";
-import type { Edit, ReviewFile, Snapshot } from "./types";
+import type { Applied, Edit, ReviewFile } from "./types";
 
 // A fake document is just a revision-like counter in `revision`; each applied edit bumps it.
 const doc = (n: number) => ({ revision: n }) as unknown as ReviewFile;
-const snap = (n: number) => ({ doc: doc(n), view: {} }) as unknown as Snapshot;
+const snap = (n: number) => ({ doc: doc(n), view: {}, changed: true }) as unknown as Applied;
 const edit = (id: string): Edit => ({ op: "set_status", id, status: "approved" });
 
 function harness(fail: (id: string, attempt: number) => { status: number; message: string } | null) {

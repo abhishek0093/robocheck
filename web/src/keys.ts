@@ -4,7 +4,11 @@ export type Action =
   | "play" | "loop" | "next" | "prev" | "nextPending" | "approve" | "reject" | "editText" | "comment"
   | "setStart" | "setEnd" | "stepBack" | "stepForward" | "stepBack10" | "stepForward10"
   | "child" | "parent" | "chipCycle" | "chipEpisode" | "chipSubtask"
-  | "undo" | "redo" | "save" | "help" | "add" | "split";
+  | "undo" | "redo" | "save" | "help" | "add" | "split" | "markPending" | "markIdle" | "markSpanIdle";
+
+/** Actions that change the document: off while edits are paused (server down). */
+export const EDIT_ACTIONS: ReadonlySet<Action> = new Set<Action>(
+  ["approve", "reject", "markPending", "setStart", "setEnd", "add", "split", "markIdle", "markSpanIdle"]);
 
 export interface KeyInput {
   key: string;
@@ -23,7 +27,7 @@ export function isTyping(target: KeyInput["target"]): boolean {
 
 const PLAIN: Record<string, Action> = {
   " ": "play", l: "loop", j: "next", k: "prev", n: "nextPending", a: "approve", r: "reject",
-  e: "editText", c: "comment", "[": "setStart", "]": "setEnd", Enter: "child", Escape: "parent",
+  u: "markPending", i: "markIdle", e: "editText", c: "comment", "[": "setStart", "]": "setEnd", Enter: "child", Escape: "parent",
   "1": "chipCycle", "2": "chipEpisode", "3": "chipSubtask", "?": "help", "+": "add", "=": "add", s: "split",
 };
 
@@ -40,14 +44,17 @@ export function actionFor(e: KeyInput): Action | null {
   if (e.key === "ArrowLeft") return e.shiftKey ? "stepBack10" : "stepBack";
   if (e.key === "ArrowRight") return e.shiftKey ? "stepForward10" : "stepForward";
   if (key === "z") return null; // bare Z is deliberately unused (design D7)
+  if (key === "i" && e.shiftKey) return "markSpanIdle";
   return PLAIN[key] ?? PLAIN[e.key] ?? null;
 }
 
 export const KEY_LIST: [string, string][] = [
-  ["Space", "Play or pause the selected segment"],
+  ["Space", "Play or pause; at the segment's end, replay it"],
   ["J / K", "Next / previous in the guided walk"],
   ["N", "Next undecided segment"],
-  ["A / R", "Approve / reject"],
+  ["A / R / U", "Approve / reject / back to pending (A also restores a rejected segment)"],
+  ["I", "Mark idle at the playhead: nothing useful happens there"],
+  ["Shift + I", "Mark the selected rejected span idle"],
   ["E / C", "Edit description / add comment"],
   ["[ / ]", "Set start / end to the playhead"],
   ["← / →", "Step one frame"],

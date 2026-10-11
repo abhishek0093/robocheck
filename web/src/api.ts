@@ -1,4 +1,4 @@
-import type { Edit, ReviewFile, Snapshot, VideoItem } from "./types";
+import type { Applied, Edit, ReviewFile, Snapshot, VideoItem } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, public detail: unknown) {
@@ -41,7 +41,7 @@ export const api = {
   videos: () => request<VideoItem[]>("GET", "/api/videos"),
   open: (id: string) => request<Snapshot>("GET", `/api/videos/${encodeURIComponent(id)}`),
   apply: (doc: ReviewFile, edit: Edit) =>
-    request<Snapshot>("POST", `/api/videos/${encodeURIComponent(doc.video.video_id)}/apply`, { doc, edit }),
+    request<Applied>("POST", `/api/videos/${encodeURIComponent(doc.video.video_id)}/apply`, { doc, edit }),
   save: (doc: ReviewFile, baseRevision: number, overwrite = false) =>
     request<Snapshot>("PUT", `/api/videos/${encodeURIComponent(doc.video.video_id)}`, {
       doc, base_revision: baseRevision, overwrite,

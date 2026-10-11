@@ -8,12 +8,18 @@ Rules (parent design data contract plus eng review D5, D6, D8, D10):
 - an episode's parent is the single live cycle that fully contains it, or none; a partial overlap is an error
 - an "other" segment may not overlap a live cycle or episode
 Rule breakers are kept and flagged with validation_error, never dropped (D8).
+
+Decisions are reversible: a rejected segment can be reshaped freely (it is outside the rules) and restored to
+pending or approved, which brings it back under the rules, so a restore that would break one is blocked with
+the fix. Idle marks a subtask or other segment where nothing useful happens; it is a label, not a rejection.
 """
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .models import Comment, Original, PredictionFile, Provenance, Review, ReviewFile, Segment, VideoInfo, live
+from pydantic import BaseModel, ValidationError
+
+from .models import IDLE_LEVELS, Comment, Original, PredictionFile, Provenance, Review, ReviewFile, Segment, VideoInfo, live
 
 LEVEL_NAMES = {"cycle": "Cycle", "episode": "Episode", "subtask": "Subtask", "other": "Other"}
 PARENT_LEVEL = {"subtask": "episode", "episode": "cycle"}
@@ -21,6 +27,10 @@ PARENT_LEVEL = {"subtask": "episode", "episode": "cycle"}
 
 class BlockedEdit(Exception):
     """An edit that would add a rule violation (design review D14). The message names the fix."""
+
+
+class LoadError(ValueError):
+    """A reviews or prediction file that can't be read. The message says where and why (eng D8, DX-3)."""
 
 
 def now() -> str:
@@ -65,8 +75,39 @@ def empty_review(video_id: str, num_frames: int, fps: float) -> ReviewFile:
 
 
 def load(path: Path) -> ReviewFile:
-    """Raises ValueError (JSON) or pydantic ValidationError (schema); callers show the error state (eng D8)."""
-    return ReviewFile.model_validate(json.loads(path.read_text()))
+    """Raises LoadError; callers show the error state (eng D8)."""
+    return read_model(path, ReviewFile)
+
+
+def read_model(path: Path, model: type[BaseModel]):
+    """Parse a JSON file into model; any failure is a LoadError saying where (line, segment, field) and why."""
+    try:
+        data = json.loads(path.read_text())
+    except UnicodeDecodeError as err:
+        raise LoadError(f"not UTF-8 text (byte {err.start})") from err
+    except json.JSONDecodeError as err:
+        raise LoadError(f"not valid JSON at line {err.lineno}, column {err.colno}") from err
+    try:
+        return model.model_validate(data)
+    except ValidationError as err:
+        raise LoadError(_validation_reason(err, data)) from err
+
+
+def _validation_reason(err: ValidationError, data) -> str:
+    """The first validation error in reviewer terms: "segment c001: idle can only mark ...". Pydantic locates a
+    segment by its list index, so the id comes from the raw JSON (prediction segments have none: "segment 4")."""
+    first = err.errors()[0]
+    loc, msg = list(first["loc"]), first["msg"].removeprefix("Value error, ")
+    where = ""
+    if len(loc) >= 2 and loc[0] == "segments" and isinstance(loc[1], int):
+        raw = data.get("segments") if isinstance(data, dict) else None
+        item = raw[loc[1]] if isinstance(raw, list) and loc[1] < len(raw) else None
+        seg_id = item.get("id") if isinstance(item, dict) else None
+        where, loc = (f"segment {seg_id}" if isinstance(seg_id, str) else f"segment {loc[1] + 1}"), loc[2:]
+    field = ".".join(str(part) for part in loc)
+    place = ", ".join(part for part in (where, field) if part)
+    more = f" (and {err.error_count() - 1} more)" if err.error_count() > 1 else ""
+    return f"{place}: {msg}{more}" if place else f"{msg}{more}"
 
 
 def save_atomic(doc: ReviewFile, path: Path) -> None:
@@ -81,10 +122,22 @@ def save_atomic(doc: ReviewFile, path: Path) -> None:
 def assign_parents(doc: ReviewFile) -> dict[str, list[tuple[str, str | None]]]:
     """Set parent_id by containment for live segments and return the issues found, as (code, other_id) per id.
 
-    Rejected segments keep their last parent_id so the outline can still show where they were.
+    A rejected segment moves to the single live parent that fully contains it, so the outline, the walk and
+    the zoom strip nest it where it sits now. Otherwise it keeps its last parent_id while that parent (of any
+    status) still contains it, which a blocked restore uses to name the fix ("Restore Episode 1.1 first"), and
+    has none once it has been cropped out of it, so close-out counts never count it (ENG-1).
     """
     issues: dict[str, list[tuple[str, str | None]]] = {s.id: [] for s in doc.segments}
     alive = live(doc.segments)
+    by_id = {s.id: s for s in doc.segments}
+    for s in doc.segments:
+        if s.review.status == "rejected" and s.level in PARENT_LEVEL:
+            parents = [p for p in alive if p.level == PARENT_LEVEL[s.level] and contains(p, s)]
+            last = by_id.get(s.parent_id)
+            if len(parents) == 1:
+                s.parent_id = parents[0].id
+            elif last is None or not contains(last, s):
+                s.parent_id = None
     for s in alive:
         if s.level in ("cycle", "other"):
             s.parent_id = None
@@ -180,41 +233,63 @@ def is_edited(s: Segment) -> bool:
     return o is not None and (o.start_frame, o.end_frame, o.text) != (s.start_frame, s.end_frame, s.text)
 
 
-def walk_order(doc: ReviewFile, level: str) -> list[str]:
-    """Guided walk (design review D6). Rejected segments are skipped; the outline still shows them."""
+def covered(doc: ReviewFile) -> set[str]:
+    """Rejected segments that are out of the way: a live same-level segment overlaps them by a frame or more,
+    a segment was split from them, or a reviewer added them (review.original is None; rejecting is how an added
+    segment is deleted, ENG-2). The screen draws these as a thin bar and the walk skips them; an uncovered
+    rejected segment, a model's prediction nothing replaced, stays visible and walkable so it can be restored."""
     alive = live(doc.segments)
+    split_from = {d for s in doc.segments for d in s.review.derived_from}
+    return {s.id for s in doc.segments if s.review.status == "rejected"
+            and (s.review.original is None or s.id in split_from
+                 or any(o.level == s.level and overlaps(o, s) for o in alive))}
+
+
+def walk_order(doc: ReviewFile, level: str, hidden: set[str] | None = None) -> list[str]:
+    """Guided walk (design review D6), including uncovered rejected segments; covered ones are skipped."""
+    hidden = covered(doc) if hidden is None else hidden
+    walkable = [s for s in doc.segments if s.id not in hidden]
     if level in ("cycle", "episode"):
-        return [s.id for s in by_time([s for s in alive if s.level in (level, "other")])]
+        return [s.id for s in by_time([s for s in walkable if s.level in (level, "other")])]
     units = []  # (start, [ids]) in time order: an episode's subtasks then its close-out row
-    for e in (s for s in alive if s.level == "episode"):
-        kids = by_time([s for s in alive if s.level == "subtask" and s.parent_id == e.id])
+    for e in (s for s in live(doc.segments) if s.level == "episode"):
+        kids = by_time([s for s in walkable if s.level == "subtask" and s.parent_id == e.id and contains(e, s)])
         units.append((e.start_frame, [k.id for k in kids] + [e.id]))
-    for s in alive:
-        if s.level == "other" or (s.level == "subtask" and s.parent_id is None):
+    placed = {i for _, ids in units for i in ids}
+    for s in by_time(walkable):
+        if s.level in ("other", "subtask") and s.id not in placed:
             units.append((s.start_frame, [s.id]))
     return [i for _, ids in sorted(units, key=lambda u: u[0]) for i in ids]
+
+
+def counts(doc: ReviewFile) -> dict[str, list[int]]:
+    """[decided, total] per level, for the video list and the header chips."""
+    out = {}
+    for level in ("cycle", "episode", "subtask"):
+        segs = [s for s in doc.segments if s.level == level]
+        out[level] = [sum(s.review.status != "pending" for s in segs), len(segs)]
+    return out
 
 
 def view(doc: ReviewFile) -> dict:
     """Everything the screen derives from the document, computed once here so screen and export agree."""
     labels = display_labels(doc)
-    counts, children = {}, {}
-    for level in ("cycle", "episode", "subtask"):
-        segs = [s for s in doc.segments if s.level == level]
-        counts[level] = [sum(s.review.status != "pending" for s in segs), len(segs)]
+    hidden = covered(doc)
+    children = {}
     for p in doc.segments:
         if p.level in ("cycle", "episode"):
             kids = [s for s in doc.segments if s.parent_id == p.id]
             children[p.id] = [sum(s.review.status != "pending" for s in kids), len(kids)]
-    subtask_walk = walk_order(doc, "subtask")
+    subtask_walk = walk_order(doc, "subtask", hidden)
     by_id = {s.id: s for s in doc.segments}
     return {
         "labels": labels,
         "edited": {s.id: is_edited(s) for s in doc.segments},
-        "walk": {lvl: walk_order(doc, lvl) for lvl in ("cycle", "episode")} | {"subtask": subtask_walk},
-        "counts": counts,
+        "walk": {lvl: walk_order(doc, lvl, hidden) for lvl in ("cycle", "episode")} | {"subtask": subtask_walk},
+        "counts": counts(doc),
         "children": children,
         "errors": sum(s.validation_error is not None for s in doc.segments),
+        "covered": sorted(hidden),
         "first_pending": next((i for i in subtask_walk if by_id[i].review.status == "pending"), None),
     }
 
@@ -226,8 +301,8 @@ def _next_human_id(doc: ReviewFile) -> str:
     return f"h{max(nums, default=0) + 1:03d}"
 
 
-def _human(doc, level, start, end, text, derived_from=()):
-    return Segment(id=_next_human_id(doc), level=level, start_frame=start, end_frame=end, text=text,
+def _human(doc, level, start, end, text, derived_from=(), idle=False):
+    return Segment(id=_next_human_id(doc), level=level, start_frame=start, end_frame=end, text=text, idle=idle,
                    provenance=Provenance(model="human", version=""),
                    review=Review(original=None, derived_from=list(derived_from)))
 
@@ -251,66 +326,173 @@ def _blocked_message(code, other, seg_id, target_id, before_doc, names):
     return f"Would put {names.get(seg_id, 'a segment')} in more than one parent"
 
 
-def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
-    """Apply one edit and return the new document; the input is not modified.
+_MISSING = object()
 
-    Boundary changes, adds and splits that would add a rule violation raise BlockedEdit (D14, parent D8).
-    Status, text and comment edits are never blocked: rejecting an episode may leave its subtasks
-    flagged, which is the visible signal that they need a new episode.
+
+def _field(edit: dict, name: str, kind: type, default=_MISSING):
+    """One edit field, type-checked: a wrong or missing field is the client's mistake (422 naming the field),
+    never an internal error, so the server need not catch KeyError or TypeError around apply_edit (ENG-4)."""
+    if name not in edit or (edit[name] is None and default is not _MISSING):
+        if default is _MISSING:
+            raise BlockedEdit(f"Malformed edit: {name} is missing")
+        return default
+    value = edit[name]
+    if kind is bool and not isinstance(value, bool):
+        raise BlockedEdit(f"{name} must be true or false")
+    if kind is int and (isinstance(value, bool) or not isinstance(value, int)):
+        raise BlockedEdit(f"Malformed edit: {name} must be a whole frame number")
+    if kind is str and not isinstance(value, str):
+        raise BlockedEdit(f"Malformed edit: {name} must be text")
+    return value
+
+
+def _frames(s: Segment) -> str:
+    """A range as the reviewer sees it: first and last frame (ends are exclusive in the file)."""
+    return f"frames {s.start_frame:,} to {s.end_frame - 1:,}"
+
+
+def _side_message(target: Segment, n: Segment, name: str) -> str:
+    """How to crop target clear of a same-level neighbour, in frames that [ and ] can follow literally:
+    [ starts at the frame on screen, ] ends after it (ENG-5)."""
+    if target.start_frame <= n.start_frame and n.end_frame <= target.end_frame:
+        return f"Would cover {name} ({_frames(n)}); crop this one to one side of it first"
+    if n.start_frame <= target.start_frame and target.end_frame <= n.end_frame:
+        return f"Sits inside {name} ({_frames(n)}); move this one outside it first"
+    if n.start_frame > target.start_frame:  # the neighbour starts inside this one
+        last = n.start_frame - 1
+        return (f"Would overlap {name}, which starts at frame {n.start_frame:,}; "
+                f"this one's last frame must be {last:,} or earlier (] on frame {last:,})")
+    return (f"Would overlap {name}, whose last frame is {n.end_frame - 1:,}; "
+            f"start this one at frame {n.end_frame:,} or later ([ on frame {n.end_frame:,})")
+
+
+def _restore_message(added, target_id: str, before_doc: ReviewFile, after_doc: ReviewFile, names: dict) -> str:
+    """Why a rejected segment can't come back, as the fix on the segment the reviewer holds. Ranked, not sorted
+    by issue code (ENG-9): a split original first (no crop can clear its pieces), then a same-level overlap
+    (the earliest-starting neighbour, the one the crop guide outlines first), then a missing parent, then a
+    clash with another level."""
+    target = next(s for s in after_doc.segments if s.id == target_id)
+    before = {s.id: s for s in before_doc.segments}
+    others = [s for s in live(after_doc.segments) if s.id != target_id]
+    pieces = by_time([s for s in others if target_id in s.review.derived_from])
+    if pieces:
+        labels = display_labels(before_doc)
+        named = [names[pieces[0].id]] + [labels[p.id] for p in pieces[1:]]
+        which = " and ".join(named) if len(named) == 2 else ", ".join(named)
+        them = {1: "it", 2: "both"}.get(len(pieces), "them")  # a piece may have been rejected already
+        return f"Split into {which}; reject {them} first (or ⌘Z the split)"
+    same = by_time([s for s in others if s.level == target.level and overlaps(s, target)])
+    if same:
+        return _side_message(target, same[0], names[same[0].id])
+    codes = {code for i, (code, _) in added if i == target_id}
+    if "no_parent" in codes:
+        parent = before.get(before[target_id].parent_id)
+        if (parent is not None and parent.review.status == "rejected" and contains(parent, before[target_id])
+                and parent.id not in covered(before_doc)):
+            return f"Restore {names[parent.id]} first (Esc selects it)"
+        return "Move it inside an episode first"
+    for i, (code, other) in added:  # a clash with another level, whichever side the flag landed on
+        x = other if i == target_id else i
+        if x in before and x != target_id:
+            return f"Would overlap {names[x]} ({_frames(before[x])}); crop this one first"
+    i, (code, other) = added[0]
+    return f"{names.get(i, 'This segment')}: {describe(code, other, names, after_doc)}"
+
+
+def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
+    """Apply one edit and return the new document; the input is not modified. A no-op edit (a status the
+    segment already has, unchanged text or bounds) returns an unchanged copy, which the server reports as
+    changed: false.
+
+    Boundary changes, adds, splits and restores (rejected -> pending or approved) that would add a rule
+    violation raise BlockedEdit (D14, parent D8). Rejecting, approving a live segment, text and comment edits
+    are never blocked: rejecting an episode may leave its subtasks flagged, which is the visible signal that
+    they need a new episode. A bounds or text edit on a decided segment records the editor as its reviewer,
+    since they are the last to see its decided shape (CEO F8).
     """
     new = doc.model_copy(deep=True)
     segs = {s.id: s for s in new.segments}
     op = edit.get("op")
-    target = segs.get(edit.get("id")) if "id" in edit else None
+    seg_id = edit.get("id")
+    target = segs.get(seg_id) if isinstance(seg_id, str) else None
     if op != "add" and target is None:
         raise BlockedEdit("That segment no longer exists; reload the video")
 
+    def decided_by_editor():
+        if target.review.status != "pending":
+            target.review.reviewer, target.review.reviewed_at = user, now()
+
     if op == "set_status":
-        if edit["status"] not in ("pending", "approved", "rejected"):
-            raise BlockedEdit(f"Unknown status {edit['status']!r}")
-        target.review.status = edit["status"]
+        status = _field(edit, "status", str)
+        if status not in ("pending", "approved", "rejected"):
+            raise BlockedEdit(f"Unknown status {status!r}; use pending, approved or rejected")
+        if status == target.review.status:
+            return new
+        restoring = target.review.status == "rejected"
+        target.review.status = status
         target.review.reviewer, target.review.reviewed_at = user, now()
-        refresh(new)
-        return new
+        if not restoring:
+            refresh(new)
+            return new
     if op == "set_text":
-        target.text = str(edit["text"])
+        text = _field(edit, "text", str)
+        if text == target.text:
+            return new
+        target.text = text
+        decided_by_editor()
         refresh(new)
         return new
     if op == "comment":
-        text = str(edit["text"]).strip()
+        text = _field(edit, "text", str).strip()
         if not text:
             raise BlockedEdit("A comment needs some text")
         target.review.comments.append(Comment(author=user, at=now(), text=text))
         return new
 
-    # Geometry edits: compare violations before and after; block any new one.
+    # Geometry edits and restores: compare violations before and after; block any new one.
     before = {(i, issue) for i, lst in find_issues(doc.model_copy(deep=True)).items() for issue in lst}
     names = display_names(doc)
     renamed = {}  # split pieces stand in for the original, so inherited violations are not new
-    if op == "set_bounds":
-        start, end = int(edit["start_frame"]), int(edit["end_frame"])
+    if op == "set_status":
+        pass  # a restore: the status change above is the whole edit
+    elif op == "set_bounds":
+        start, end = _field(edit, "start_frame", int), _field(edit, "end_frame", int)
         if end <= start:
             raise BlockedEdit("The end must come after the start")
-        if start < 0:
+        if start < 0 or end > doc.video.num_frames:  # explicit: a range already past the end would pass the diff
             raise BlockedEdit(f"Frames must stay between 0 and {doc.video.num_frames:,}")
+        if (start, end) == (target.start_frame, target.end_frame):
+            return new
         target.start_frame, target.end_frame = start, end
+        decided_by_editor()
     elif op == "add":
-        start, end = int(edit["start_frame"]), int(edit["end_frame"])
-        if edit.get("level") not in LEVEL_NAMES:
-            raise BlockedEdit(f"Unknown level {edit.get('level')!r}")
+        start, end = _field(edit, "start_frame", int), _field(edit, "end_frame", int)
+        level = _field(edit, "level", str)
+        idle = _field(edit, "idle", bool, False)
+        status = _field(edit, "status", str, "pending")
+        text = _field(edit, "text", str, "")
+        if level not in LEVEL_NAMES:
+            raise BlockedEdit(f"Unknown level {level!r}")
+        if idle and level not in IDLE_LEVELS:  # checked here so the model validator never answers first
+            raise BlockedEdit("Idle can only mark a subtask or an other segment")
+        if status not in ("pending", "approved"):
+            raise BlockedEdit(f"Unknown status {status!r}; use pending or approved")
         if start < 0 or end <= start:
             raise BlockedEdit("The new segment needs a start before its end, inside the video")
-        target = _human(new, edit["level"], start, end, str(edit.get("text", "")))
+        target = _human(new, level, start, end, text or ("Idle" if idle else ""), idle=idle)
+        if status == "approved":
+            target.review.status, target.review.reviewer, target.review.reviewed_at = status, user, now()
         new.segments.append(target)
     elif op == "split":
-        at = int(edit["at_frame"])
+        at = _field(edit, "at_frame", int)
         if not target.start_frame < at < target.end_frame:
             raise BlockedEdit("Move the playhead inside the segment to split it")
         if target.review.status == "rejected":
-            raise BlockedEdit("Rejected segments can't be split")
-        left = _human(new, target.level, target.start_frame, at, target.text, [target.id])
+            raise BlockedEdit("Crop it with [ and ] instead, then approve it; "
+                              "to keep two parts, approve one and add the other with +")
+        left = _human(new, target.level, target.start_frame, at, target.text, [target.id], idle=target.idle)
         new.segments.append(left)
-        right = _human(new, target.level, at, target.end_frame, target.text, [target.id])
+        right = _human(new, target.level, at, target.end_frame, target.text, [target.id], idle=target.idle)
         new.segments.append(right)
         target.review.status, target.review.reviewer, target.review.reviewed_at = "rejected", user, now()
         renamed = {left.id: target.id, right.id: target.id}
@@ -324,6 +506,8 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
     added = [(i, (code, other)) for i, lst in after.items() for code, other in lst
              if (same(i), (code, same(other))) not in before]
     if added:
+        if op == "set_status":
+            raise BlockedEdit(_restore_message(added, target.id, doc, new, names))
         seg_id, (code, other) = sorted(added, key=lambda a: a[0] != target.id)[0]
         raise BlockedEdit(_blocked_message(code, other, seg_id, target.id, doc, names))
     return new
@@ -334,13 +518,16 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
 def export_rows(doc: ReviewFile) -> tuple[list[dict], dict]:
     """Training rows: approved subtasks whose parent episode is approved (parent design export).
 
-    Returns the rows and the counts export prints: flagged segments skipped and approved subtasks
-    skipped because their episode is pending or rejected (eng review D13).
+    Returns the rows and the counts export prints: idle subtasks (never training rows, checked first),
+    flagged segments, and approved subtasks skipped because their episode is pending or rejected (eng D13).
     """
     segs = {s.id: s for s in doc.segments}
     fps = doc.video.fps
-    rows, skipped_parent, flagged = [], [], []
+    rows, skipped_parent, flagged, idle = [], [], [], []
     for s in by_time([s for s in doc.segments if s.level == "subtask" and s.review.status == "approved"]):
+        if s.idle:
+            idle.append(s.id)
+            continue
         if s.validation_error:
             flagged.append(s.id)
             continue
@@ -355,4 +542,4 @@ def export_rows(doc: ReviewFile) -> tuple[list[dict], dict]:
             "subtask_text": s.text, "episode_id": ep.id, "episode_task": ep.text,
             "cycle_id": ep.parent_id, "model": s.provenance.model, "edited": is_edited(s),
         })
-    return rows, {"flagged": flagged, "skipped_parent": skipped_parent}
+    return rows, {"flagged": flagged, "skipped_parent": skipped_parent, "idle": idle}

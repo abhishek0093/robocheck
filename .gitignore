@@ -13,5 +13,6 @@ app.db
 web/node_modules/
 web/dist/
 exports/
+reviews/*.json
 reviews/*.tmp
 self_notes.txt

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "./api";
+import { segmentName } from "./blocks";
 import { ConflictDialog, KeyListDialog, LeavePrompt } from "./Dialogs";
 import { EditQueue } from "./editQueue";
 import { Editor, type EditorHandle } from "./Editor";
 import { Glyph } from "./Glyph";
 import { Header, type SaveState } from "./Header";
 import { History } from "./history";
-import { actionFor, type Action } from "./keys";
-import { addRange, byId, firstChild, nextPending, step } from "./nav";
+import { actionFor, EDIT_ACTIONS, type Action } from "./keys";
+import { addRange, byId, firstChild, idlePlacement, nextPending, step } from "./nav";
 import { Outline } from "./Outline";
 import { Stage, type PlayerHandle } from "./Stage";
 import { LEVEL_NAMES, type Edit, type ReviewFile, type Segment, type Snapshot, type VideoItem, type WalkLevel } from "./types";
@@ -15,7 +16,6 @@ import { LEVEL_NAMES, type Edit, type ReviewFile, type Segment, type Snapshot, t
 type Load = { kind: "none" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready" };
 type Conflict = { revision: number; saved_by: string | null; saved_at: string | null };
 
-const EDIT_ACTIONS = new Set<Action>(["approve", "reject", "setStart", "setEnd", "add", "split"]);
 
 export function Review({ user, onSignOut }: { user: string; onSignOut: () => void }) {
   const [videos, setVideos] = useState<VideoItem[]>([]);
@@ -40,6 +40,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const docRef = useRef<ReviewFile | null>(null);
   const baseRevision = useRef(0);
   const labels = useRef(new WeakMap<Edit, string>());
+  // Edits made at the playhead (+, I): their refusals go to the toast, not to the selected segment's line (DX-10).
+  const playheadEdits = useRef(new WeakSet<Edit>());
   const player = useRef<PlayerHandle>(null);
   const editor = useRef<EditorHandle>(null);
   const playheadRef = useRef(0);
@@ -70,7 +72,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const queue = useMemo(() => new EditQueue({
     apply: api.apply,
     current: () => docRef.current!,
-    applied: (s, edit) => {
+    applied: ({ changed, ...s }, edit) => {
+      if (!changed) return; // a no-op (say a second A): no undo step, no toast (ENG-10)
       const before = docRef.current;
       history.current?.push(s, labels.current.get(edit) ?? "Change");
       show(s);
@@ -82,7 +85,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         if (added) setSelected(added.id);
       }
     },
-    blocked: (message) => setBlocked(message),
+    blocked: (message, edit) => (playheadEdits.current.has(edit) ? say(message) : setBlocked(message)),
     failed: (message) => setServerDown(message === "Server not responding" ? "server not responding" : message),
     signedOut: () => {},
   }), [show, say]);
@@ -145,13 +148,14 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const ready = load.kind === "ready" && doc !== null;
   const editsPaused = serverDown !== null;
 
-  const edit = useCallback((e: Edit, label: string) => {
+  const edit = useCallback((e: Edit, label: string, atPlayhead = false) => {
     if (!docRef.current) return;
     labels.current.set(e, label);
+    if (atPlayhead) playheadEdits.current.add(e);
     if (!queue.push(e)) setServerDown((m) => m ?? "server not responding");
   }, [queue]);
 
-  const nameOf = useCallback((s: Segment) => (s.level === "other" ? "Other" : `${LEVEL_NAMES[s.level]} ${snap?.view.labels[s.id] ?? ""}`), [snap]);
+  const nameOf = useCallback((s: Segment) => (snap ? segmentName(snap.view, s) : LEVEL_NAMES[s.level]), [snap]);
 
   const undoRedo = useCallback((which: "undo" | "redo") => {
     const h = history.current;
@@ -204,6 +208,10 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     if (next) select(next.id);
   }, [sel, select]);
 
+  // [ ] + S I act on the frame being shown, or the one a step is heading to: the playhead state only catches up
+  // when that seek settles, so a key pressed right after an arrow step would use the old frame.
+  const here = useCallback(() => player.current?.frame() ?? playheadRef.current, []);
+
   const run = useCallback((action: Action) => {
     const d = docRef.current;
     if (action === "save") return void save();
@@ -223,18 +231,38 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         const id = nextPending(walk, d, selectedRef.current);
         return id ? select(id) : say(`Nothing pending among ${chip === "cycle" ? "cycles" : chip === "episode" ? "episodes" : "subtasks"}`);
       }
-      case "approve": case "reject": {
+      case "approve": case "reject": case "markPending": {
         if (!s) return;
-        const status = action === "approve" ? "approved" : "rejected";
-        if (s.review.status === status) return;
-        return edit({ op: "set_status", id: s.id, status }, `${status === "approved" ? "Approved" : "Rejected"} ${nameOf(s)}`);
+        const status = action === "approve" ? "approved" : action === "reject" ? "rejected" : "pending";
+        if (s.review.status === status) return; // A, R and U on the current status send nothing (design DS-2)
+        const label = s.review.status === "rejected" ? `Restored ${nameOf(s)} as ${status}`
+          : status === "pending" ? `Marked ${nameOf(s)} pending`
+          : `${status === "approved" ? "Approved" : "Rejected"} ${nameOf(s)}`;
+        return edit({ op: "set_status", id: s.id, status }, label);
+      }
+      case "markIdle": {
+        const f = here();
+        const place = idlePlacement(d, f);
+        if ("blocked" in place) return say(place.blocked);
+        const range = addRange(d, place.level, place.parentId, f);
+        if (!range) return say("No room for an idle segment at the playhead");
+        return edit({ op: "add", level: place.level, text: "Idle", idle: true, status: "approved", ...range },
+          `Marked idle at frame ${f.toLocaleString("en-US")}`, true);
+      }
+      case "markSpanIdle": {
+        // A wrong prediction becomes idle as a new segment over its exact frames; the rejected one stays (ENG-7).
+        if (!s) return;
+        if (s.level !== "subtask" && s.level !== "other") return setBlocked("Idle can only mark a subtask or an other segment");
+        if (s.review.status !== "rejected") return setBlocked("Reject it first; then Shift+I marks its span idle");
+        return edit({ op: "add", level: s.level, text: "Idle", idle: true, status: "approved",
+          start_frame: s.start_frame, end_frame: s.end_frame }, `Marked the span of ${nameOf(s)} idle`);
       }
       case "editText": return editor.current?.focusText();
       case "comment": return editor.current?.focusComment();
       case "setStart": case "setEnd": {
         if (!s) return;
         // [ starts at the frame on screen; ] ends after it (ends are exclusive).
-        const f = playheadRef.current;
+        const f = here();
         const [start, end] = action === "setStart" ? [f, s.end_frame] : [s.start_frame, f + 1];
         if (end <= start) return setBlocked(action === "setStart" ? "The start must come before the end" : "The end must come after the start");
         return edit({ op: "set_bounds", id: s.id, start_frame: start, end_frame: end }, `Moved ${nameOf(s)}`);
@@ -243,7 +271,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       case "stepForward": return player.current?.step(1);
       case "stepBack10": return player.current?.step(-10);
       case "stepForward10": return player.current?.step(10);
-      case "child": { const id = s && firstChild(d, s.id); return id && select(id); }
+      case "child": { const id = s && firstChild(d, s.id, new Set(view.covered)); return id && select(id); }
       case "parent": return s?.parent_id && select(s.parent_id);
       case "chipCycle": return view.counts.cycle[1] > 0 && setChip("cycle");
       case "chipEpisode": return view.counts.episode[1] > 0 && setChip("episode");
@@ -253,21 +281,22 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       case "add": {
         const level = s?.level ?? (chip === "cycle" ? "cycle" : chip);
         const parentLevel = level === "subtask" ? "episode" : level === "episode" ? "cycle" : null;
-        const f = playheadRef.current;
+        const f = here();
         const parent = parentLevel ? d.segments.find((x) => x.level === parentLevel && x.review.status !== "rejected"
           && x.start_frame <= f && f < x.end_frame) : undefined;
         const range = addRange(d, level, parent?.id ?? null, f);
-        if (!range) return setBlocked("No room for a new segment at the playhead");
-        return edit({ op: "add", level, text: "", ...range }, `Added a ${LEVEL_NAMES[level].toLowerCase()} at frame ${f.toLocaleString("en-US")}`);
+        if (!range) return say("No room for a new segment at the playhead");
+        return edit({ op: "add", level, text: "", ...range },
+          `Added a ${LEVEL_NAMES[level].toLowerCase()} at frame ${f.toLocaleString("en-US")}`, true);
       }
       case "split": {
         if (!s) return;
-        const at = playheadRef.current;
+        const at = here();
         if (!(s.start_frame < at && at < s.end_frame)) return setBlocked("Move the playhead inside the segment to split it");
         return edit({ op: "split", id: s.id, at_frame: at }, `Split ${nameOf(s)}`);
       }
     }
-  }, [chip, edit, editsPaused, nameOf, ready, save, say, sel, select, undoRedo, view]);
+  }, [chip, edit, editsPaused, here, nameOf, ready, save, say, sel, select, undoRedo, view]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -319,7 +348,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       {ready && doc && view ? (
         <>
           <Outline doc={doc} view={view} selected={selected} chip={chip} onChip={setChip} onSelect={(id) => select(id)}
-            onAdd={() => run("add")} onReload={() => videoId && void doOpen(videoId)} />
+            onAdd={() => run("add")} onIdle={() => run("markIdle")} onReload={() => videoId && void doOpen(videoId)} />
           <Stage ref={player} src={api.videoUrl(doc.video.video_id)} doc={doc} view={view} selected={sel} loop={loop}
             playhead={playhead} onPlayhead={onPlayhead} onSelect={(id) => select(id)} banner={banner} toast={toastEl}
             onBounds={(id, start, end) => {
@@ -327,7 +356,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
               if (s && !editsPaused) edit({ op: "set_bounds", id, start_frame: start, end_frame: end }, `Moved ${nameOf(s)}`);
             }} />
           <Editor ref={editor} doc={doc} view={view} seg={sel} disabled={editsPaused} blocked={blocked}
-            onStatus={(status) => run(status === "approved" ? "approve" : "reject")}
+            onStatus={(status) => run(status === "approved" ? "approve" : status === "rejected" ? "reject" : "markPending")}
+            onSpanIdle={() => run("markSpanIdle")}
             onText={(text) => sel && edit({ op: "set_text", id: sel.id, text }, `Edited the text of ${nameOf(sel)}`)}
             onComment={(text) => sel && edit({ op: "comment", id: sel.id, text }, `Commented on ${nameOf(sel)}`)}
             onSetStart={() => run("setStart")} onSetEnd={() => run("setEnd")} />

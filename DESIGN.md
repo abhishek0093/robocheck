@@ -166,7 +166,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 **Done goes quiet:**
 - Pending rows and hollow lane outlines are the loudest status signals.
 - Approved rows recede: text in `ink-2`, lane blocks a quiet `lane-approved` fill.
-- Rejected rows are struck through in `ink-2`; rejected lane blocks are hatched.
+- Rejected rows are `ink-2` with the red ✕, struck through once a live segment replaced them; rejected lane blocks are hatched.
 - The header counts carry the reward.
 
 **Contrast (computed, WCAG 2.x):**
@@ -210,7 +210,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - The episode close-out row reads `2.3 · 6/6 decided` with an `A` key hint. The full "Approve episode?" prompt shows in the editor when that row is selected.
 - **Stage, top to bottom:**
   - video
-  - a 32px frame bar (counter, frame number, key hints)
+  - a 32px frame bar (play/pause button, counter, frame number, key hints); a click on the video also plays or pauses, and a click on the zoom-strip ruler or a lane gap moves the playhead
   - three 24px lanes with 4px gaps
   - a one-line lane legend
   - a 64px zoom strip, with a 20px timecode ruler and the selected episode ±5 s
@@ -235,7 +235,8 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 - **Lane shapes carry status where text can't fit.** Subtask blocks average about 5px wide.
   - **Pending:** a hollow 1.5px `lane-pending` outline.
   - **Approved:** a solid `lane-approved` fill.
-  - **Rejected:** a 45° `lane-rejected` hatch.
+  - **Rejected:** a 45° `lane-rejected` hatch. In the zoom strip a rejected segment that a live one replaced is a thin hatched bar underneath; one that nothing replaced, or the selected one, draws full height so it can be cropped and restored. While a rejected block is selected, each span where it still overlaps a live block of its level gets a hollow 1.5px `lane-error` outline (the crop guide), which goes once a crop clears it.
+  - **Idle** (a label, not a status): a centred dot grid over the status shape, dots 0.9px solid fading to 1.2px on a 4px pitch; `stage-well` dots on approved blocks, `stage-ink-2` dots on pending, rejected and error blocks. No status colour, hatch or height change, so it combines with every status, with selection and with "other". Zoom-strip label "✓ 2.3.5 Idle" with the word in `stage-ink-2`; legend swatch the dots alone on `stage-lane`. Outline: a chip with a 1px dotted `ink-3` border, 2px radius, 14px `ink-2` text, and the description hidden when it is just "Idle". Editor: heading "Idle subtask 2.3.5", the chip in the status line, and "A pause, not a step: export skips it." in `ink-2`. Names: "Idle" or "Idle: <text>" on blocks, "Idle subtask 2.3.5, Approved" on outline rows.
   - **Error:** a hollow `lane-error` outline.
   - **Selected:** a 2px `accent-on-dark` outline outside the block.
   - **"Other" segments** in the cycle lane are drawn at half height.
@@ -247,13 +248,14 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - **Primary (`accent`):** one per view. Hover is `accent-hover`, and the focus ring is a 2px `accent` outline at a 2px offset.
   - **Secondary:** `chrome-field` with a `chrome-edge` border, and `chrome-hover` on hover.
   - **Reject:** secondary with `rejected` text.
+  - **Ghost:** no border or fill, `ink-2` text, for actions that sit under the main ones (Mark pending). An unavailable ghost stays rendered with `aria-disabled`, so the buttons never move under the cursor.
   - **Disabled:** 50% opacity, `not-allowed` cursor, and still announced.
   - **Key hints:** every action button shows its key in a `key`-style kbd.
 - **Outline row:**
   - **Hover:** `chrome-hover`.
   - **Selected:** `row-selected` with `ink-1` 500 text.
   - **Keyboard focus:** a 2px `accent` outline.
-  - **Approved and rejected rows** use `ink-2` text; rejected rows are struck through.
+  - **Approved and rejected rows** use `ink-2` text; a rejected row is struck through only once a live segment replaced it (an uncovered one can still be restored with A).
   - **Error rows** show the amber ⚠ glyph.
   - The tree is `role=tree` / `treeitem`.
 - **Inputs:** `chrome-field` with a `chrome-edge` border, 32px high (36px on sign-in), 16px text in the editor. Frame fields are Mono with an `f` prefix in `ink-2`.
@@ -307,4 +309,8 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 | 2026-10-09 | Lanes show status by shape; outline and zoom strip by glyph (word in the accessible name and tooltip); editor by glyph plus word | Subtask blocks average ~5px and the outline is 240px; confirmed by the founder (consultation D4, D5 preview) |
 | 2026-10-09 | Status glyphs as an SVG sprite | IBM Plex has no ○ ✓ ✕ ⚠ ✎ (verified in the bundled files) |
 | 2026-10-09 | "Other" drawn at half height, not hatched | The hatch now means rejected |
+| 2026-10-10 | Rejected segments that nothing replaced stay full height and walkable; idle gets a dotted texture | Rejection is reversible, so a rejected segment must stay findable; idle is a label that combines with any status |
+| 2026-10-10 | Idle treatment final: centred dots, dark on approved, light elsewhere; outline chip; editor heading | Design review of the editable-decisions plan (DS-1, DS-8, DS-9), approved at its gate |
+| 2026-10-10 | Strike through only replaced rejected rows | An uncovered rejected row is still a live choice (A restores it); striking it read as gone (gate choice T-6) |
 | 2026-10-09 | Errors count in the header, not an outline chip | It doesn't fit the 240px outline |
+| 2026-10-10 | Play/pause button in the frame bar, click on the video toggles, no overlay | Space alone was undiscoverable; an overlay would cover the footage while paused (investigation D2, chosen by the founder) |

@@ -1,7 +1,7 @@
 // Edits go to the server one at a time, each on the document the previous one returned (eng D2).
 // A blocked edit (422) is reported and skipped. Any other failure stops the queue: the failed edit is
 // kept for Retry, edits queued behind it are dropped, earlier edits stay applied (eng D14).
-import type { Edit, ReviewFile, Snapshot } from "./types";
+import type { Applied, Edit, ReviewFile } from "./types";
 
 export interface QueueError {
   status: number;
@@ -9,9 +9,9 @@ export interface QueueError {
 }
 
 export interface QueueHooks {
-  apply: (doc: ReviewFile, edit: Edit) => Promise<Snapshot>;
+  apply: (doc: ReviewFile, edit: Edit) => Promise<Applied>;
   current: () => ReviewFile;
-  applied: (snap: Snapshot, edit: Edit) => void;
+  applied: (snap: Applied, edit: Edit) => void;
   blocked: (message: string, edit: Edit) => void;
   failed: (message: string, edit: Edit, dropped: number) => void;
   signedOut: () => void;

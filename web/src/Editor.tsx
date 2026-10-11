@@ -1,4 +1,5 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, Fragment, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { restoreHint } from "./blocks";
 import { formatFrame } from "./frames";
 import { Glyph, STATUS_WORD } from "./Glyph";
 import { ancestors } from "./nav";
@@ -15,11 +16,12 @@ interface Props {
   seg: Segment | null;
   disabled: boolean;
   blocked: string | null;
-  onStatus: (status: "approved" | "rejected") => void;
+  onStatus: (status: "approved" | "rejected" | "pending") => void;
   onText: (text: string) => void;
   onComment: (text: string) => void;
   onSetStart: () => void;
   onSetEnd: () => void;
+  onSpanIdle: () => void;
 }
 
 export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
@@ -46,6 +48,9 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
   const chain = ancestors(p.doc, s.id);
   const fps = p.doc.video.fps;
   const [done, total] = p.view.children[s.id] ?? [0, 0];
+  const pending = s.review.status === "pending";
+  // "Rejected · overlaps Subtask 2.3.4 · crop this one, then A": the status word, then the way back.
+  const [word, ...hint] = s.review.status === "rejected" ? restoreHint(p.doc, p.view, s).split(" · ") : [STATUS_WORD[s.review.status]];
 
   function commitText() {
     if (draft !== s.text) p.onText(draft);
@@ -59,13 +64,16 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
         ))}
       </div>
       <h2 className="ehead">
-        {s.level === "other" ? "Other" : <>{LEVEL_NAMES[s.level]} <span className="mono">{label}</span></>}
+        {s.idle ? `Idle ${s.level}` : LEVEL_NAMES[s.level]} <span className="mono">{label}</span>
       </h2>
       <div className="statusline">
-        <Glyph name={s.review.status} /><span className="word">{STATUS_WORD[s.review.status]}</span>
+        <Glyph name={s.review.status} /><span className="word">{word}</span>
+        {hint.map((h) => <Fragment key={h}><span className="sep">·</span><span className="meta">{h}</span></Fragment>)}
+        {s.idle && <><span className="sep">·</span><span className="idle-tag">Idle</span></>}
         {edited && <><span className="sep">·</span><Glyph name="edited" /><span>Edited</span></>}
         {s.review.reviewer && <span className="meta">· {s.review.reviewer}</span>}
       </div>
+      {s.idle && <div className="meta">A pause, not a step: export skips it.</div>}
       {s.validation_error && (
         <div className="msg err" role="note"><Glyph name="error" /><span>{s.validation_error}</span></div>
       )}
@@ -111,6 +119,13 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
       <div className="actions">
         <button className="btn primary" onClick={() => p.onStatus("approved")} disabled={p.disabled}>Approve <kbd>A</kbd></button>
         <button className="btn reject" onClick={() => p.onStatus("rejected")} disabled={p.disabled}>Reject <kbd>R</kbd></button>
+      </div>
+      {/* Always rendered, so the buttons never move under the cursor when U changes the status (design DS-2). */}
+      <div className="actions secondary">
+        <button className="btn ghost" aria-disabled={pending} onClick={() => !pending && p.onStatus("pending")}
+          disabled={p.disabled}>Mark pending <kbd>U</kbd></button>
+        {s.review.status === "rejected" && (s.level === "subtask" || s.level === "other") &&
+          <button className="btn ghost" onClick={p.onSpanIdle} disabled={p.disabled}>Mark this span idle <kbd>⇧I</kbd></button>}
       </div>
       <section className="comments" aria-label="Comments">
         {s.review.comments.map((c, i) => (

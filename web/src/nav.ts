@@ -41,8 +41,9 @@ export function nextPending(walk: string[], doc: ReviewFile, current: string | n
   return null;
 }
 
-export function firstChild(doc: ReviewFile, id: string): string | null {
-  const kids = doc.segments.filter((s) => s.parent_id === id && s.review.status !== "rejected").sort(byTime);
+/** Enter: the first child in time order, including uncovered rejected ones, which the walk visits too. */
+export function firstChild(doc: ReviewFile, id: string, covered: ReadonlySet<string>): string | null {
+  const kids = doc.segments.filter((s) => s.parent_id === id && !covered.has(s.id)).sort(byTime);
   return kids[0]?.id ?? null;
 }
 
@@ -66,28 +67,50 @@ export function walkLevelFor(level: Segment["level"]): WalkLevel {
 }
 
 /** The zoom-strip window (design D3): the selected episode ±5 s; a subtask shows its episode; a cycle
- *  shows itself. Returns frames and the level of the blocks to draw. */
+ *  shows itself. A rejected subtask shows its episode only while that episode is live and holds it (its
+ *  parent_id can be stale), else itself. Returns frames and the level of the blocks to draw. */
 export function zoomWindow(doc: ReviewFile, selected: Segment | null) {
   const pad = Math.round(5 * doc.video.fps);
   const segs = byId(doc);
   let anchor = selected;
-  if (selected?.level === "subtask" && selected.parent_id) anchor = segs.get(selected.parent_id) ?? selected;
+  if (selected?.level === "subtask" && selected.parent_id) {
+    const parent = segs.get(selected.parent_id);
+    const holds = parent && parent.review.status !== "rejected"
+      && parent.start_frame <= selected.start_frame && selected.end_frame <= parent.end_frame;
+    if (parent && (selected.review.status !== "rejected" || holds)) anchor = parent;
+  }
   const level: Segment["level"] = anchor?.level === "cycle" ? "episode" : "subtask";
   const from = Math.max(0, (anchor?.start_frame ?? 0) - pad);
   const to = Math.min(doc.video.num_frames, (anchor?.end_frame ?? Math.min(doc.video.num_frames, 60 * doc.video.fps)) + pad);
   return { from, to, level, anchor };
 }
 
-/** Frames for "+": about 2 s at the playhead, inside the parent, before the next same-level segment. */
+/** Frames for "+" and "I": about 2 s at the playhead, inside the parent, before the next same-level segment;
+ *  an "other" segment also stops before the next cycle or episode, which it may not overlap. */
 export function addRange(doc: ReviewFile, level: Segment["level"], parentId: string | null, playhead: number) {
   const segs = byId(doc);
   const parent = parentId ? segs.get(parentId) : undefined;
+  const stops = (s: Segment) => s.level === level || (level === "other" && (s.level === "cycle" || s.level === "episode"));
   const limit = Math.min(
     parent ? parent.end_frame : doc.video.num_frames,
     ...doc.segments
-      .filter((s) => s.level === level && s.review.status !== "rejected" && s.start_frame > playhead)
+      .filter((s) => stops(s) && s.review.status !== "rejected" && s.start_frame > playhead)
       .map((s) => s.start_frame),
   );
   const end = Math.min(playhead + Math.round(2 * doc.video.fps), limit);
   return end > playhead ? { start_frame: playhead, end_frame: end } : null;
+}
+
+// An episode is one unit of work, so no message may suggest stretching one over idle time (CEO F7).
+export const IDLE_IN_CYCLE_GAP = "Nothing to mark: time between episodes already counts as no task";
+
+/** Where "I" puts an idle segment: a subtask of the live episode at the playhead, an other segment outside
+ *  every live cycle and episode, and nowhere inside a cycle between its episodes. */
+export function idlePlacement(doc: ReviewFile, playhead: number):
+  { level: "subtask" | "other"; parentId: string | null } | { blocked: string } {
+  const at = (s: Segment) => s.review.status !== "rejected" && s.start_frame <= playhead && playhead < s.end_frame;
+  const episode = doc.segments.find((s) => s.level === "episode" && at(s));
+  if (episode) return { level: "subtask", parentId: episode.id };
+  if (doc.segments.some((s) => s.level === "cycle" && at(s))) return { blocked: IDLE_IN_CYCLE_GAP };
+  return { level: "other", parentId: null };
 }

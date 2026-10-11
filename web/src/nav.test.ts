@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addRange, ancestors, firstChild, nextPending, step, zoomWindow } from "./nav";
+import { addRange, ancestors, firstChild, idlePlacement, nextPending, step, zoomWindow } from "./nav";
 import type { ReviewFile, Segment, Status } from "./types";
 
 function seg(id: string, level: Segment["level"], start: number, end: number, parent: string | null,
@@ -8,7 +8,7 @@ function seg(id: string, level: Segment["level"], start: number, end: number, pa
     id, level, parent_id: parent, start_frame: start, end_frame: end, text: id,
     provenance: { model: "m", version: "1", confidence: null },
     review: { status, reviewer: null, reviewed_at: null, original: null, derived_from: [], comments: [] },
-    validation_error: null,
+    validation_error: null, idle: false,
   };
 }
 
@@ -50,9 +50,12 @@ describe("guided walk", () => {
     expect(nextPending(walk, doc, "e2")).toBe("s2");
   });
 
-  it("goes into the first live child and lists ancestors", () => {
-    expect(firstChild(doc, "e1")).toBe("s1");
-    expect(firstChild(doc, "s1")).toBeNull();
+  it("goes into the first child the walk visits and lists ancestors", () => {
+    expect(firstChild(doc, "e1", new Set())).toBe("s1");
+    expect(firstChild(doc, "s1", new Set())).toBeNull();
+    const rejectedFirst = { ...doc, segments: [...doc.segments, seg("r", "subtask", 600, 650, "e2", "rejected")] };
+    expect(firstChild(rejectedFirst, "e2", new Set())).toBe("r"); // uncovered rejected: reachable with Enter
+    expect(firstChild(rejectedFirst, "e2", new Set(["r"]))).toBe("s3"); // covered: skipped like the walk does
     expect(ancestors(doc, "s3").map((s) => s.id)).toEqual(["c1", "e2"]);
   });
 });
@@ -70,5 +73,38 @@ describe("zoom strip and add", () => {
     expect(addRange(doc, "subtask", "e1", 580)).toEqual({ start_frame: 580, end_frame: 600 });
     expect(addRange(doc, "subtask", "e2", 1199)).toEqual({ start_frame: 1199, end_frame: 1200 });
     expect(addRange(doc, "subtask", "e2", 1200)).toBeNull();
+  });
+});
+
+describe("idle and rejected placement", () => {
+  // Cycle c1 holds e1 [0, 600) and e2 [700, 1200), with a gap [600, 700); outside the cycle from 1200.
+  const gap: ReviewFile = {
+    ...doc,
+    segments: [
+      seg("c1", "cycle", 0, 1200, null),
+      seg("e1", "episode", 0, 600, "c1"),
+      seg("e2", "episode", 700, 1200, "c1"),
+      seg("old", "episode", 1300, 1500, null, "rejected"),
+      seg("c2", "cycle", 1500, 2000, null),
+      seg("lost", "subtask", 1250, 1280, "e1", "rejected"),
+    ],
+  };
+
+  it("puts idle in the episode at the playhead, as other outside every cycle, and nowhere in a cycle gap", () => {
+    expect(idlePlacement(gap, 100)).toEqual({ level: "subtask", parentId: "e1" });
+    // The literal text, so a reworded constant can't slip in advice to stretch an episode (design DS-5, CEO F7).
+    expect(idlePlacement(gap, 650)).toEqual({ blocked: "Nothing to mark: time between episodes already counts as no task" });
+    expect(idlePlacement(gap, 1250)).toEqual({ level: "other", parentId: null }); // the rejected episode doesn't count
+  });
+
+  it("stops an other segment before the next cycle or episode", () => {
+    expect(addRange(gap, "other", null, 1220)).toEqual({ start_frame: 1220, end_frame: 1280 });
+    expect(addRange(gap, "other", null, 1480)).toEqual({ start_frame: 1480, end_frame: 1500 });
+  });
+
+  it("anchors a rejected subtask on itself when its parent no longer holds it", () => {
+    const lost = gap.segments.find((s) => s.id === "lost")!;
+    expect(zoomWindow(gap, lost)).toMatchObject({ from: 1100, to: 1430, level: "subtask" });
+    expect(zoomWindow(gap, lost).anchor?.id).toBe("lost");
   });
 });

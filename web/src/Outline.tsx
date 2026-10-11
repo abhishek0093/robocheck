@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { segmentName } from "./blocks";
 import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
 import { scrollRowIntoView } from "./motion";
 import { ancestors } from "./nav";
-import { LEVEL_NAMES, type ReviewFile, type Segment, type View, type WalkLevel } from "./types";
+import type { ReviewFile, Segment, View, WalkLevel } from "./types";
 
 interface Props {
   doc: ReviewFile;
@@ -12,6 +13,7 @@ interface Props {
   onChip: (level: WalkLevel) => void;
   onSelect: (id: string) => void;
   onAdd: () => void;
+  onIdle: () => void;
   onReload: () => void;
 }
 
@@ -28,9 +30,10 @@ const CHIPS: [WalkLevel, string][] = [["cycle", "Cycles"], ["episode", "Episodes
 const DEPTH_OPEN: Record<WalkLevel, number> = { cycle: 0, episode: 1, subtask: 2 };
 const byTime = (a: Segment, b: Segment) => a.start_frame - b.start_frame || a.end_frame - b.end_frame;
 
-export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onReload }: Props) {
+export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onIdle, onReload }: Props) {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const treeRef = useRef<HTMLDivElement>(null);
+  const covered = useMemo(() => new Set(view.covered), [view.covered]);
 
   useEffect(() => setToggled({}), [chip]);
 
@@ -105,13 +108,18 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
           <div className="actions">
             <button className="btn" onClick={onReload}>Reload</button>
             <button className="btn" onClick={onAdd}>Add segment at playhead <kbd>+</kbd></button>
+            <button className="btn" onClick={onIdle}>Mark idle at playhead <kbd>I</kbd></button>
           </div>
         </div>
       ) : (
         <div className="tree" role="tree" aria-label="Segments in time order" ref={treeRef} onKeyDown={onTreeKey}>
           {rows.map((r) => (
-            <OutlineRow key={r.key} row={r} view={view} selected={isSelected(r)}
-              onToggle={(id, open) => setToggled((t) => ({ ...t, [id]: open }))} onSelect={onSelect} />
+            <OutlineRow key={r.key} row={r} view={view} selected={isSelected(r)} covered={covered.has(r.seg.id)} onSelect={onSelect}
+              onToggle={(id, open) => {
+                setToggled((t) => ({ ...t, [id]: open }));
+                // forcedOpen keeps the selection's ancestors open, so collapsing one selects it instead.
+                if (!open && forcedOpen.has(id)) onSelect(id);
+              }} />
           ))}
         </div>
       )}
@@ -119,13 +127,13 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
   );
 }
 
-function OutlineRow({ row, view, selected, onSelect, onToggle }: {
-  row: Row; view: View; selected: boolean;
+function OutlineRow({ row, view, selected, covered, onSelect, onToggle }: {
+  row: Row; view: View; selected: boolean; covered: boolean;
   onSelect: (id: string) => void; onToggle: (id: string, open: boolean) => void;
 }) {
   const s = row.seg;
   const label = view.labels[s.id];
-  const fullName = s.level === "other" ? "Other" : `${LEVEL_NAMES[s.level]} ${label}`;
+  const fullName = segmentName(view, s);
   const flagged = s.validation_error !== null;
   const glyph = glyphFor(s.review.status, flagged);
   const common = {
@@ -146,9 +154,13 @@ function OutlineRow({ row, view, selected, onSelect, onToggle }: {
     );
   }
   const statusWord = flagged ? `${STATUS_WORD[s.review.status]}, error: ${s.validation_error}` : STATUS_WORD[s.review.status];
+  const plainIdle = s.idle && s.text === "Idle";
+  // "Idle subtask 2.3.5, Approved", adding the text only when it says more than "Idle" (design DS-9).
+  const name = s.idle ? `Idle ${s.level} ${label}, ${statusWord}${plainIdle ? "" : `, ${s.text}`}` : `${fullName}, ${s.text}, ${statusWord}`;
   return (
-    <div {...common} aria-expanded={row.hasKids ? row.open : undefined} className={`row ${s.review.status}${flagged ? " flagged" : ""}${selected ? " selected" : ""}`}
-      aria-label={`${fullName}, ${s.text}, ${statusWord}${view.edited[s.id] ? ", edited" : ""}`}>
+    <div {...common} aria-expanded={row.hasKids ? row.open : undefined}
+      className={`row ${s.review.status}${covered ? " covered" : ""}${flagged ? " flagged" : ""}${selected ? " selected" : ""}`}
+      aria-label={`${name}${view.edited[s.id] ? ", edited" : ""}`}>
       {row.hasKids ? (
         <button className="tw" tabIndex={-1} aria-label={row.open ? "Collapse" : "Expand"}
           onClick={(e) => { e.stopPropagation(); onToggle(s.id, !row.open); }}>
@@ -157,7 +169,8 @@ function OutlineRow({ row, view, selected, onSelect, onToggle }: {
       ) : <span className="tw" />}
       <Glyph name={glyph} title={flagged ? "Error" : STATUS_WORD[s.review.status]} />
       <span className="rname">{s.level === "cycle" || s.level === "other" ? fullName : label}</span>
-      <span className="rtext">{s.text || <em className="meta">No description</em>}</span>
+      {s.idle && <span className="idle-tag">Idle</span>}
+      {!plainIdle && <span className="rtext">{s.text || <em className="meta">No description</em>}</span>}
       {view.edited[s.id] && <Glyph name="edited" title="Edited" />}
     </div>
   );

@@ -110,19 +110,29 @@ def cmd_export(args) -> int:
         sys.exit("no reviews yet; review and save a video first")
     out_dir = ROOT / "exports"
     out_dir.mkdir(exist_ok=True)
+    failed = 0
     for path in paths:
-        doc = reviews.load(path)
+        try:  # a bad file is reported and the others still export
+            doc = reviews.load(path)
+        except FileNotFoundError:
+            print(f"{path.name}: FAILED, not found; review and save that video first")
+            failed += 1
+            continue
+        except reviews.LoadError as err:
+            print(f"{path.name}: FAILED, can't be read: {err}")
+            failed += 1
+            continue
         rows, skipped = reviews.export_rows(doc)
         out = out_dir / f"{doc.video.video_id}.jsonl"
         out.write_text("".join(json.dumps(r) + "\n" for r in rows))
         print(f"{doc.video.video_id}: {len(rows)} subtasks -> {out.relative_to(ROOT)}; "
               f"skipped {len(skipped['skipped_parent'])} approved subtasks whose episode is not approved, "
-              f"{len(skipped['flagged'])} with validation errors")
+              f"{len(skipped['flagged'])} with validation errors, {len(skipped['idle'])} idle")
         if args.verbose:
             for kind, ids in skipped.items():
                 if ids:
                     print(f"  {kind}: {', '.join(ids)}")
-    return 0
+    return 1 if failed else 0
 
 
 def main() -> int:
