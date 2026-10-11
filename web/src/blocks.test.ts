@@ -62,7 +62,23 @@ describe("names, restore hints and the crop guide", () => {
     expect(restoreHint(docOf(old, ...pieces), view, old)).toBe("Rejected · split into 2.3.5, 2.3.6");
     expect(restoreHint(docOf(old, seg("b", 120), seg("a", 60)), view, old))
       .toBe("Rejected · overlaps Subtask 2.3.5 · crop this one, then A");
-    expect(restoreHint(docOf(old, seg("a", 100), seg("b", 50, "rejected")), view, old)).toBe("Rejected · A restores it");
+    const episode = seg("e", 0, "pending", { level: "episode", end_frame: 1000 });
+    expect(restoreHint(docOf(episode, old, seg("a", 100), seg("b", 50, "rejected")), view, old)).toBe("Rejected · A restores it");
+  });
+
+  // Regression: ISSUE-001 — a rejected subtask outside every live episode said "A restores it", and A was refused
+  // Found by /qa on 2026-10-11
+  // Report: .gstack/qa-reports/run-20261011T053759Z/qa-report-127.0.0.1-2026-10-11.md
+  it("names the episode a subtask needs before A can restore it", () => {
+    const old = seg("old", 0, "rejected");
+    const named = viewOf({ old: "–.1", e: "1.1" });
+    expect(restoreHint(docOf(old), named, old)).toBe("Rejected · outside every episode · move it into one, then A");
+    const episode = seg("e", 0, "rejected", { level: "episode", end_frame: 1000 });
+    const child = { ...old, parent_id: "e" }; // the server keeps the parent while the rejected episode holds it
+    const inRejected = { ...named, covered: [] } as View;
+    expect(restoreHint(docOf(episode, child), inRejected, child)).toBe("Rejected · in rejected Episode 1.1 · restore that first (Esc)");
+    const replaced = { ...named, covered: ["e"] } as View; // a live episode replaced it, elsewhere: no way back through it
+    expect(restoreHint(docOf(episode, child), replaced, child)).toBe("Rejected · outside every episode · move it into one, then A");
   });
 
   it("outlines each span a rejected selection shares with a live same-level segment", () => {

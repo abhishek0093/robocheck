@@ -39,6 +39,7 @@ export function segmentName(view: View, s: Segment): string {
 }
 
 const overlaps = (a: Segment, b: Segment) => a.start_frame < b.end_frame && b.start_frame < a.end_frame;
+const contains = (p: Segment, s: Segment) => p.start_frame <= s.start_frame && s.end_frame <= p.end_frame;
 const live = (s: Segment) => s.review.status !== "rejected";
 const byTime = (a: Segment, b: Segment) => a.start_frame - b.start_frame || a.end_frame - b.end_frame;
 
@@ -48,13 +49,19 @@ function liveOverlaps(doc: ReviewFile, seg: Segment): Segment[] {
 }
 
 /** The editor's line for a rejected segment, ranked like the server's restore refusals (design DS-3): split
- *  original first, then a same-level overlap, else A restores it. Parent and cross-level clashes are left to the
- *  server's message. */
+ *  original first, then a same-level overlap, then a subtask's missing episode, else A restores it. Cross-level
+ *  clashes are left to the server's message. */
 export function restoreHint(doc: ReviewFile, view: View, seg: Segment): string {
   const pieces = doc.segments.filter((p) => live(p) && p.review.derived_from.includes(seg.id)).sort(byTime);
   if (pieces.length) return `Rejected · split into ${pieces.map((p) => view.labels[p.id]).join(", ")}`;
   const [first] = liveOverlaps(doc, seg);
   if (first) return `Rejected · overlaps ${segmentName(view, first)} · crop this one, then A`;
+  if (seg.level === "subtask" && !doc.segments.some((e) => e.level === "episode" && live(e) && contains(e, seg))) {
+    const parent = doc.segments.find((e) => e.id === seg.parent_id);
+    if (parent && contains(parent, seg) && !view.covered.includes(parent.id))
+      return `Rejected · in rejected ${segmentName(view, parent)} · restore that first (Esc)`;
+    return "Rejected · outside every episode · move it into one, then A";
+  }
   return "Rejected · A restores it";
 }
 
