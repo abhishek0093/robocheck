@@ -29,6 +29,20 @@ describe("key map", () => {
     expect(EDIT_ACTIONS.has("next")).toBe(false);
   });
 
+  it("M merges; ⌘⌫ or Ctrl+⌫ deletes, never a bare Backspace; Shift+F10 or the menu key opens the row menu", () => {
+    expect(actionFor(press("m"))).toBe("merge");
+    expect(actionFor(press("Backspace", { metaKey: true }))).toBe("delete");
+    expect(actionFor(press("Backspace", { ctrlKey: true }))).toBe("delete");
+    expect(actionFor(press("Delete", { metaKey: true }))).toBe("delete");
+    expect(actionFor(press("Backspace"))).toBeNull(); // after Enter commits a name, a typo fix must not delete
+    expect(actionFor(press("Delete"))).toBeNull();
+    expect(actionFor(press("Backspace", { metaKey: true, target: textarea }))).toBeNull(); // the text field's own ⌘⌫
+    expect(actionFor(press("F10", { shiftKey: true }))).toBe("rowMenu");
+    expect(actionFor(press("ContextMenu"))).toBe("rowMenu");
+    expect(actionFor(press("F10"))).toBeNull();
+    expect(EDIT_ACTIONS.has("merge") && EDIT_ACTIONS.has("delete") && !EDIT_ACTIONS.has("rowMenu")).toBe(true);
+  });
+
   it("undo and redo use Cmd or Ctrl; bare Z does nothing", () => {
     expect(actionFor(press("z", { metaKey: true }))).toBe("undo");
     expect(actionFor(press("Z", { ctrlKey: true, shiftKey: true }))).toBe("redo");

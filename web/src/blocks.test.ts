@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { blockClass, blockTitle, cropGuides, paintOrder, restoreHint, segmentName, zoomBlockKind } from "./blocks";
+import { blockClass, blockTitle, cropGuides, editNotes, nextSibling, paintOrder, prevSibling, pushPreview, restoreHint,
+  segmentName, zoomBlockKind } from "./blocks";
 import type { ReviewFile, Segment, Status, View } from "./types";
 
 function seg(id: string, start: number, status: Status = "pending", extra: Partial<Segment> = {}): Segment {
   return {
     id, level: "subtask", parent_id: null, start_frame: start, end_frame: start + 100, text: id,
     provenance: { model: "m", version: "1", confidence: null },
-    review: { status, reviewer: null, reviewed_at: null, original: null, derived_from: [], comments: [] },
+    review: { status, reviewer: null, reviewed_at: null, original: null, derived_from: [], comments: [], deleted: false },
     validation_error: null, idle: false, ...extra,
   };
 }
@@ -63,7 +64,8 @@ describe("names, restore hints and the crop guide", () => {
     expect(restoreHint(docOf(old, seg("b", 120), seg("a", 60)), view, old))
       .toBe("Rejected · overlaps Subtask 2.3.5 · crop this one, then A");
     const episode = seg("e", 0, "pending", { level: "episode", end_frame: 1000 });
-    expect(restoreHint(docOf(episode, old, seg("a", 100), seg("b", 50, "rejected")), view, old)).toBe("Rejected · A restores it");
+    expect(restoreHint(docOf(episode, old, seg("a", 100), seg("b", 50, "rejected")), view, old))
+      .toBe("Rejected · A restores it · ⌘⌫ deletes it");
   });
 
   // Regression: ISSUE-001 — a rejected subtask outside every live episode said "A restores it", and A was refused
@@ -87,5 +89,53 @@ describe("names, restore hints and the crop guide", () => {
     expect(cropGuides(doc, old)).toEqual([{ id: "b", start: 100, end: 150 }, { id: "a", start: 150, end: 200 }]);
     expect(cropGuides(doc, seg("a", 150))).toEqual([]); // only for a rejected selection
     expect(cropGuides(doc, null)).toEqual([]);
+  });
+});
+
+describe("siblings, push preview and edit notes", () => {
+  const docOf = (...segments: Segment[]): ReviewFile => ({
+    video: { video_id: "v", fps: 30, num_frames: 3000 }, prediction_set: null, revision: 0, saved_at: null,
+    saved_by: null, segments,
+  });
+  const a = seg("a", 0), b = seg("b", 106), c = seg("c", 300); // [0,100) [106,206) [300,400)
+  const doc = docOf(a, b, c, seg("r", 210, "rejected"), seg("o", 150, "pending", { level: "other" }));
+
+  it("finds the live sibling of the same level and parent on each side", () => {
+    expect(nextSibling(doc, a)?.id).toBe("b");
+    expect(nextSibling(doc, b)?.id).toBe("c"); // the rejected r and the other o do not count
+    expect(prevSibling(doc, b)?.id).toBe("a");
+    expect(nextSibling(doc, c)).toBeNull();
+    expect(nextSibling(docOf(a, { ...b, parent_id: "e2" }), a)).toBeNull(); // another parent
+  });
+
+  it("previews a push and stops one frame short of swallowing the neighbour", () => {
+    expect(pushPreview(doc, a, 0, 150)).toEqual({ start: 0, end: 150, neighbours: [{ id: "b", start: 150, end: 206 }] });
+    expect(pushPreview(doc, a, 0, 400).end).toBe(205);
+    expect(pushPreview(doc, b, 50, 206)).toEqual({ start: 50, end: 206, neighbours: [{ id: "a", start: 0, end: 50 }] });
+    expect(pushPreview(doc, a, 0, 90).neighbours).toEqual([]); // moving away pulls nothing
+    expect(pushPreview(doc, seg("e", 0, "pending", { level: "episode" }), 0, 900).neighbours).toEqual([]);
+  });
+
+  it("names pushed and renumbered neighbours with the labels after the edit", () => {
+    const viewOf = (labels: Record<string, string>) => ({ labels, covered: [] } as unknown as View);
+    const before = { doc: docOf(a, { ...b, review: { ...b.review, status: "approved" as const } }), view: viewOf({ a: "1.2.3", b: "1.2.4" }) };
+    const after = { doc: docOf({ ...a, end_frame: 150 }, { ...b, start_frame: 150 }), view: viewOf({ a: "1.2.3", b: "1.2.4" }) };
+    expect(editNotes(before, after, new Set(["a"]))).toEqual(["1.2.4 now starts at f150 and is pending again"]);
+    const inserted = { doc: docOf({ ...a, end_frame: 70 }, seg("n", 70), b), view: viewOf({ a: "1.2.3", n: "1.2.4", b: "1.2.5" }) };
+    expect(editNotes({ doc: docOf(a, b), view: viewOf({ a: "1.2.3", b: "1.2.4" }) }, inserted, new Set(["a", "n"])))
+      .toEqual(["'b' is now 1.2.5"]);
+  });
+
+  it("calls a deleted segment deleted", () => {
+    const gone = seg("g", 0, "rejected", { review: { ...seg("g", 0).review, status: "rejected", deleted: true } });
+    expect(restoreHint(docOf(gone), { labels: {}, covered: ["g"] } as unknown as View, gone)).toBe("Deleted · A restores it");
+    expect(blockTitle(gone)).toBe("Deleted: g");
+  });
+
+  it("says what a merged original was merged into", () => {
+    const old = seg("old", 0, "rejected");
+    const merged = seg("m", 0, "pending", { review: { ...old.review, status: "pending", derived_from: ["old", "x"] } });
+    expect(restoreHint(docOf(old, merged), { labels: { m: "1.2.3" }, covered: [] } as unknown as View, old))
+      .toBe("Rejected · merged into 1.2.3");
   });
 });

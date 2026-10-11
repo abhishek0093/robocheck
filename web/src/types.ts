@@ -19,6 +19,7 @@ export interface Segment {
     original: { start_frame: number; end_frame: number; text: string } | null;
     derived_from: string[];
     comments: { author: string; at: string; text: string }[];
+    deleted: boolean; // rejected because it is not a real step (Delete), not just wrong as given
   };
   validation_error: string | null;
   idle: boolean; // a subtask or other segment where nothing useful happens; a label, not a rejection
@@ -56,10 +57,13 @@ export type Edit =
   | { op: "set_status"; id: string; status: Status }
   | { op: "set_text"; id: string; text: string }
   | { op: "comment"; id: string; text: string }
-  | { op: "set_bounds"; id: string; start_frame: number; end_frame: number }
+  | { op: "set_bounds"; id: string; start_frame: number; end_frame: number; push?: boolean }
   | { op: "add"; level: Level; start_frame: number; end_frame: number; text: string; idle?: boolean;
       status?: "pending" | "approved" }
-  | { op: "split"; id: string; at_frame: number };
+  | { op: "split"; id: string; at_frame: number }
+  | { op: "insert"; id: string; at_frame: number; side: "after" | "before" }
+  | { op: "merge"; id: string; with_id: string }
+  | { op: "delete"; id: string };
 
 export interface VideoItem {
   video_id: string;

@@ -4,14 +4,14 @@ import { History } from "./history";
 describe("History", () => {
   it("undoes and redoes every change since the video opened", () => {
     const h = new History("v0");
-    h.push("v1", "Approved 2.3.1");
-    h.push("v2", "Rejected 2.3.2");
-    expect(h.undo()).toBe("Rejected 2.3.2");
+    h.push("v1", "Approved 2.3.1", "s1");
+    h.push("v2", "Rejected 2.3.2", "s2");
+    expect(h.undo()).toMatchObject({ label: "Rejected 2.3.2", focus: "s2" }); // reselects the segment it acted on
     expect(h.current).toBe("v1");
-    expect(h.undo()).toBe("Approved 2.3.1");
+    expect(h.undo()?.label).toBe("Approved 2.3.1");
     expect(h.undo()).toBeNull();
     expect(h.current).toBe("v0");
-    expect(h.redo()).toBe("Approved 2.3.1");
+    expect(h.redo()).toMatchObject({ label: "Approved 2.3.1", focus: "s1" });
     expect(h.current).toBe("v1");
   });
 

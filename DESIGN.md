@@ -248,14 +248,16 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - **Primary (`accent`):** one per view. Hover is `accent-hover`, and the focus ring is a 2px `accent` outline at a 2px offset.
   - **Secondary:** `chrome-field` with a `chrome-edge` border, and `chrome-hover` on hover.
   - **Reject:** secondary with `rejected` text.
-  - **Ghost:** no border or fill, `ink-2` text, for actions that sit under the main ones (Mark pending). An unavailable ghost stays rendered with `aria-disabled`, so the buttons never move under the cursor.
+  - **Ghost:** no border or fill, `ink-2` text, for actions that sit under the main ones. The editor shows them as a fixed 3×2 grid under Approve and Reject: Add above, Add below, Delete ⌘⌫, Merge next M, Pending U, Span idle ⇧I. An unavailable ghost stays rendered with `aria-disabled` and its reason in the tooltip, so the buttons never move under the cursor.
   - **Disabled:** 50% opacity, `not-allowed` cursor, and still announced.
   - **Key hints:** every action button shows its key in a `key`-style kbd.
 - **Outline row:**
   - **Hover:** `chrome-hover`.
   - **Selected:** `row-selected` with `ink-1` 500 text.
   - **Keyboard focus:** a 2px `accent` outline.
-  - **Approved and rejected rows** use `ink-2` text; a rejected row is struck through only once a live segment replaced it (an uncovered one can still be restored with A).
+  - **Approved and rejected rows** use `ink-2` text; a rejected row is struck through only once it is out of the way (replaced, merged, split or deleted): then it is `ink-3`, with no number and no status colour, and its accessible name ends "Deleted" when it was deleted. An uncovered rejected row can still be restored with A.
+  - **Row slot:** a fixed 24px slot at the right of every row shows ✎ when edited and "⋯" on hover, on the selected row and on the focused row, so the text never reflows.
+  - **Row menu:** "⋯", a right-click, Shift+F10 or the ContextMenu key opens it on a subtask or other row (on an episode only while it has no subtasks: "Add subtask"). It floats like the video picker (`chrome-field`, 6px radius, the floating shadow), 28px items in 14px text with their key hints, Delete in `rejected` text below a rule; it flips up near the bottom. ↑/↓ move, Enter activates, Esc closes and returns focus to the row. Unavailable items stay with `aria-disabled` and a reason ("Last in Episode 1.2").
   - **Error rows** show the amber ⚠ glyph.
   - The tree is `role=tree` / `treeitem`.
 - **Inputs:** `chrome-field` with a `chrome-edge` border, 32px high (36px on sign-in), 16px text in the editor. Frame fields are Mono with an `f` prefix in `ink-2`.
@@ -311,6 +313,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 | 2026-10-09 | "Other" drawn at half height, not hatched | The hatch now means rejected |
 | 2026-10-10 | Rejected segments that nothing replaced stay full height and walkable; idle gets a dotted texture | Rejection is reversible, so a rejected segment must stay findable; idle is a label that combines with any status |
 | 2026-10-10 | Idle treatment final: centred dots, dark on approved, light elsewhere; outline chip; editor heading | Design review of the editable-decisions plan (DS-1, DS-8, DS-9), approved at its gate |
+| 2026-10-11 | Insert, merge and delete live in a row menu and the editor's ghost grid; covered rows lose their number | Steps added from the side panels; numbers match the steps a reviewer sees; an inline row strip would shift the tree on every J/K (plan 2026-10-11 O2, T2) |
 | 2026-10-10 | Strike through only replaced rejected rows | An uncovered rejected row is still a live choice (A restores it); striking it read as gone (gate choice T-6) |
 | 2026-10-09 | Errors count in the header, not an outline chip | It doesn't fit the 240px outline |
 | 2026-10-10 | Play/pause button in the frame bar, click on the video toggles, no overlay | Space alone was undiscoverable; an overlay would cover the footage while paused (investigation D2, chosen by the founder) |

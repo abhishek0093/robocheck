@@ -1,6 +1,6 @@
 // How segment blocks look and are named in the lanes, the zoom strip and the editor, kept out of the components so
 // it can be unit-tested.
-import { LEVEL_NAMES, type ReviewFile, type Segment, type View } from "./types";
+import { LEVEL_NAMES, type ReviewFile, type Segment, type Snapshot, type View } from "./types";
 
 /** CSS classes for a block: its status (a flagged block shows "error"; a rejected one keeps "rejected" too, so
  *  its hatch still shows), "other", "idle" and "sel". */
@@ -28,8 +28,9 @@ export function paintOrder(segs: Segment[], selectedId: string | null, covered: 
   return [...segs].sort((a, b) => r(a) - r(b) || a.start_frame - b.start_frame || a.end_frame - b.end_frame);
 }
 
-/** Tooltip and accessible name: the description, with "Idle" for idle segments. */
+/** Tooltip and accessible name: the description, with "Idle" for idle segments and "Deleted" for deleted ones. */
 export function blockTitle(s: Segment): string {
+  if (s.review.deleted) return `Deleted: ${s.text}`;
   return s.idle && s.text !== "Idle" ? `Idle: ${s.text}` : s.text;
 }
 
@@ -48,11 +49,14 @@ function liveOverlaps(doc: ReviewFile, seg: Segment): Segment[] {
   return doc.segments.filter((o) => o.id !== seg.id && o.level === seg.level && live(o) && overlaps(o, seg)).sort(byTime);
 }
 
-/** The editor's line for a rejected segment, ranked like the server's restore refusals (design DS-3): split
- *  original first, then a same-level overlap, then a subtask's missing episode, else A restores it. Cross-level
- *  clashes are left to the server's message. */
+/** The editor's line for a rejected segment, ranked like the server's restore refusals (design DS-3): deleted,
+ *  then a merged or split original, then a same-level overlap, then a subtask's missing episode, else A restores it
+ *  (and ⌘⌫ deletes it, for a reviewer who meant "not a real step"). Cross-level clashes are left to the server. */
 export function restoreHint(doc: ReviewFile, view: View, seg: Segment): string {
+  if (seg.review.deleted) return "Deleted · A restores it";
   const pieces = doc.segments.filter((p) => live(p) && p.review.derived_from.includes(seg.id)).sort(byTime);
+  const merged = pieces.find((p) => p.review.derived_from.length > 1);
+  if (merged) return `Rejected · merged into ${view.labels[merged.id]}`;
   if (pieces.length) return `Rejected · split into ${pieces.map((p) => view.labels[p.id]).join(", ")}`;
   const [first] = liveOverlaps(doc, seg);
   if (first) return `Rejected · overlaps ${segmentName(view, first)} · crop this one, then A`;
@@ -62,7 +66,7 @@ export function restoreHint(doc: ReviewFile, view: View, seg: Segment): string {
       return `Rejected · in rejected ${segmentName(view, parent)} · restore that first (Esc)`;
     return "Rejected · outside every episode · move it into one, then A";
   }
-  return "Rejected · A restores it";
+  return "Rejected · A restores it · ⌘⌫ deletes it";
 }
 
 /** The zoom strip's crop guide (design DS-4): for a selected rejected segment, each frame span it shares with a
@@ -72,4 +76,67 @@ export function cropGuides(doc: ReviewFile, seg: Segment | null): { id: string; 
   return liveOverlaps(doc, seg).map((o) => ({
     id: o.id, start: Math.max(o.start_frame, seg.start_frame), end: Math.min(o.end_frame, seg.end_frame),
   }));
+}
+
+/** Levels that insert, merge and push; episodes and cycles carry children (plan 2026-10-11 T4). */
+export const PUSH_LEVELS: ReadonlySet<Segment["level"]> = new Set(["subtask", "other"]);
+
+function siblings(doc: ReviewFile, seg: Segment): Segment[] {
+  return doc.segments.filter((s) => s.id !== seg.id && live(s) && s.level === seg.level && s.parent_id === seg.parent_id);
+}
+
+/** The live segment of the same level and parent right after seg; the server picks the same one for M and `]`. */
+export function nextSibling(doc: ReviewFile, seg: Segment): Segment | null {
+  return siblings(doc, seg).filter((s) => s.start_frame >= seg.end_frame).sort(byTime)[0] ?? null;
+}
+
+/** The live segment of the same level and parent right before seg. */
+export function prevSibling(doc: ReviewFile, seg: Segment): Segment | null {
+  const earlier = siblings(doc, seg).filter((s) => s.end_frame <= seg.start_frame)
+    .sort((a, b) => b.end_frame - a.end_frame || b.start_frame - a.start_frame);
+  return earlier[0] ?? null;
+}
+
+export interface PushPreview { start: number; end: number; neighbours: { id: string; start: number; end: number }[] }
+
+/** What a drag to [start, end) will do with push: the dragged range, clamped one frame short of swallowing a
+ *  sibling, and each pushed sibling's new range. Mirrors the server's push; the server stays authoritative. */
+export function pushPreview(doc: ReviewFile, seg: Segment, start: number, end: number): PushPreview {
+  const neighbours: PushPreview["neighbours"] = [];
+  if (!live(seg) || !PUSH_LEVELS.has(seg.level)) return { start, end, neighbours };
+  const next = nextSibling(doc, seg), prev = prevSibling(doc, seg);
+  if (next && end > next.start_frame) {
+    end = Math.min(end, next.end_frame - 1);
+    neighbours.push({ id: next.id, start: end, end: next.end_frame });
+  }
+  if (prev && start < prev.end_frame) {
+    start = Math.max(start, prev.start_frame + 1);
+    neighbours.push({ id: prev.id, start: prev.start_frame, end: start });
+  }
+  return { start, end, neighbours };
+}
+
+const frame = (f: number) => `f${f.toLocaleString("en-US")}`;
+const short = (text: string) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
+
+/** Toast notes for what an edit did to segments other than the ones it acted on: a pushed or shortened
+ *  neighbour ("1.2.5 now starts at f2,080", "and is pending again") and the first renumbered later sibling
+ *  ("'Reach the tape…' is now 1.2.5"). Names use the labels after the edit (design H2). */
+export function editNotes(before: Snapshot, after: Snapshot, actedOn: ReadonlySet<string>): string[] {
+  const was = new Map(before.doc.segments.map((s) => [s.id, s]));
+  const notes: string[] = [];
+  for (const s of after.doc.segments) {
+    const old = was.get(s.id);
+    if (!old || actedOn.has(s.id)) continue;
+    const label = after.view.labels[s.id] || segmentName(after.view, s);
+    const pending = old.review.status === "approved" && s.review.status === "pending" ? " and is pending again" : "";
+    if (old.start_frame !== s.start_frame) notes.push(`${label} now starts at ${frame(s.start_frame)}${pending}`);
+    else if (old.end_frame !== s.end_frame) notes.push(`${label} now ends at ${frame(s.end_frame)}${pending}`);
+  }
+  const renumbered = after.doc.segments
+    .filter((s) => !actedOn.has(s.id) && after.view.labels[s.id] && before.view.labels[s.id]
+      && after.view.labels[s.id] !== before.view.labels[s.id] && s.text)
+    .sort(byTime)[0];
+  if (renumbered) notes.push(`'${short(renumbered.text)}' is now ${after.view.labels[renumbered.id]}`);
+  return notes;
 }

@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { blockClass, blockTitle, cropGuides, paintOrder, zoomBlockKind } from "./blocks";
+import { blockClass, blockTitle, cropGuides, paintOrder, pushPreview, zoomBlockKind } from "./blocks";
 import { formatFrame, frameAt, playRange, timecode, timeOf } from "./frames";
 import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
 import { slide } from "./motion";
@@ -196,7 +196,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
         <span className="tc"><span className="lead">{tc.lead}</span>{tc.rest}</span>
         <span className="fr">frame <b>{formatFrame(p.playhead)}</b> / {formatFrame(p.doc.video.num_frames)}</span>
         {p.loop && <span className="loop-on">Loop on</span>}
-        <span className="hint"><kbd>L</kbd> loop · <kbd>←</kbd><kbd>→</kbd> step · <kbd>I</kbd> idle</span>
+        <span className="hint"><kbd>L</kbd> loop · <kbd>←</kbd><kbd>→</kbd> step · <kbd>+</kbd> insert · <kbd>I</kbd> idle</span>
       </div>
       <Lanes doc={p.doc} selected={p.selected} covered={covered} playhead={p.playhead} onSelect={p.onSelect} onSeek={seek} />
       <ZoomStrip doc={p.doc} view={p.view} selected={p.selected} covered={covered} playhead={p.playhead} fps={fps}
@@ -258,7 +258,7 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime,
   const stripRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const prevFrom = useRef(from);
-  const [drag, setDrag] = useState<{ id: string; start: number; end: number } | null>(null);
+  const [drag, setDrag] = useState<{ id: string; start: number; end: number; pushed: { id: string; start: number; end: number }[] } | null>(null);
 
   useLayoutEffect(() => {
     if (contentRef.current && from !== prevFrom.current) slide(contentRef.current, Math.sign(from - prevFrom.current));
@@ -282,18 +282,22 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime,
   function startDrag(e: PointerEvent, seg: Segment, edge: "start" | "end") {
     e.stopPropagation();
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    // The dragged edge pushes a touching neighbour, previewed live and stopped one frame short of swallowing it
+    // (plan 2026-10-11 H5a); the server applies the same push on release.
+    const shape = (clientX: number) => {
+      const f = Math.min(doc.video.num_frames, Math.max(0, frameAtX(clientX)));
+      const [start, end] = edge === "start" ? [Math.min(f, seg.end_frame - 1), seg.end_frame]
+        : [seg.start_frame, Math.max(f, seg.start_frame + 1)];
+      return pushPreview(doc, seg, start, end);
+    };
     const move = (ev: globalThis.PointerEvent) => {
-      const f = Math.min(doc.video.num_frames, Math.max(0, frameAtX(ev.clientX)));
-      setDrag(edge === "start"
-        ? { id: seg.id, start: Math.min(f, seg.end_frame - 1), end: seg.end_frame }
-        : { id: seg.id, start: seg.start_frame, end: Math.max(f, seg.start_frame + 1) });
+      const p = shape(ev.clientX);
+      setDrag({ id: seg.id, start: p.start, end: p.end, pushed: p.neighbours });
     };
     const up = (ev: globalThis.PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      const f = Math.min(doc.video.num_frames, Math.max(0, frameAtX(ev.clientX)));
-      const start = edge === "start" ? Math.min(f, seg.end_frame - 1) : seg.start_frame;
-      const end = edge === "end" ? Math.max(f, seg.start_frame + 1) : seg.end_frame;
+      const { start, end } = shape(ev.clientX);
       setDrag(null);
       if (start !== seg.start_frame || end !== seg.end_frame) onBounds(seg.id, start, end);
     };
@@ -333,7 +337,7 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime,
           )}
         </div>
         {blocks.map((s) => {
-          const d = drag?.id === s.id ? drag : null;
+          const d = drag?.id === s.id ? drag : drag?.pushed.find((n) => n.id === s.id) ?? null;
           const start = d ? d.start : s.start_frame;
           const end = d ? d.end : s.end_frame;
           return (

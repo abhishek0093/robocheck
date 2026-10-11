@@ -4,11 +4,13 @@ export type Action =
   | "play" | "loop" | "next" | "prev" | "nextPending" | "approve" | "reject" | "editText" | "comment"
   | "setStart" | "setEnd" | "stepBack" | "stepForward" | "stepBack10" | "stepForward10"
   | "child" | "parent" | "chipCycle" | "chipEpisode" | "chipSubtask"
-  | "undo" | "redo" | "save" | "help" | "add" | "split" | "markPending" | "markIdle" | "markSpanIdle";
+  | "undo" | "redo" | "save" | "help" | "add" | "split" | "markPending" | "markIdle" | "markSpanIdle"
+  | "merge" | "delete" | "rowMenu";
 
 /** Actions that change the document: off while edits are paused (server down). */
 export const EDIT_ACTIONS: ReadonlySet<Action> = new Set<Action>(
-  ["approve", "reject", "markPending", "setStart", "setEnd", "add", "split", "markIdle", "markSpanIdle"]);
+  ["approve", "reject", "markPending", "setStart", "setEnd", "add", "split", "markIdle", "markSpanIdle", "merge",
+    "delete"]);
 
 export interface KeyInput {
   key: string;
@@ -27,7 +29,7 @@ export function isTyping(target: KeyInput["target"]): boolean {
 
 const PLAIN: Record<string, Action> = {
   " ": "play", l: "loop", j: "next", k: "prev", n: "nextPending", a: "approve", r: "reject",
-  u: "markPending", i: "markIdle", e: "editText", c: "comment", "[": "setStart", "]": "setEnd", Enter: "child", Escape: "parent",
+  u: "markPending", i: "markIdle", m: "merge", e: "editText", c: "comment", "[": "setStart", "]": "setEnd", Enter: "child", Escape: "parent",
   "1": "chipCycle", "2": "chipEpisode", "3": "chipSubtask", "?": "help", "+": "add", "=": "add", s: "split",
 };
 
@@ -36,8 +38,10 @@ export function actionFor(e: KeyInput): Action | null {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (mod && !e.altKey) {
     if (key === "s") return "save";
-    if (isTyping(e.target)) return null; // text fields keep their own undo
+    if (isTyping(e.target)) return null; // text fields keep their own undo and ⌘⌫
     if (key === "z") return e.shiftKey ? "redo" : "undo";
+    // ⌘⌫ deletes, like Finder's Move to Trash: a bare Backspace after Enter commits a name must never delete.
+    if (e.key === "Backspace" || e.key === "Delete") return "delete";
     return null;
   }
   if (e.altKey || isTyping(e.target)) return null;
@@ -45,6 +49,7 @@ export function actionFor(e: KeyInput): Action | null {
   if (e.key === "ArrowRight") return e.shiftKey ? "stepForward10" : "stepForward";
   if (key === "z") return null; // bare Z is deliberately unused (design D7)
   if (key === "i" && e.shiftKey) return "markSpanIdle";
+  if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) return "rowMenu";
   return PLAIN[key] ?? PLAIN[e.key] ?? null;
 }
 
@@ -52,19 +57,22 @@ export const KEY_LIST: [string, string][] = [
   ["Space", "Play or pause; at the segment's end, replay it"],
   ["J / K", "Next / previous in the guided walk"],
   ["N", "Next undecided segment"],
-  ["A / R / U", "Approve / reject / back to pending (A also restores a rejected segment)"],
+  ["A / R / U", "Approve / reject / back to pending (A also restores a rejected or deleted segment)"],
   ["I", "Mark idle at the playhead: nothing useful happens there"],
   ["Shift + I", "Mark the selected rejected span idle"],
   ["E / C", "Edit description / add comment"],
-  ["[ / ]", "Set start / end to the playhead"],
+  ["[ / ]", "Set start / end to the playhead; pushes a touching neighbour"],
   ["← / →", "Step one frame"],
   ["Shift + ← / →", "Step ten frames"],
   ["Enter", "Go into the selection's first child"],
   ["Esc", "Go up to the parent"],
   ["L", "Loop on or off"],
   ["1 / 2 / 3", "Cycles / Episodes / Subtasks"],
-  ["+", "Add a segment at the playhead"],
-  ["S", "Split the selected segment at the playhead"],
+  ["+", "Start a new step at the playhead; the selection ends there"],
+  ["S", "Cut the selection in two at the playhead; both halves keep its text"],
+  ["M", "Merge the selection with the next segment"],
+  ["⌘⌫", "Delete the selection: not a real step (A restores it)"],
+  ["Shift + F10", "Open the selected row's menu (add above / below, merge, delete)"],
   ["⌘Z / ⇧⌘Z", "Undo / redo (Ctrl on other systems)"],
   ["⌘S", "Save"],
   ["?", "Show this key list"],

@@ -15,6 +15,8 @@ interface Props {
   onAdd: () => void;
   onIdle: () => void;
   onReload: () => void;
+  menuFor: string | null; // the row whose menu is open
+  onMenu: (id: string, anchor: DOMRect) => void;
 }
 
 interface Row {
@@ -30,7 +32,7 @@ const CHIPS: [WalkLevel, string][] = [["cycle", "Cycles"], ["episode", "Episodes
 const DEPTH_OPEN: Record<WalkLevel, number> = { cycle: 0, episode: 1, subtask: 2 };
 const byTime = (a: Segment, b: Segment) => a.start_frame - b.start_frame || a.end_frame - b.end_frame;
 
-export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onIdle, onReload }: Props) {
+export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onIdle, onReload, menuFor, onMenu }: Props) {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const treeRef = useRef<HTMLDivElement>(null);
   const covered = useMemo(() => new Set(view.covered), [view.covered]);
@@ -86,6 +88,10 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
     if (next) onSelect(next.seg.id);
   }
 
+  // Subtask and other rows get the full menu; an episode with no subtasks gets "Add subtask"; nothing else does.
+  const menuKind = (r: Row): boolean => !r.closeOut && (r.seg.level === "subtask" || r.seg.level === "other"
+    || (r.seg.level === "episode" && !doc.segments.some((s) => s.level === "subtask" && s.parent_id === r.seg.id)));
+
   const counts = useMemo(() => {
     const c: Record<WalkLevel, number> = { cycle: 0, episode: 0, subtask: 0 };
     for (const s of doc.segments) if (s.level !== "other") c[s.level] += 1;
@@ -115,6 +121,7 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
         <div className="tree" role="tree" aria-label="Segments in time order" ref={treeRef} onKeyDown={onTreeKey}>
           {rows.map((r) => (
             <OutlineRow key={r.key} row={r} view={view} selected={isSelected(r)} covered={covered.has(r.seg.id)} onSelect={onSelect}
+              menu={menuKind(r)} menuOpen={menuFor === r.seg.id && !r.closeOut} onMenu={onMenu}
               onToggle={(id, open) => {
                 setToggled((t) => ({ ...t, [id]: open }));
                 // forcedOpen keeps the selection's ancestors open, so collapsing one selects it instead.
@@ -127,9 +134,10 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
   );
 }
 
-function OutlineRow({ row, view, selected, covered, onSelect, onToggle }: {
+function OutlineRow({ row, view, selected, covered, onSelect, onToggle, menu, menuOpen, onMenu }: {
   row: Row; view: View; selected: boolean; covered: boolean;
   onSelect: (id: string) => void; onToggle: (id: string, open: boolean) => void;
+  menu: boolean; menuOpen: boolean; onMenu: (id: string, anchor: DOMRect) => void;
 }) {
   const s = row.seg;
   const label = view.labels[s.id];
@@ -153,14 +161,17 @@ function OutlineRow({ row, view, selected, covered, onSelect, onToggle }: {
       </div>
     );
   }
-  const statusWord = flagged ? `${STATUS_WORD[s.review.status]}, error: ${s.validation_error}` : STATUS_WORD[s.review.status];
+  const word = s.review.deleted ? "Deleted" : STATUS_WORD[s.review.status];
+  const statusWord = flagged ? `${word}, error: ${s.validation_error}` : word;
   const plainIdle = s.idle && s.text === "Idle";
   // "Idle subtask 2.3.5, Approved", adding the text only when it says more than "Idle" (design DS-9).
-  const name = s.idle ? `Idle ${s.level} ${label}, ${statusWord}${plainIdle ? "" : `, ${s.text}`}` : `${fullName}, ${s.text}, ${statusWord}`;
+  const name = s.idle ? `Idle ${s.level}${label ? ` ${label}` : ""}, ${statusWord}${plainIdle ? "" : `, ${s.text}`}`
+    : `${fullName}, ${s.text}, ${statusWord}`;
   return (
-    <div {...common} aria-expanded={row.hasKids ? row.open : undefined}
+    <div {...common} aria-expanded={row.hasKids ? row.open : undefined} data-id={s.id}
       className={`row ${s.review.status}${covered ? " covered" : ""}${flagged ? " flagged" : ""}${selected ? " selected" : ""}`}
-      aria-label={`${name}${view.edited[s.id] ? ", edited" : ""}`}>
+      aria-label={`${name}${view.edited[s.id] ? ", edited" : ""}`}
+      onContextMenu={menu ? (e) => { e.preventDefault(); onMenu(s.id, e.currentTarget.getBoundingClientRect()); } : undefined}>
       {row.hasKids ? (
         <button className="tw" tabIndex={-1} aria-label={row.open ? "Collapse" : "Expand"}
           onClick={(e) => { e.stopPropagation(); onToggle(s.id, !row.open); }}>
@@ -171,7 +182,17 @@ function OutlineRow({ row, view, selected, covered, onSelect, onToggle }: {
       <span className="rname">{s.level === "cycle" || s.level === "other" ? fullName : label}</span>
       {s.idle && <span className="idle-tag">Idle</span>}
       {!plainIdle && <span className="rtext">{s.text || <em className="meta">No description</em>}</span>}
-      {view.edited[s.id] && <Glyph name="edited" title="Edited" />}
+      {/* A fixed slot, so the text never reflows: ✎ when edited, "⋯" on hover, selection or focus (design H7a). */}
+      <span className="rslot">
+        {view.edited[s.id] && <Glyph name="edited" title="Edited" />}
+        {menu && (
+          <button type="button" className="rmenu" tabIndex={-1} aria-haspopup="menu" aria-expanded={menuOpen}
+            aria-label={`Actions for ${fullName}`} title="Actions (Shift+F10)"
+            onClick={(e) => { e.stopPropagation(); onMenu(s.id, e.currentTarget.closest(".row")!.getBoundingClientRect()); }}>
+            ⋯
+          </button>
+        )}
+      </span>
     </div>
   );
 }

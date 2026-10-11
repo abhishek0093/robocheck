@@ -5,6 +5,7 @@
 export interface Entry<T> {
   value: T;
   label: string;
+  focus?: string | null; // the segment the change acted on, reselected after undo or redo
 }
 
 export class History<T> {
@@ -33,25 +34,25 @@ export class History<T> {
     return Math.abs(this.index - this.savedIndex);
   }
 
-  push(value: T, label: string): void {
+  push(value: T, label: string, focus: string | null = null): void {
     this.entries = this.entries.slice(0, this.index + 1);
     if (this.savedIndex !== null && this.savedIndex > this.index) this.savedIndex = null;
-    this.entries.push({ value, label });
+    this.entries.push({ value, label, focus });
     this.index += 1;
   }
 
-  /** Returns the label of the change that was undone, or null. */
-  undo(): string | null {
+  /** Returns the change that was undone (its label and the segment it acted on), or null. */
+  undo(): Entry<T> | null {
     if (!this.canUndo) return null;
-    const label = this.entries[this.index].label;
+    const entry = this.entries[this.index];
     this.index -= 1;
-    return label;
+    return entry;
   }
 
-  redo(): string | null {
+  redo(): Entry<T> | null {
     if (!this.canRedo) return null;
     this.index += 1;
-    return this.entries[this.index].label;
+    return this.entries[this.index];
   }
 
   /** After a save, the saved value replaces the current entry (it carries the new revision). */

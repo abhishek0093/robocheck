@@ -114,3 +114,48 @@ export function idlePlacement(doc: ReviewFile, playhead: number):
   if (doc.segments.some((s) => s.level === "cycle" && at(s))) return { blocked: IDLE_IN_CYCLE_GAP };
   return { level: "other", parentId: null };
 }
+
+export type InsertAction =
+  | { kind: "insert"; id: string; at: number }
+  | { kind: "add"; level: Segment["level"]; parentId: string | null; range: { start_frame: number; end_frame: number } }
+  | { kind: "refuse"; message: string };
+
+const INSERT_LEVELS = new Set<Segment["level"]>(["subtask", "other"]);
+
+/** What `+` does (plan 2026-10-11 C1): with the playhead strictly inside the selected live subtask or other, start
+ *  a new step there (the selection ends at the playhead); in a gap, add about 2 s as before; inside another segment
+ *  of that level, refuse rather than cut a segment the reviewer is not looking at (padded playback usually leaves
+ *  the playhead in the next one). An episode selected in the subtask walk adds subtasks. */
+export function insertAction(doc: ReviewFile, chip: WalkLevel, sel: Segment | null, playhead: number,
+  nameOf: (s: Segment) => string): InsertAction {
+  const level: Segment["level"] = sel
+    ? (sel.level === "episode" && chip === "subtask" ? "subtask" : sel.level)
+    : (chip === "cycle" ? "cycle" : chip);
+  const liveSel = sel && sel.review.status !== "rejected" && sel.level === level ? sel : null;
+  if (liveSel && INSERT_LEVELS.has(level)) {
+    if (playhead === liveSel.start_frame)
+      return { kind: "refuse", message: `Move the playhead past the first frame of ${nameOf(liveSel)} to insert there` };
+    if (liveSel.start_frame < playhead && playhead < liveSel.end_frame) return { kind: "insert", id: liveSel.id, at: playhead };
+  }
+  if (INSERT_LEVELS.has(level)) {
+    const under = doc.segments.find((s) => s.level === level && s.review.status !== "rejected"
+      && s.start_frame <= playhead && playhead < s.end_frame);
+    if (under) return { kind: "refuse", message: `The playhead is in ${nameOf(under)}; select it to insert there` };
+  }
+  const parentLevel = level === "subtask" ? "episode" : level === "episode" ? "cycle" : null;
+  const parent = parentLevel ? doc.segments.find((x) => x.level === parentLevel && x.review.status !== "rejected"
+    && x.start_frame <= playhead && playhead < x.end_frame) : undefined;
+  const range = addRange(doc, level, parent?.id ?? null, playhead);
+  if (!range) return { kind: "refuse", message: "No room for a new segment at the playhead" };
+  return { kind: "add", level, parentId: parent?.id ?? null, range };
+}
+
+/** Where "Add above" / "Add below" split a segment: the new step takes its first (above) or last (below) 2 s, or
+ *  half of it when it is shorter than 4 s. Null when it is too short to share. */
+export function insertPoint(seg: Segment, side: "after" | "before", fps: number): number | null {
+  const length = seg.end_frame - seg.start_frame;
+  if (length < 2) return null;
+  const two = Math.round(2 * fps);
+  if (length < 2 * two) return seg.start_frame + Math.floor(length / 2);
+  return side === "after" ? seg.end_frame - two : seg.start_frame + two;
+}

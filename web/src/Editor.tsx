@@ -1,5 +1,5 @@
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { restoreHint } from "./blocks";
+import { nextSibling, PUSH_LEVELS, restoreHint, segmentName } from "./blocks";
 import { formatFrame } from "./frames";
 import { Glyph, STATUS_WORD } from "./Glyph";
 import { ancestors } from "./nav";
@@ -22,6 +22,9 @@ interface Props {
   onSetStart: () => void;
   onSetEnd: () => void;
   onSpanIdle: () => void;
+  onAdd: (side: "after" | "before") => void;
+  onMerge: () => void;
+  onDelete: () => void;
 }
 
 export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
@@ -51,6 +54,18 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
   const pending = s.review.status === "pending";
   // "Rejected · overlaps Subtask 2.3.4 · crop this one, then A": the status word, then the way back.
   const [word, ...hint] = s.review.status === "rejected" ? restoreHint(p.doc, p.view, s).split(" · ") : [STATUS_WORD[s.review.status]];
+  const structural = s.review.status !== "rejected" && PUSH_LEVELS.has(s.level);
+  const next = structural ? nextSibling(p.doc, s) : null;
+  const parent = s.parent_id ? p.doc.segments.find((x) => x.id === s.parent_id) : undefined;
+  const parentName = parent ? segmentName(p.view, parent) : "its episode";
+  // One line per status in plain words (plan 2026-10-11 G).
+  const meaning = s.idle ? "A pause, not a step: export skips it."
+    : s.review.deleted ? "Not a real step; kept for model scoring, not exported."
+    : s.review.status === "rejected" ? "Wrong as given; kept for model scoring, not exported."
+    : s.review.status === "pending" ? "Not decided yet."
+    : s.level === "subtask" ? (parent?.review.status === "approved" ? `Exported with ${parentName}.` : `Exported once ${parentName} is approved.`)
+    : s.level === "episode" ? "Its approved subtasks are exported."
+    : "Checked; only subtasks are exported.";
 
   function commitText() {
     if (draft !== s.text) p.onText(draft);
@@ -73,7 +88,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
         {edited && <><span className="sep">·</span><Glyph name="edited" /><span>Edited</span></>}
         {s.review.reviewer && <span className="meta">· {s.review.reviewer}</span>}
       </div>
-      {s.idle && <div className="meta">A pause, not a step: export skips it.</div>}
+      <div className="meta status-note">{meaning}</div>
       {s.validation_error && (
         <div className="msg err" role="note"><Glyph name="error" /><span>{s.validation_error}</span></div>
       )}
@@ -103,7 +118,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
       <div>
         <label className="sr-only" htmlFor="desc">{s.level === "episode" ? "Task name" : "Description"}</label>
         <textarea id="desc" ref={textRef} rows={3} value={draft} disabled={p.disabled}
-          placeholder={s.level === "episode" ? "Task name" : "Describe what happens"}
+          placeholder={s.level === "episode" ? "Task name" : "Name this step (E)"}
           onChange={(e) => setDraft(e.target.value)} onBlur={commitText}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitText(); e.currentTarget.blur(); }
@@ -120,12 +135,23 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
         <button className="btn primary" onClick={() => p.onStatus("approved")} disabled={p.disabled}>Approve <kbd>A</kbd></button>
         <button className="btn reject" onClick={() => p.onStatus("rejected")} disabled={p.disabled}>Reject <kbd>R</kbd></button>
       </div>
-      {/* Always rendered, so the buttons never move under the cursor when U changes the status (design DS-2). */}
-      <div className="actions secondary">
-        <button className="btn ghost" aria-disabled={pending} onClick={() => !pending && p.onStatus("pending")}
-          disabled={p.disabled}>Mark pending <kbd>U</kbd></button>
-        {s.review.status === "rejected" && (s.level === "subtask" || s.level === "other") &&
-          <button className="btn ghost" onClick={p.onSpanIdle} disabled={p.disabled}>Mark this span idle <kbd>⇧I</kbd></button>}
+      {/* A fixed 3×2 grid, always rendered, so clicking a segment shows its add and delete options and the buttons
+          never move under the cursor; an unavailable one is aria-disabled with its reason (design DS-2, H8, O2). */}
+      <div className="actions grid">
+        <Ghost label="Add above" name="Add a step above" off={!structural} why="Only live subtasks and other segments"
+          onClick={() => p.onAdd("before")} disabled={p.disabled} />
+        <Ghost label="Add below" name="Add a step below" off={!structural} why="Only live subtasks and other segments"
+          onClick={() => p.onAdd("after")} disabled={p.disabled} />
+        <Ghost label="Delete" keys="⌘⌫" name="Delete" off={s.review.deleted} why="Already deleted"
+          onClick={p.onDelete} disabled={p.disabled} />
+        <Ghost label="Merge next" keys="M" name="Merge with next" off={!next}
+          why={structural ? `Last in ${parentName}` : "Only live subtasks and other segments"}
+          onClick={p.onMerge} disabled={p.disabled} />
+        <Ghost label="Pending" keys="U" name="Mark pending" off={pending} why="Already pending"
+          onClick={() => p.onStatus("pending")} disabled={p.disabled} />
+        <Ghost label="Span idle" keys="⇧I" name="Mark this span idle"
+          off={!(s.review.status === "rejected" && PUSH_LEVELS.has(s.level))} why="Reject it first"
+          onClick={p.onSpanIdle} disabled={p.disabled} />
       </div>
       <section className="comments" aria-label="Comments">
         {s.review.comments.map((c, i) => (
@@ -149,3 +175,15 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
   );
 });
 
+
+/** A ghost button that stays rendered when unavailable: aria-disabled, its reason in the title, and no action. */
+function Ghost({ label, keys, name, off, why, onClick, disabled }: {
+  label: string; keys?: string; name: string; off: boolean; why: string; onClick: () => void; disabled: boolean;
+}) {
+  return (
+    <button type="button" className="btn ghost" aria-label={name} aria-disabled={off || undefined}
+      title={off ? why : name} onClick={() => !off && onClick()} disabled={disabled}>
+      {label}{keys && <kbd>{keys}</kbd>}
+    </button>
+  );
+}

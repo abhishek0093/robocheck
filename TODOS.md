@@ -66,18 +66,6 @@
 **Priority:** P3
 **Depends on:** Idle label (done)
 
-### Merge two segments
-
-**What:** An explicit merge of two adjacent same-level segments into one human segment with `derived_from` both.
-
-**Why:** Models over-segment; today the reviewer rejects one and extends the other, which loses the link between them.
-
-**Context:** The data contract already allows merges (design doc :118). Deferred by the 2026-10-10 CEO review (X6).
-
-**Effort:** M
-**Priority:** P3
-**Depends on:** None
-
 ### Per-segment status history
 
 **What:** Keep each segment's status changes (who, when, from, to), not just the current decision.
@@ -181,3 +169,17 @@
 **Depends on:** Git repo on GitHub; review app test suites
 
 ## Completed
+
+### Merge two segments
+
+**What:** An explicit merge of two adjacent same-level segments into one human segment with `derived_from` both.
+
+**Why:** Models over-segment; today the reviewer rejects one and extends the other, which loses the link between them.
+
+**Context:** The data contract already allows merges (design doc :118). Deferred by the 2026-10-10 CEO review (X6).
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
+**Completed:** 2026-10-11 (plan insert-delete-merge): M merges the selection with the next sibling.

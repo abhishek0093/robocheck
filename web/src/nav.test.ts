@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addRange, ancestors, firstChild, idlePlacement, nextPending, step, zoomWindow } from "./nav";
+import { addRange, ancestors, firstChild, idlePlacement, insertAction, insertPoint, nextPending, step, zoomWindow } from "./nav";
 import type { ReviewFile, Segment, Status } from "./types";
 
 function seg(id: string, level: Segment["level"], start: number, end: number, parent: string | null,
@@ -7,7 +7,7 @@ function seg(id: string, level: Segment["level"], start: number, end: number, pa
   return {
     id, level, parent_id: parent, start_frame: start, end_frame: end, text: id,
     provenance: { model: "m", version: "1", confidence: null },
-    review: { status, reviewer: null, reviewed_at: null, original: null, derived_from: [], comments: [] },
+    review: { status, reviewer: null, reviewed_at: null, original: null, derived_from: [], comments: [], deleted: false },
     validation_error: null, idle: false,
   };
 }
@@ -106,5 +106,33 @@ describe("idle and rejected placement", () => {
     const lost = gap.segments.find((s) => s.id === "lost")!;
     expect(zoomWindow(gap, lost)).toMatchObject({ from: 1100, to: 1430, level: "subtask" });
     expect(zoomWindow(gap, lost).anchor?.id).toBe("lost");
+  });
+});
+
+describe("+ and add above / below", () => {
+  // Episode e1 [0, 600) holds s1 [0, 300) and s2 [300, 450); x [300, 600) is rejected; e2 [600, 1200) holds s3.
+  const name = (s: Segment) => s.id;
+  const s1 = doc.segments.find((s) => s.id === "s1")!;
+  const e1 = doc.segments.find((s) => s.id === "e1")!;
+
+  it("inserts inside the selection, adds in a gap, and refuses inside another segment", () => {
+    expect(insertAction(doc, "subtask", s1, 120, name)).toEqual({ kind: "insert", id: "s1", at: 120 });
+    expect(insertAction(doc, "subtask", s1, 0, name))
+      .toEqual({ kind: "refuse", message: "Move the playhead past the first frame of s1 to insert there" });
+    // Padded playback leaves the playhead in the next subtask: never cut it from here.
+    expect(insertAction(doc, "subtask", s1, 310, name))
+      .toEqual({ kind: "refuse", message: "The playhead is in s2; select it to insert there" });
+    expect(insertAction(doc, "subtask", s1, 460, name))
+      .toEqual({ kind: "add", level: "subtask", parentId: "e1", range: { start_frame: 460, end_frame: 520 } });
+    expect(insertAction(doc, "subtask", e1, 460, name)).toMatchObject({ kind: "add", level: "subtask" }); // close-out row
+    expect(insertAction(doc, "subtask", null, 460, name)).toMatchObject({ kind: "add", level: "subtask" });
+  });
+
+  it("puts the new step in the first or last 2 s, or the middle of a short segment", () => {
+    expect(insertPoint(s1, "after", 30)).toBe(240); // [240, 300) is new
+    expect(insertPoint(s1, "before", 30)).toBe(60); // [0, 60) is new
+    const short = { ...s1, end_frame: 100 };
+    expect(insertPoint(short, "after", 30)).toBe(50);
+    expect(insertPoint({ ...s1, end_frame: 1 }, "after", 30)).toBeNull();
   });
 });

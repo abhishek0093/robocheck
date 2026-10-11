@@ -33,6 +33,15 @@ def zoom_block(page: Page, label: str):
     return page.locator(".zblk", has=page.locator(".zlab .mono", has_text=re.compile(f"^{re.escape(label)}$")))
 
 
+def zoom_block_of(page: Page, text: str):
+    """By description: a covered segment has no number (plan 2026-10-11 T2)."""
+    return page.locator(f".zblk[title='{text}']")
+
+
+def row_of(page: Page, text: str):
+    return page.locator(f".row:not(.closeout)[aria-label*='{text}']").first
+
+
 def frames(page: Page) -> tuple[int, int]:
     """The selected segment's start and end, from the editor's frame fields."""
     start, end = (int(t.lstrip("f").replace(",", "")) for t in page.locator(".editor .frames .field").all_inner_texts())
@@ -55,24 +64,25 @@ def test_a_rejected_subtask_can_be_found_cropped_and_restored_and_then_exports(p
     page.keyboard.press("r")
     expect(word(page)).to_have_text("Rejected")
     expect(page.locator(".statusline")).to_contain_text("A restores it")
-    raised = zoom_block(page, "1.1.2")
+    raised = zoom_block_of(page, "Insert the shirt")
     expect(raised).to_have_class(re.compile(r"\braised\b"))
     assert raised.bounding_box()["height"] >= 30  # full height on top, with its handles
     expect(raised.locator(".handle")).to_have_count(2)
     expect(page.locator(".zguide")).to_have_count(0)  # nothing live overlaps it
-    row = page.locator(".row[aria-label^='Subtask 1.1.2,']")
+    row = row_of(page, "Insert the shirt")
     expect(row).not_to_have_class(re.compile(r"\bcovered\b"))  # not struck through: it can still come back
 
     select_row(page, "Subtask 1.1.1")  # plays 0-90, pauses near frame 105
     wait_paused(page)
-    expect(zoom_block(page, "1.1.2")).to_have_class(re.compile(r"\bfull\b"))  # unselected, nothing replaced it
-    assert zoom_block(page, "1.1.2").bounding_box()["height"] >= 30
+    expect(zoom_block_of(page, "Insert the shirt")).to_have_class(re.compile(r"\bfull\b"))  # nothing replaced it
+    assert zoom_block_of(page, "Insert the shirt").bounding_box()["height"] >= 30
     page.keyboard.press("]")  # 1.1.1 now runs over the rejected one, which becomes a thin bar
     expect(toast(page)).to_contain_text("Moved Subtask 1.1.1")
-    expect(zoom_block(page, "1.1.2")).to_have_class(re.compile(r"\bthin\b"))
+    expect(zoom_block_of(page, "Insert the shirt")).to_have_class(re.compile(r"\bthin\b"))
     expect(row).to_have_class(re.compile(r"\bcovered\b"))
+    expect(row).to_have_attribute("aria-label", re.compile(r"^Subtask, Insert the shirt, Rejected"))  # no number
 
-    select_row(page, "Subtask 1.1.2")
+    row.click()
     wait_paused(page)  # its padded end, near frame 195
     expect(page.locator(".statusline")).to_contain_text("overlaps Subtask 1.1.1")
     expect(page.locator(".zguide")).to_have_count(1)  # the crop guide over the shared frames
@@ -228,8 +238,8 @@ def test_the_empty_outline_marks_idle_at_the_playhead(page: Page, server):
 def test_a_refused_add_at_the_playhead_shows_in_the_toast(page: Page, server):
     open_video(page, server)
     wait_paused(page)  # Subtask 1.1.1 (0-90) paused near frame 105, inside Subtask 1.1.2
-    page.keyboard.press("+")
-    expect(toast(page)).to_have_text("Would overlap Subtask 1.1.2; move that boundary first")
+    page.keyboard.press("+")  # never cuts the next subtask the padded playback left the playhead in (plan C1)
+    expect(toast(page)).to_have_text("The playhead is in Subtask 1.1.2; select it to insert there")
     expect(page.locator(".editor .msg.err")).to_have_count(0)
 
 

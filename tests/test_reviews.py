@@ -206,7 +206,7 @@ def test_unknown_segment_or_operation_is_refused():
     with pytest.raises(BlockedEdit, match="no longer exists"):
         apply_edit(doc, {"op": "set_status", "id": "nope", "status": "approved"}, "ann")
     with pytest.raises(BlockedEdit, match="Unknown edit"):
-        apply_edit(doc, {"op": "merge", "id": doc.segments[0].id}, "ann")
+        apply_edit(doc, {"op": "explode", "id": doc.segments[0].id}, "ann")
 
 
 # ---------------------------------------------------------------- walk, counts, export
@@ -654,3 +654,200 @@ def test_the_noisy_qa_fixture_has_five_standalone_false_positives():
         doc = edit(doc, "set_status", seg_id, status="rejected")
     assert len(noise) >= 5 and not covered(doc) & set(noise)
     assert set(noise) <= set(walk_order(doc, "subtask"))
+
+
+# ---------------------------------------------------------------- insert, merge, delete and push (plan 2026-10-11)
+
+def sub_at(doc, start):
+    return by_start(doc, "subtask", start)
+
+
+def labels_of(doc):
+    labels = view(doc)["labels"]
+    return {(s.start_frame, s.end_frame): labels[s.id] for s in doc.segments if s.level == "subtask"}
+
+
+def test_insert_after_or_before_takes_time_from_the_source_and_keeps_it():
+    doc = doc_of(*BASE)
+    a = sub_at(doc, 0)  # 0-100, then 100-200 in Episode 1.1
+    after = edit(doc, "insert", a.id, at_frame=70, side="after")
+    source, piece = next(s for s in after.segments if s.id == a.id), sub_at(after, 70)
+    assert (source.start_frame, source.end_frame, piece.end_frame) == (0, 70, 100)
+    assert piece.text == "" and piece.review.original is None and piece.review.status == "pending"
+    assert piece.parent_id == by_start(after, "episode", 0).id and errors(after) == {}
+    assert labels_of(after)[(70, 100)] == "1.1.2" and labels_of(after)[(100, 200)] == "1.1.3"
+    before = edit(doc, "insert", a.id, at_frame=30, side="before")
+    assert (sub_at(before, 0).end_frame, next(s for s in before.segments if s.id == a.id).start_frame) == (30, 30)
+    assert sub_at(before, 0).id != a.id
+
+
+def test_insert_sends_an_approved_source_back_to_pending_and_leaves_a_pending_one_alone():
+    doc = doc_of(*BASE)
+    a = sub_at(doc, 0)
+    approved = edit(doc, "set_status", a.id, user="ann", status="approved")
+    shrunk = next(s for s in edit(approved, "insert", a.id, user="bo", at_frame=70).segments if s.id == a.id)
+    assert shrunk.review.status == "pending" and shrunk.review.reviewer == "bo"
+    untouched = next(s for s in edit(doc, "insert", a.id, user="bo", at_frame=70).segments if s.id == a.id)
+    assert untouched.review.status == "pending" and untouched.review.reviewer is None
+
+
+@pytest.mark.parametrize("at, fields, message", [
+    (0, {}, r"^Move the playhead past the first frame of Subtask 1\.1\.1 to insert there$"),
+    (150, {}, r"^Move the playhead inside Subtask 1\.1\.1 to insert there$"),
+    (50, {"side": "middle"}, r"^Unknown side 'middle'; use after or before$"),
+])
+def test_insert_refuses_a_playhead_outside_the_source(at, fields, message):
+    doc = doc_of(*BASE)
+    with pytest.raises(BlockedEdit, match=message):
+        edit(doc, "insert", sub_at(doc, 0).id, at_frame=at, **fields)
+
+
+def test_insert_refuses_rejected_short_and_parent_sources():
+    doc = doc_of(seg("episode", 0, 300), seg("subtask", 0, 100), seg("subtask", 100, 101))
+    rejected = edit(doc, "set_status", sub_at(doc, 0).id, status="rejected")
+    with pytest.raises(BlockedEdit, match="^Restore it first$"):
+        edit(rejected, "insert", sub_at(doc, 0).id, at_frame=50)
+    with pytest.raises(BlockedEdit, match=r"^Subtask –\.1\.2 is too short to share$"):  # no cycle: "–"
+        edit(doc, "insert", sub_at(doc, 100).id, at_frame=100)
+    with pytest.raises(BlockedEdit, match="^Steps can only be added inside subtasks and other segments$"):
+        edit(doc, "insert", by_start(doc, "episode", 0).id, at_frame=150)
+
+
+def test_push_moves_the_touching_sibling_and_never_swallows_it():
+    doc = doc_of(seg("episode", 0, 600), seg("subtask", 0, 100), seg("subtask", 106, 200), seg("subtask", 200, 300))
+    a, b = sub_at(doc, 0), sub_at(doc, 106)
+    pushed = edit(doc, "set_bounds", a.id, start_frame=0, end_frame=150, push=True)
+    assert (sub_at(pushed, 150).id, sub_at(pushed, 150).end_frame) == (b.id, 200) and errors(pushed) == {}
+    back = edit(doc, "set_bounds", b.id, start_frame=50, end_frame=200, push=True)
+    assert next(s for s in back.segments if s.id == a.id).end_frame == 50
+    with pytest.raises(BlockedEdit, match="^Would overlap Subtask –.1.2"):
+        edit(doc, "set_bounds", a.id, start_frame=0, end_frame=150)  # without push: refused as before
+    with pytest.raises(BlockedEdit, match=r"^Would cover Subtask –\.1\.2; press M to merge them$"):
+        edit(doc, "set_bounds", a.id, start_frame=0, end_frame=200, push=True)
+    with pytest.raises(BlockedEdit, match=r"^Would cover Subtask –\.1\.1; select it and press M to merge them$"):
+        edit(doc, "set_bounds", b.id, start_frame=0, end_frame=200, push=True)
+    moved_away = edit(doc, "set_bounds", a.id, start_frame=0, end_frame=80, push=True)
+    assert sub_at(moved_away, 106).start_frame == 106  # moving away never pulls a neighbour
+
+
+def test_push_sends_an_approved_neighbour_to_pending_and_skips_rejected_and_episodes():
+    doc = doc_of(seg("episode", 0, 300), seg("episode", 300, 600), seg("subtask", 0, 100), seg("subtask", 100, 200))
+    a, b = sub_at(doc, 0), sub_at(doc, 100)
+    approved = edit(doc, "set_status", b.id, user="ann", status="approved")
+    neighbour = sub_at(edit(approved, "set_bounds", a.id, user="bo", start_frame=0, end_frame=150, push=True), 150)
+    assert neighbour.review.status == "pending" and neighbour.review.reviewer == "bo"
+    rejected = edit(doc, "set_status", a.id, status="rejected")
+    over = edit(rejected, "set_bounds", a.id, start_frame=0, end_frame=150, push=True)
+    assert sub_at(over, 100).start_frame == 100  # a rejected segment is outside the rules: it pushes nothing
+    ep1 = by_start(doc, "episode", 0)
+    with pytest.raises(BlockedEdit, match="^Would overlap Episode"):
+        edit(doc, "set_bounds", ep1.id, start_frame=0, end_frame=400, push=True)  # episodes never push
+    with pytest.raises(BlockedEdit, match="^Extend Episode"):
+        edit(doc, "set_bounds", b.id, start_frame=100, end_frame=350, push=True)  # a parent edge still holds
+
+
+def test_delete_keeps_the_segment_rejected_and_out_of_the_way_until_restored():
+    doc = doc_of(*BASE)
+    b = sub_at(doc, 100)
+    deleted = edit(doc, "delete", b.id)
+    gone = next(s for s in deleted.segments if s.id == b.id)
+    assert gone.review.status == "rejected" and gone.review.deleted
+    v = view(deleted)
+    assert b.id in v["covered"] and b.id not in v["walk"]["subtask"] and v["labels"][b.id] == ""
+    assert v["counts"]["subtask"] == [0, 2] and v["children"][by_start(doc, "episode", 0).id] == [0, 1]
+    assert edit(deleted, "delete", b.id) == deleted  # deleting twice changes nothing
+    restored = next(s for s in edit(deleted, "set_status", b.id, status="pending").segments if s.id == b.id)
+    assert restored.review.status == "pending" and not restored.review.deleted
+    ep1 = by_start(doc, "episode", 0)
+    orphaned = edit(doc, "delete", ep1.id)  # never blocked, like reject: its subtasks lose their episode
+    assert errors(orphaned)[("subtask", 0)] == "No episode contains this subtask"
+
+
+def test_rejecting_a_reviewer_added_segment_deletes_it():
+    doc = doc_of(*BASE)
+    doc = edit(doc, "add", level="subtask", start_frame=200, end_frame=250, text="added")
+    added = sub_at(doc, 200)
+    assert next(s for s in edit(doc, "set_status", added.id, status="rejected").segments
+                if s.id == added.id).review.deleted
+    model = next(s for s in edit(doc, "set_status", sub_at(doc, 0).id, status="rejected").segments
+                 if s.id == sub_at(doc, 0).id)
+    assert not model.review.deleted  # a rejected prediction is "wrong as given", not deleted
+
+
+def merged_of(doc):
+    return next(s for s in doc.segments if len(s.review.derived_from) == 2)
+
+
+def test_merge_joins_the_next_sibling_into_one_human_segment():
+    doc = doc_of(seg("episode", 0, 600), seg("subtask", 0, 100, "Insert the shirt"),
+                 seg("subtask", 106, 200, "Fold the opening"), seg("subtask", 200, 300, "Seal the bag"))
+    a, b = sub_at(doc, 0), sub_at(doc, 106)
+    merged_doc = edit(doc, "merge", a.id, with_id=b.id)
+    merged = merged_of(merged_doc)
+    assert (merged.start_frame, merged.end_frame) == (0, 200) and merged.review.derived_from == [a.id, b.id]
+    assert merged.text == "Insert the shirt; Fold the opening" and merged.review.status == "pending"
+    v = view(merged_doc)
+    assert {a.id, b.id} <= set(v["covered"]) and v["labels"][merged.id] == "–.1.1"
+    assert v["labels"][sub_at(merged_doc, 200).id] == "–.1.2" and v["counts"]["subtask"] == [0, 2]
+    with pytest.raises(BlockedEdit, match=r"^Merged into Subtask –\.1\.1; reject it first \(or ⌘Z the merge\)$"):
+        edit(merged_doc, "set_status", a.id, status="approved")
+
+
+def test_merge_keeps_one_copy_of_a_shared_description():
+    doc = doc_of(seg("episode", 0, 300), seg("subtask", 0, 100, "x"), seg("subtask", 100, 200, "x"))
+    merged = merged_of(edit(doc, "merge", sub_at(doc, 0).id, with_id=sub_at(doc, 100).id))
+    assert merged.text == "x"
+
+
+def test_merge_keeps_idle_only_when_both_are_idle_and_exports_one_row():
+    doc = doc_of(seg("episode", 0, 300), seg("subtask", 0, 100, "a"), seg("subtask", 100, 200, "b"))
+    a, b = sub_at(doc, 0), sub_at(doc, 100)
+    doc.segments[[s.id for s in doc.segments].index(a.id)].idle = True
+    merged_doc = edit(doc, "merge", a.id, with_id=b.id)
+    merged = next(s for s in merged_doc.segments if s.review.derived_from)
+    assert not merged.idle
+    merged_doc = edit(merged_doc, "set_status", merged.id, status="approved")
+    merged_doc = edit(merged_doc, "set_status", by_start(doc, "episode", 0).id, status="approved")
+    rows, _ = export_rows(merged_doc)
+    assert [(r["start_frame"], r["end_frame"]) for r in rows] == [(0, 200)]
+
+
+def test_merge_refusals_name_the_reason():
+    doc = doc_of(*BASE)
+    a, b, c = sub_at(doc, 0), sub_at(doc, 100), sub_at(doc, 300)
+    with pytest.raises(BlockedEdit, match=r"^Subtask 1\.2\.1 is not the next segment after Subtask 1\.1\.2$"):
+        edit(doc, "merge", b.id, with_id=c.id)  # the next subtask is in another episode
+    with pytest.raises(BlockedEdit, match=r"^Subtask 1\.1\.1 is not the next segment after Subtask 1\.1\.2$"):
+        edit(doc, "merge", b.id, with_id=a.id)  # the previous one, not the next
+    with pytest.raises(BlockedEdit, match="^Restore it first$"):
+        edit(edit(doc, "set_status", a.id, status="rejected"), "merge", a.id, with_id=b.id)
+    with pytest.raises(BlockedEdit, match=r"^Subtask 1\.1\.2 is rejected; restore it first$"):
+        edit(edit(doc, "set_status", b.id, status="rejected"), "merge", a.id, with_id=b.id)
+    with pytest.raises(BlockedEdit, match="^Only subtasks and other segments can be merged$"):
+        edit(doc, "merge", by_start(doc, "episode", 0).id, with_id=by_start(doc, "episode", 300).id)
+    with pytest.raises(BlockedEdit, match="^Malformed edit: with_id is missing$"):
+        apply_edit(doc, {"op": "merge", "id": a.id}, "ann")
+
+
+def test_approving_a_segment_without_a_description_is_refused():
+    doc = doc_of(*BASE)
+    doc = edit(doc, "add", level="subtask", start_frame=200, end_frame=250, text="")
+    added = sub_at(doc, 200)
+    with pytest.raises(BlockedEdit, match=r"^Describe it first \(E\)$"):
+        edit(doc, "set_status", added.id, status="approved")
+    named = edit(doc, "set_text", added.id, text="Fold the opening")
+    assert next(s for s in edit(named, "set_status", added.id, status="approved").segments
+                if s.id == added.id).review.status == "approved"
+
+
+def test_numbering_skips_covered_segments_and_a_covered_parent_does_not_break_its_children():
+    doc = doc_of(seg("episode", 0, 300), seg("subtask", 0, 100), seg("subtask", 100, 200))
+    ep, s = by_start(doc, "episode", 0), sub_at(doc, 0)
+    doc = edit(doc, "set_status", s.id, status="rejected")  # uncovered: nothing replaced it
+    doc = edit(doc, "set_status", ep.id, status="rejected")
+    doc = edit(doc, "add", level="episode", start_frame=150, end_frame=300, text="redrawn")  # covers the old one
+    v = view(doc)
+    assert v["labels"][ep.id] == "" and ep.id in v["covered"]
+    assert v["labels"][s.id] == "–.1"  # its parent is covered: numbered as parentless
+    split = edit(doc_of(*BASE), "split", sub_at(doc_of(*BASE), 0).id, at_frame=50)
+    assert sorted(labels_of(split).values()) == ["", "1.1.1", "1.1.2", "1.1.3", "1.2.1"]

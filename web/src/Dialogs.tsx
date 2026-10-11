@@ -55,16 +55,39 @@ export function ConflictDialog({ conflict, unsaved, onOverwrite, onReload, onCan
   );
 }
 
+/** What each status means, as decision rules (plan 2026-10-11 G). */
+const STATUS_RULES: [string, string][] = [
+  ["Pending", "Not decided yet."],
+  ["Approved", "Span and text are right. Approved subtasks under an approved episode are exported."],
+  ["Wrong span or text", "Fix it with [ ] or E, then A."],
+  ["Wrong as given", "R rejects it; it stays in the walk so you can fix it later."],
+  ["Not a real step", "Delete (⌘⌫). It leaves the walk; A restores it."],
+  ["Two steps in one", "S cuts it at the playhead. One step in two: M merges with the next."],
+  ["A step is missing", "+ at the playhead, or Add above / below."],
+  ["Nothing useful happens", "I at the playhead, or Shift+I on a rejected span. Idle is a label, not a status."],
+];
+
 export function KeyListDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Keys" onClose={onClose}>
-      <table className="keylist">
-        <tbody>
-          {KEY_LIST.map(([k, what]) => (
-            <tr key={k}><td><kbd>{k}</kbd></td><td>{what}</td></tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="keylist-scroll">
+        <table className="keylist">
+          <tbody>
+            {KEY_LIST.map(([k, what]) => (
+              <tr key={k}><td><kbd>{k}</kbd></td><td>{what}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        <h4 className="keylist-head">Statuses</h4>
+        <table className="keylist">
+          <tbody>
+            {STATUS_RULES.map(([when, what]) => (
+              <tr key={when}><td>{when}</td><td>{what}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="meta">The reviewer guide (docs/reviewer-guide.md) walks through every task.</p>
+      </div>
       <p className="meta">Letter keys are off while you type in a text field. Enter saves the text, Esc cancels.</p>
       <div className="actions"><button className="btn" onClick={onClose}>Close</button></div>
     </Dialog>

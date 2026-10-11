@@ -203,29 +203,38 @@ def refresh(doc: ReviewFile) -> dict[str, list[tuple[str, str | None]]]:
 
 # ---------------------------------------------------------------- labels and the review view
 
-def display_labels(doc: ReviewFile) -> dict[str, str]:
-    """Position labels in time order: cycle "2", episode "2.3", subtask "2.3.4"; "–" stands for no cycle or episode."""
-    labels: dict[str, str] = {}
+def display_labels(doc: ReviewFile, hidden: set[str] | None = None) -> dict[str, str]:
+    """Position labels in time order: cycle "2", episode "2.3", subtask "2.3.4"; "–" stands for no cycle or episode.
+
+    Only segments that are not covered take a number, so numbers match the steps a reviewer sees: a merged, split,
+    deleted or replaced segment gets "" (its name is just "Subtask"). An uncovered segment whose parent is covered
+    is numbered with the parentless "–." prefix."""
+    hidden = covered(doc) if hidden is None else hidden
+    labels: dict[str, str] = {s.id: "" for s in doc.segments if s.id in hidden}
+    segs = [s for s in doc.segments if s.id not in hidden]
+    numbered = {s.id for s in segs}
 
     def number(children, prefix):
         for i, s in enumerate(by_time(children), start=1):
             labels[s.id] = f"{prefix}{i}"
 
-    segs = doc.segments
+    def orphans(level):
+        return [s for s in segs if s.level == level and s.parent_id not in numbered]
+
     number([s for s in segs if s.level == "cycle"], "")
     number([s for s in segs if s.level == "other"], "")
     for c in [s for s in segs if s.level == "cycle"]:
         number([s for s in segs if s.level == "episode" and s.parent_id == c.id], f"{labels[c.id]}.")
-    number([s for s in segs if s.level == "episode" and s.parent_id is None], "–.")
+    number(orphans("episode"), "–.")
     for e in [s for s in segs if s.level == "episode"]:
         number([s for s in segs if s.level == "subtask" and s.parent_id == e.id], f"{labels[e.id]}.")
-    number([s for s in segs if s.level == "subtask" and s.parent_id is None], "–.")
+    number(orphans("subtask"), "–.")
     return labels
 
 
-def display_names(doc: ReviewFile) -> dict[str, str]:
-    labels = display_labels(doc)
-    return {s.id: f"{LEVEL_NAMES[s.level]} {labels[s.id]}" for s in doc.segments}
+def display_names(doc: ReviewFile, hidden: set[str] | None = None) -> dict[str, str]:
+    labels = display_labels(doc, hidden)
+    return {s.id: f"{LEVEL_NAMES[s.level]} {labels[s.id]}".strip() for s in doc.segments}
 
 
 def is_edited(s: Segment) -> bool:
@@ -235,13 +244,14 @@ def is_edited(s: Segment) -> bool:
 
 def covered(doc: ReviewFile) -> set[str]:
     """Rejected segments that are out of the way: a live same-level segment overlaps them by a frame or more,
-    a segment was split from them, or a reviewer added them (review.original is None; rejecting is how an added
-    segment is deleted, ENG-2). The screen draws these as a thin bar and the walk skips them; an uncovered
-    rejected segment, a model's prediction nothing replaced, stays visible and walkable so it can be restored."""
+    a segment was split or merged from them, a reviewer added them (review.original is None; rejecting is how an
+    added segment is deleted, ENG-2), or they were deleted (not a real step). The screen draws these as a thin
+    bar, gives them no number and the walk and counts skip them; an uncovered rejected segment, a model's
+    prediction nothing replaced, stays visible and walkable so it can be restored."""
     alive = live(doc.segments)
     split_from = {d for s in doc.segments for d in s.review.derived_from}
     return {s.id for s in doc.segments if s.review.status == "rejected"
-            and (s.review.original is None or s.id in split_from
+            and (s.review.deleted or s.review.original is None or s.id in split_from
                  or any(o.level == s.level and overlaps(o, s) for o in alive))}
 
 
@@ -262,23 +272,25 @@ def walk_order(doc: ReviewFile, level: str, hidden: set[str] | None = None) -> l
     return [i for _, ids in sorted(units, key=lambda u: u[0]) for i in ids]
 
 
-def counts(doc: ReviewFile) -> dict[str, list[int]]:
-    """[decided, total] per level, for the video list and the header chips."""
+def counts(doc: ReviewFile, hidden: set[str] | None = None) -> dict[str, list[int]]:
+    """[decided, total] per level, for the video list and the header chips. Covered segments are left out, so a
+    merge, split or delete never inflates "decided"."""
+    hidden = covered(doc) if hidden is None else hidden
     out = {}
     for level in ("cycle", "episode", "subtask"):
-        segs = [s for s in doc.segments if s.level == level]
+        segs = [s for s in doc.segments if s.level == level and s.id not in hidden]
         out[level] = [sum(s.review.status != "pending" for s in segs), len(segs)]
     return out
 
 
 def view(doc: ReviewFile) -> dict:
     """Everything the screen derives from the document, computed once here so screen and export agree."""
-    labels = display_labels(doc)
     hidden = covered(doc)
+    labels = display_labels(doc, hidden)
     children = {}
     for p in doc.segments:
         if p.level in ("cycle", "episode"):
-            kids = [s for s in doc.segments if s.parent_id == p.id]
+            kids = [s for s in doc.segments if s.parent_id == p.id and s.id not in hidden]
             children[p.id] = [sum(s.review.status != "pending" for s in kids), len(kids)]
     subtask_walk = walk_order(doc, "subtask", hidden)
     by_id = {s.id: s for s in doc.segments}
@@ -286,7 +298,7 @@ def view(doc: ReviewFile) -> dict:
         "labels": labels,
         "edited": {s.id: is_edited(s) for s in doc.segments},
         "walk": {lvl: walk_order(doc, lvl, hidden) for lvl in ("cycle", "episode")} | {"subtask": subtask_walk},
-        "counts": counts(doc),
+        "counts": counts(doc, hidden),
         "children": children,
         "errors": sum(s.validation_error is not None for s in doc.segments),
         "covered": sorted(hidden),
@@ -375,6 +387,9 @@ def _restore_message(added, target_id: str, before_doc: ReviewFile, after_doc: R
     before = {s.id: s for s in before_doc.segments}
     others = [s for s in live(after_doc.segments) if s.id != target_id]
     pieces = by_time([s for s in others if target_id in s.review.derived_from])
+    merged = [p for p in pieces if len(p.review.derived_from) > 1]
+    if merged:
+        return f"Merged into {names[merged[0].id]}; reject it first (or ⌘Z the merge)"
     if pieces:
         labels = display_labels(before_doc)
         named = [names[pieces[0].id]] + [labels[p.id] for p in pieces[1:]]
@@ -399,16 +414,46 @@ def _restore_message(added, target_id: str, before_doc: ReviewFile, after_doc: R
     return f"{names.get(i, 'This segment')}: {describe(code, other, names, after_doc)}"
 
 
+PUSH_LEVELS = ("subtask", "other")  # levels that insert, merge and push; episodes and cycles carry children
+
+
+def _sibling(doc: ReviewFile, seg: Segment, after: bool) -> Segment | None:
+    """The live segment of the same level and parent right after (or before) seg in time order."""
+    sibs = [s for s in live(doc.segments) if s.id != seg.id and s.level == seg.level and s.parent_id == seg.parent_id]
+    if after:
+        later = [s for s in sibs if s.start_frame >= seg.end_frame]
+        return min(later, key=lambda s: (s.start_frame, s.end_frame), default=None)
+    earlier = [s for s in sibs if s.end_frame <= seg.start_frame]
+    return max(earlier, key=lambda s: (s.end_frame, s.start_frame), default=None)
+
+
+def _push_neighbours(doc: ReviewFile, target: Segment, start: int, end: int, names: dict, shrunk) -> None:
+    """Shared boundaries: moving an edge into the next (or previous) sibling moves that sibling's touching edge,
+    as long as it keeps a frame. Moving an edge away never pulls a sibling along."""
+    nxt, prv = _sibling(doc, target, after=True), _sibling(doc, target, after=False)
+    if nxt is not None and end > nxt.start_frame:
+        if end >= nxt.end_frame:
+            raise BlockedEdit(f"Would cover {names[nxt.id]}; press M to merge them")
+        nxt.start_frame = end
+        shrunk(nxt)
+    if prv is not None and start < prv.end_frame:
+        if start <= prv.start_frame:
+            raise BlockedEdit(f"Would cover {names[prv.id]}; select it and press M to merge them")
+        prv.end_frame = start
+        shrunk(prv)
+
+
 def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
     """Apply one edit and return the new document; the input is not modified. A no-op edit (a status the
     segment already has, unchanged text or bounds) returns an unchanged copy, which the server reports as
     changed: false.
 
-    Boundary changes, adds, splits and restores (rejected -> pending or approved) that would add a rule
-    violation raise BlockedEdit (D14, parent D8). Rejecting, approving a live segment, text and comment edits
-    are never blocked: rejecting an episode may leave its subtasks flagged, which is the visible signal that
-    they need a new episode. A bounds or text edit on a decided segment records the editor as its reviewer,
-    since they are the last to see its decided shape (CEO F8).
+    Boundary changes, adds, inserts, splits, merges and restores (rejected -> pending or approved) that would
+    add a rule violation raise BlockedEdit (D14, parent D8). Rejecting, deleting, approving a live segment, text
+    and comment edits are never blocked: rejecting an episode may leave its subtasks flagged, which is the
+    visible signal that they need a new episode. A bounds or text edit on a decided segment records the editor
+    as its reviewer, since they are the last to see its decided shape (CEO F8). An approved segment that an
+    insert or a push shortens goes back to pending: the reviewer did not look at its new shape (plan 2026-10-11 T1).
     """
     new = doc.model_copy(deep=True)
     segs = {s.id: s for s in new.segments}
@@ -422,18 +467,34 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         if target.review.status != "pending":
             target.review.reviewer, target.review.reviewed_at = user, now()
 
+    def shrunk_by_editor(s: Segment):
+        """An approved segment changed by an edit aimed at another one goes back to pending (T1)."""
+        if s.review.status == "approved":
+            s.review.status, s.review.reviewer, s.review.reviewed_at = "pending", user, now()
+
     if op == "set_status":
         status = _field(edit, "status", str)
         if status not in ("pending", "approved", "rejected"):
             raise BlockedEdit(f"Unknown status {status!r}; use pending, approved or rejected")
         if status == target.review.status:
             return new
+        if status == "approved" and not target.text.strip():
+            raise BlockedEdit("Describe it first (E)")  # an approved step without a name is a useless export row
         restoring = target.review.status == "rejected"
         target.review.status = status
         target.review.reviewer, target.review.reviewed_at = user, now()
+        # Rejecting a segment a reviewer added is deleting it: it was never a prediction to score.
+        target.review.deleted = status == "rejected" and target.review.original is None
         if not restoring:
             refresh(new)
             return new
+    if op == "delete":
+        if target.review.status == "rejected" and target.review.deleted:
+            return new
+        target.review.status, target.review.reviewer, target.review.reviewed_at = "rejected", user, now()
+        target.review.deleted = True
+        refresh(new)
+        return new
     if op == "set_text":
         text = _field(edit, "text", str)
         if text == target.text:
@@ -452,17 +513,22 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
     # Geometry edits and restores: compare violations before and after; block any new one.
     before = {(i, issue) for i, lst in find_issues(doc.model_copy(deep=True)).items() for issue in lst}
     names = display_names(doc)
-    renamed = {}  # split pieces stand in for the original, so inherited violations are not new
+    # New segments that stand in for others (split pieces, a merged segment, an inserted piece) inherit their
+    # violations, so those are not new.
+    renamed: dict[str, set[str]] = {}
     if op == "set_status":
         pass  # a restore: the status change above is the whole edit
     elif op == "set_bounds":
         start, end = _field(edit, "start_frame", int), _field(edit, "end_frame", int)
+        push = _field(edit, "push", bool, False)
         if end <= start:
             raise BlockedEdit("The end must come after the start")
         if start < 0 or end > doc.video.num_frames:  # explicit: a range already past the end would pass the diff
             raise BlockedEdit(f"Frames must stay between 0 and {doc.video.num_frames:,}")
         if (start, end) == (target.start_frame, target.end_frame):
             return new
+        if push and target.review.status != "rejected" and target.level in PUSH_LEVELS:
+            _push_neighbours(new, target, start, end, names, shrunk_by_editor)
         target.start_frame, target.end_frame = start, end
         decided_by_editor()
     elif op == "add":
@@ -495,16 +561,60 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         right = _human(new, target.level, at, target.end_frame, target.text, [target.id], idle=target.idle)
         new.segments.append(right)
         target.review.status, target.review.reviewer, target.review.reviewed_at = "rejected", user, now()
-        renamed = {left.id: target.id, right.id: target.id}
+        renamed = {left.id: {target.id}, right.id: {target.id}}
+    elif op == "insert":
+        at = _field(edit, "at_frame", int)
+        side = _field(edit, "side", str, "after")
+        name = names[target.id]
+        if side not in ("after", "before"):
+            raise BlockedEdit(f"Unknown side {side!r}; use after or before")
+        if target.review.status == "rejected":
+            raise BlockedEdit("Restore it first")
+        if target.level not in PUSH_LEVELS:
+            raise BlockedEdit("Steps can only be added inside subtasks and other segments")
+        if target.end_frame - target.start_frame < 2:
+            raise BlockedEdit(f"{name} is too short to share")
+        if at == target.start_frame:
+            raise BlockedEdit(f"Move the playhead past the first frame of {name} to insert there")
+        if not target.start_frame < at < target.end_frame:
+            raise BlockedEdit(f"Move the playhead inside {name} to insert there")
+        if side == "after":
+            piece = _human(new, target.level, at, target.end_frame, "")
+            target.end_frame = at
+        else:
+            piece = _human(new, target.level, target.start_frame, at, "")
+            target.start_frame = at
+        shrunk_by_editor(target)
+        new.segments.append(piece)
+        renamed = {piece.id: {target.id}}
+    elif op == "merge":
+        other = segs.get(_field(edit, "with_id", str))
+        if other is None:
+            raise BlockedEdit("That segment no longer exists; reload the video")
+        if target.review.status == "rejected":
+            raise BlockedEdit("Restore it first")
+        if other.review.status == "rejected":
+            raise BlockedEdit(f"{names[other.id]} is rejected; restore it first")
+        if target.level not in PUSH_LEVELS:
+            raise BlockedEdit("Only subtasks and other segments can be merged")
+        if other.id != getattr(_sibling(new, target, after=True), "id", None):
+            raise BlockedEdit(f"{names[other.id]} is not the next segment after {names[target.id]}")
+        texts = list(dict.fromkeys(t.strip() for t in (target.text, other.text) if t.strip()))
+        merged = _human(new, target.level, target.start_frame, other.end_frame, "; ".join(texts),
+                        [target.id, other.id], idle=target.idle and other.idle)
+        for original in (target, other):
+            original.review.status, original.review.reviewer, original.review.reviewed_at = "rejected", user, now()
+        new.segments.append(merged)
+        renamed = {merged.id: {target.id, other.id}}
     else:
         raise BlockedEdit(f"Unknown edit {op!r}")
 
-    def same(seg_id):
-        return renamed.get(seg_id, seg_id)
+    def stand_ins(seg_id):
+        return renamed.get(seg_id, {seg_id})
 
     after = refresh(new)
     added = [(i, (code, other)) for i, lst in after.items() for code, other in lst
-             if (same(i), (code, same(other))) not in before]
+             if not any((a, (code, o)) in before for a in stand_ins(i) for o in stand_ins(other))]
     if added:
         if op == "set_status":
             raise BlockedEdit(_restore_message(added, target.id, doc, new, names))

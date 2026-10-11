@@ -30,13 +30,15 @@ The server listens on 127.0.0.1 only, so it is reachable from this machine and n
 - **Common keys:**
   - J and K walk the episode's subtasks, then its close-out row.
   - A approves, R rejects and U returns a segment to pending. No decision is final.
+  - `+` starts a new step at the playhead inside the selected subtask; M merges the selection with the next one; ⌘⌫ deletes it.
   - I marks idle at the playhead: a span where nothing useful happens. Shift+I marks a selected rejected span idle.
   - N jumps to the next pending segment.
-  - `[` and `]` set the start and end to the playhead.
+  - `[` and `]` set the start and end to the playhead; moving an edge into the next or previous subtask pushes that one's edge along.
   - ⌘Z undoes.
   - ⌘S saves.
   - ? lists every key.
-- **Editing boundaries.** Drag a segment's edge on the zoom strip. An edit that breaks the hierarchy is blocked with the fix, for example "Extend Episode 1.1 first".
+- **Editing boundaries.** Drag a segment's edge on the zoom strip. Subtasks and other segments share boundaries: an edge moved into the neighbour pushes the neighbour's edge (shown live while you drag), as long as the neighbour keeps a frame. An edit that breaks the hierarchy is blocked with the fix, for example "Extend Episode 1.1 first".
+- **Adding, merging and deleting steps.** Click a subtask: the editor shows Add above, Add below, Delete, Merge next, Pending and Span idle. The same actions are in the outline row's menu ("⋯", right-click or Shift+F10). Add above / below takes the subtask's first or last 2 s (half of a short one) for a new, unnamed step; name it, then fix its edges with `[` `]`. `+` does the same at the playhead inside the selected subtask. Merge with next (M) replaces two neighbouring subtasks with one. Delete (⌘⌫) marks a segment as not a real step: it stays in the file, struck through and out of the walk, and A restores it. A shortened approved subtask goes back to pending, and the toast says so. The [reviewer guide](docs/reviewer-guide.md) walks through each task.
 - **Rejected segments.** Rejecting keeps the segment, hatched red, and A restores it, as approved (U restores it as pending). Until a live segment replaces it, it stays full height in the zoom strip, J/K still visit it, and the editor says what a restore needs: "A restores it", "overlaps Subtask 1.1.4 · crop this one, then A", "split into 1.1.4, 1.1.5", "in rejected Episode 1.1 · restore that first", or "outside every episode · move it into one, then A". Reshape it with `[` `]` or its edges, which the hierarchy rules never block; while it is selected, the zoom strip outlines where it still overlaps live segments. A restore that would break a rule is blocked with the fix in frames you can follow with `[` and `]`, for example "Would overlap Subtask 1.1.4, which starts at frame 611; this one's last frame must be 610 or earlier (] on frame 610)". A rejected segment that a live one replaced, a split original, or one you added yourself is out of the way: a thin bar in the zoom strip, struck through in the outline, skipped by J/K. To keep part of a rejected span, crop it, then approve it; to keep two parts, approve one and add the other with `+`.
 - **Idle.** Reject means "the prediction is wrong"; once an `egoreview report` command exists it will count rejections per model, using only segments that came from a prediction and keeping split originals apart from outright rejections. For footage where nothing useful happens, press I (or "Mark idle at playhead" in an empty outline): inside an episode it adds an approved idle subtask, and outside every cycle an idle other segment; stretch it with `[` `]`. Between two episodes of a cycle there is nothing to mark: that time already counts as no task. To turn a wrongly predicted span into idle: select it, R, then Shift+I (or "Mark this span idle" in the editor); the idle segment takes its exact frames. An idle subtask marks a pause inside an episode, not a step: export skips it, and it counts as a decided child in the episode's close-out count. A new other segment (from `+` or I) stops before the next cycle or episode.
 - **Saving.** Each save writes the next revision of `reviews/<video_id>.json`, with who saved it and when. If someone else saved since you opened the video, you choose Overwrite or Reload. Nothing is overwritten silently.
@@ -50,6 +52,16 @@ The design system is in `DESIGN.md`.
 - **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
 - **`egocentric_sample/<video_id>.mp4` and `.json`.** The original video and its metadata. `make frames` adds the verified `num_frames` and `fps` to the JSON, and creates the JSON for a video that came without one.
 
+## Statuses and labels
+
+- **Pending:** not decided yet. Every prediction and every added segment starts here (idle segments start approved).
+- **Approved:** the span and the text are right. Approved subtasks under an approved episode are exported as training rows. A step without a description can't be approved.
+- **Rejected:** wrong as given. It stays in the file for model scoring and is never exported; A restores it as approved and U as pending. Until something replaces it, it stays in the walk so you can fix it later.
+- **Deleted:** rejected because it is not a real step. It leaves the walk, loses its number and is struck through; A restores it. Rejecting a segment you added yourself deletes it.
+- **Idle:** a label, not a status, for a span where nothing useful happens. An approved idle subtask is a decided pause, not a training row.
+- **Edited (✎)** marks a segment whose span or text differs from the model's; **Error (⚠)** marks one that breaks a rule (for example a subtask outside every episode).
+- Numbers count only segments that are not out of the way, so after a merge, split or delete the steps you see stay numbered 1, 2, 3.
+
 ## Reviews file
 
 `reviews/<video_id>.json` holds the video's timing, the prediction file it came from, the revision with who saved it and when, and every segment, rejected ones included. Each segment has its `level`, `parent_id`, frames and `text`, plus:
@@ -58,6 +70,7 @@ The design system is in `DESIGN.md`.
 - `review.original`: the model's frames and text, kept while the reviewer edits; none for segments a reviewer added.
 - `review.derived_from`: for split pieces, the segment they were split from.
 - `idle`: `true` on a subtask or other segment where nothing useful happens. A file with `idle` on a cycle or episode can't be read.
+- `review.deleted`: `true` on a rejected segment the reviewer deleted (not a real step), as opposed to one rejected as wrong.
 - `provenance`: the model, version and confidence the segment came from (`human` for reviewer-added ones).
 
 An export row (`exports/<video_id>.jsonl`) has `video_id`, `subtask_id`, `start_frame`, `end_frame`, `start_s`, `end_s`, `subtask_text`, `episode_id`, `episode_task`, `cycle_id`, `model` and `edited`.

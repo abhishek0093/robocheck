@@ -63,6 +63,7 @@ class Review(BaseModel):
     original: Original | None = None  # None for segments a reviewer added
     derived_from: list[str] = []
     comments: list[Comment] = []
+    deleted: bool = False  # rejected because it is not a real step (Delete), not just wrong as given (Reject)
 
 
 class Segment(BaseModel):
