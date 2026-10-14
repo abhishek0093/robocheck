@@ -1,26 +1,92 @@
-# Egocentric review
+# egoreview
 
-Review machine predictions on egocentric robot video: cycles, episodes, subtasks and their descriptions. A reviewer watches each segment, fixes its boundaries and description, and approves or rejects it. Approved subtasks export as training rows.
+**Review AI-labeled egocentric video and turn it into robot training data.** A model labels every step of a first-person video, a person checks it, and the checked steps become training data for robots.
 
-The demo labels in `predictions/factory002_worker007_00000.seed-v0.json` are **hand-written demo data**. Their timings are assumed from the video. ML model predictions will replace them.
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](requirements.txt)
+[![Data: Egocentric-10K](https://img.shields.io/badge/data-Egocentric--10K-yellow.svg)](https://huggingface.co/datasets/builddotai/Egocentric-10K)
 
-## Run the review app (local)
+![A reviewer steps through a factory worker's video in egoreview: each step plays on its own, J moves to the next step, and A approves the episode](docs/images/review-demo.webp)
 
-You need:
-- the `egoreview` conda environment
-- ffmpeg (`brew install ffmpeg`)
-- Node.js in that environment (`conda install -n egoreview -c conda-forge nodejs`)
+egoreview is an open-source review tool for egocentric video: video from a camera worn on a worker's head, showing the task the way they see it. It starts with [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) on Hugging Face, 10,000 hours of real factory work. Each video is split into cycles, episodes and subtasks (steps), and each step has a start frame, an end frame and a plain description. It is for robotics teams training robots from human video (imitation learning, vision-language-action models), researchers working on action segmentation, and anyone labeling video who wants people to check a model's work instead of doing it all by hand.
 
-The sample videos go in `egocentric_sample/`; `get_ego_data.ipynb` downloads them from Hugging Face (it needs `pip install datasets`). The app plays these files directly. They are H.265, so use Chrome, Edge or Safari.
+## Why this exists
+
+Robots are the next big step after chatbots. Language models learned from the text of the internet. Robots have to learn from the physical world: how hands move, how things get picked up, packed and carried. That data is video.
+
+Raw video is no longer the hard part. Egocentric-10K alone has 10,000 hours of it. The hard part is making that video ready to learn from: every step marked, where it starts and ends, and named correctly. If the labels are wrong, the robot learns the wrong thing.
+
+People can't label it all by hand. One 20-minute clip has 36,000 frames and over a hundred steps. So the work has to be split: an AI model labels everything first, and a person checks it. The person approves what is right, rejects what is wrong, and fixes small details, like the exact frame where a step starts. That is much faster than labeling from scratch, and every label that comes out has been checked by a person. Robots get better data, sooner.
+
+I built egoreview to be that checking step. Today it works on one video type from Egocentric-10K: factory_002, worker_007, a worker packing shirts into polybags. The same setup works for any video in the dataset, and later for video from anywhere: give it raw footage of a task, a model labels it, a person reviews a few episodes to find where the model is wrong, and robots train on the better data.
+
+It is open source because good robot training data should not be locked inside a few companies.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Raw egocentric video] --> B[AI model labels every step]
+    B --> C[A person approves, rejects or fixes each step in egoreview]
+    C --> D[Checked training data]
+    D --> E[Robot training]
+    C -. corrections show where the model is wrong .-> B
+```
+
+1. **Video.** The original video files, read in place and never copied.
+2. **Predictions.** A model's labels, one JSON file per video in `predictions/`. A cycle is one full round of work, an episode is one unit of it (pack one shirt), and a subtask is one step (pick up a polybag, insert the shirt, seal it). Any model can plug in: it only has to write the [label format](#label-format).
+3. **Review.** The reviewer plays each step, fixes its start, end or description, and approves or rejects it. Adding a missed step, merging two, deleting a wrong one and marking idle time each take one key.
+4. **Training data.** `make export` writes the approved steps as JSONL rows: video, frames, seconds, step text and episode task.
+
+Every fix is kept next to what the model predicted, so the same review also shows how good the model is.
+
+## Screenshots
+
+**A step under review.** The outline on the left lists every cycle, episode and step. The video plays the selected step, and the zoom strip under it shows each step's span and status. The editor on the right shows the model's original frames, struck through where the reviewer moved them.
+
+![egoreview with subtask "Pick up a polybag" selected: the worker's hands reach for a polybag, the outline lists approved steps, and the editor shows start and end frames with the model's original frames struck through](docs/images/review-overview.webp)
+
+**A rejected prediction.** A step the model invented is deleted, not erased: it stays in the file, struck through and hatched red, so the model can be scored later. A restores it.
+
+![egoreview with a deleted prediction selected: the editor says it is not a real step and is kept for model scoring, and the zoom strip shows it hatched red over the approved steps](docs/images/review-rejected.webp)
+
+**Adding a step the model missed.** The New subtask panel shows the steps before and after. Mark the new step's first and last frame, name it and press Add.
+
+![The New subtask panel under the video, between subtasks 1.4.3 and 1.4.4, with a box for the new step's description](docs/images/review-new-subtask.webp)
+
+## Try it in 5 minutes
+
+The repo includes a reviewed example: the first 4 minutes of a factory worker packing shirts, with its predicted labels and a review in progress ([examples/](examples/)).
 
 ```bash
+conda create -n egoreview -c conda-forge python=3.13 nodejs   # once
 cp .env.example .env    # set REVIEW_USERNAME and REVIEW_PASSWORD (letters and digits)
 make install            # Python dependencies, then builds the web app (web/dist)
+make demo               # open http://127.0.0.1:8000 and sign in with the .env account
+```
+
+## Review your own videos
+
+You need ffmpeg as well (`brew install ffmpeg`).
+
+```bash
+make download           # 3 videos of factory_002 worker_007 from Hugging Face, about 600 MB each
 make frames             # checks each video's timing and adds num_frames to its JSON (about 0.2 s per video)
 make review             # open http://127.0.0.1:8000 and sign in with the .env account
 ```
 
+Before the first download, open [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) on Hugging Face, accept its access conditions, and log in once with `huggingface-cli login` (or set `HF_TOKEN`). For another worker: `conda run -n egoreview python -m egoreview.cli download --factory factory_002 --worker worker_008 --count 5`. The notebook `get_ego_data.ipynb` does the same. Videos go in `egocentric_sample/`, and the app plays these files directly. They are H.265, so use Chrome, Edge or Safari.
+
+The labels in `predictions/factory002_worker007_00000.seed-v0.json` are **hand-written demo data**: their timings are assumed from the video, and ML model predictions will replace them.
+
 The server listens on 127.0.0.1 only, so it is reachable from this machine and nowhere else. Every start makes the `.env` reviewer account match `.env`: it creates the account if it is missing, or sets its password to the `.env` value (ending that account's open sessions). To add more reviewers, run `conda run -n egoreview python -m egoreview.cli add-user NAME`, which asks for a password.
+
+## Roadmap
+
+- **Next: a model labels factory_002 worker_007 on its own.** An ML model replaces the hand-written labels for worker_007's videos. The reviewer's job becomes monitoring: spot-check episodes, fix what the model gets wrong, and approve the rest.
+- **A report card per model.** `egoreview report` counts how often each model's steps were approved as they were, fixed or rejected, so you know when a model is good enough to trust.
+- **More of Egocentric-10K.** The same flow for other factories and workers; `make download` already fetches any of them.
+- **Any raw video.** Video of any task from anywhere: a model labels it, people review a few episodes, and the checked labels go into robot training.
 
 ## Reviewing
 
@@ -52,6 +118,7 @@ The design system is in `DESIGN.md`.
 - **`predictions/<video_id>.<model>.json`.** Model output, never modified. A video opens as revision 0 built from its one prediction file.
 - **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
 - **`egocentric_sample/<video_id>.mp4` and `.json`.** The original video and its metadata. `make frames` adds the verified `num_frames` and `fps` to the JSON, and creates the JSON for a video that came without one.
+- **`examples/`.** A reviewed example with the same three folders. `make demo` serves it; `review` and `export` take `--root DIR` for any folder laid out this way.
 
 ## Statuses and labels
 
@@ -96,3 +163,13 @@ make test-e2e     # Playwright browser tests on a synthetic clip (needs ffmpeg a
 ## Label Studio (earlier path)
 
 The Label Studio setup from the first version still works for comparison. Set the `LABEL_STUDIO_*` values in `.env`, then run `make ls-start` and, in a second terminal, `make ls-setup`. Its timeline lists one row per segment, so the review app above is the recommended interface.
+
+## License
+
+egoreview is free and open-source software under the [GNU Affero General Public License v3.0](LICENSE). You can use, study, change and share it. If you share it, or let people use a changed version over a network, you must make the source of your version available to them under the same license. For a commercial license without these terms, contact the author.
+
+The example video in `examples/` comes from Egocentric-10K by Build AI, under the Apache License 2.0; see [examples/README.md](examples/README.md).
+
+## Citation
+
+If you use egoreview in research, please cite it with GitHub's "Cite this repository" button ([CITATION.cff](CITATION.cff)), and cite [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) for the data.

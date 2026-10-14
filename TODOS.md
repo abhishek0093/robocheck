@@ -126,18 +126,6 @@
 **Priority:** P3
 **Depends on:** None
 
-### `egoreview review --root DIR`
-
-**What:** Serve a data folder other than the repo root, for fixture sandboxes such as `tests/fixtures/noisy-predictions.json`.
-
-**Why:** Manual QA on a fixture today needs a Python one-liner around `create_app(root=...)`.
-
-**Context:** DX-14 (2026-10-10). Videos are symlinked into the sandbox, never copied.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### Cut the rule passes per edit from three to two
 
 **What:** A geometry edit runs the hierarchy rules three times: the server's `refresh` on the incoming document, `apply_edit`'s before pass on that same document, and the after pass. Reuse the first as the before pass.
@@ -174,18 +162,6 @@
 
 ## Infrastructure
 
-### Getting started without `.env`
-
-**What:** A conda env create command in the README. (`-include .env` in the Makefile is done: `make test` runs before `.env` exists.)
-
-**Why:** A new contributor should get the `egoreview` env in one step.
-
-**Context:** DX-17 (2026-10-10).
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### CI for pytest, Vitest and Playwright
 
 **What:** Add a GitHub Actions workflow that runs `make test` (pytest and Vitest) and `make test-e2e` (Playwright with Chromium) on every pull request.
@@ -217,3 +193,31 @@
 **Depends on:** None
 
 **Completed:** 2026-10-11 (plan insert-delete-merge): M merges the selection with the next sibling.
+
+### `egoreview review --root DIR`
+
+**What:** Serve a data folder other than the repo root, for fixture sandboxes such as `tests/fixtures/noisy-predictions.json`.
+
+**Why:** Manual QA on a fixture today needs a Python one-liner around `create_app(root=...)`.
+
+**Context:** DX-14 (2026-10-10). Videos are symlinked into the sandbox, never copied.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+**Completed:** 2026-10-14: `review` and `export` take `--root DIR`; `make demo` serves `examples/`.
+
+### Getting started without `.env`
+
+**What:** A conda env create command in the README. (`-include .env` in the Makefile is done: `make test` runs before `.env` exists.)
+
+**Why:** A new contributor should get the `egoreview` env in one step.
+
+**Context:** DX-17 (2026-10-10).
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+**Completed:** 2026-10-14: README "Try it in 5 minutes" starts with `conda create -n egoreview -c conda-forge python=3.13 nodejs`.

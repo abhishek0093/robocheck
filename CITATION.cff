@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use egoreview, please cite it as below."
+title: "egoreview: human review for AI-labeled egocentric robot video"
+type: software
+authors:
+  - given-names: Abhishek
+    family-names: Mishra
+version: 0.1.0
+license: AGPL-3.0-only
+abstract: >-
+  egoreview is an open-source review tool for egocentric (head-mounted camera)
+  video used to train robots. A model's predicted labels (cycles, episodes and
+  subtasks, each with start and end frames and a description) are reviewed by a
+  person, who approves, rejects or fixes each one; approved steps export as JSONL
+  training rows. It works on the Egocentric-10K dataset on Hugging Face.
+keywords:
+  - robotics
+  - egocentric video
+  - physical AI
+  - robot learning
+  - imitation learning
+  - data labeling
+  - video annotation
+  - human-in-the-loop
+  - action segmentation
+  - Egocentric-10K
+references:
+  - type: data
+    title: "Egocentric-10k"
+    authors:
+      - name: "Build AI"
+    year: 2025
+    publisher:
+      name: "Hugging Face Datasets"
+    url: "https://huggingface.co/datasets/builddotai/Egocentric-10K"
