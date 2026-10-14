@@ -6,20 +6,22 @@ Labels form a hierarchy: cycle (one full round of work) > episode (one unit of w
 
 The roadmap: an ML model labels factory_002 worker_007 videos on its own and reviewers only monitor; a per-model correction report; the rest of Egocentric-10K; then raw video of any task.
 
+Source code: https://github.com/abhishek0093/egoreview
+
 ## Docs
 
-- [README](README.md): why it exists, how it works, setup, review keys, file formats (prediction files, reviews files, export rows)
-- [Reviewer guide](docs/reviewer-guide.md): every review task step by step
-- [Example](examples/README.md): a reviewed 4-minute clip with its predictions and review, served by `make demo`
-- [AGENTS.md](AGENTS.md): code layout, commands and conventions for coding agents
+- [README](https://raw.githubusercontent.com/abhishek0093/egoreview/main/README.md): why it exists, how it works, setup, review keys, file formats (prediction files, reviews files, export rows)
+- [Reviewer guide](https://raw.githubusercontent.com/abhishek0093/egoreview/main/docs/reviewer-guide.md): every review task step by step
+- [Example](https://raw.githubusercontent.com/abhishek0093/egoreview/main/examples/README.md): a reviewed 4-minute clip with its predictions and review, served by `make demo`
+- [AGENTS.md](https://raw.githubusercontent.com/abhishek0093/egoreview/main/AGENTS.md): code layout, commands and conventions for coding agents
 
 ## Data
 
 - [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K): the source dataset (Build AI, Apache-2.0)
-- [Prediction file example](examples/predictions/factory002_worker007_00000.seed-v0.json): the label format a model writes
-- [Reviews file example](examples/reviews/factory002_worker007_00000.json): a saved review with approved, rejected and pending labels
+- [Prediction file example](https://raw.githubusercontent.com/abhishek0093/egoreview/main/examples/predictions/factory002_worker007_00000.seed-v0.json): the label format a model writes
+- [Reviews file example](https://raw.githubusercontent.com/abhishek0093/egoreview/main/examples/reviews/factory002_worker007_00000.json): a saved review with approved, rejected and pending labels
 
 ## Optional
 
-- [TODOS](TODOS.md): planned work and known issues
-- [DESIGN.md](DESIGN.md): the review app's design system
+- [TODOS](https://raw.githubusercontent.com/abhishek0093/egoreview/main/TODOS.md): planned work and known issues
+- [DESIGN.md](https://raw.githubusercontent.com/abhishek0093/egoreview/main/DESIGN.md): the review app's design system

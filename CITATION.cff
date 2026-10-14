@@ -6,6 +6,8 @@ authors:
   - given-names: Abhishek
     family-names: Mishra
 version: 0.1.0
+repository-code: "https://github.com/abhishek0093/egoreview"
+url: "https://github.com/abhishek0093/egoreview"
 license: AGPL-3.0-only
 abstract: >-
   egoreview is an open-source review tool for egocentric (head-mounted camera)

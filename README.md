@@ -59,6 +59,7 @@ Every fix is kept next to what the model predicted, so the same review also show
 The repo includes a reviewed example: the first 4 minutes of a factory worker packing shirts, with its predicted labels and a review in progress ([examples/](examples/)).
 
 ```bash
+git clone https://github.com/abhishek0093/egoreview.git && cd egoreview
 conda create -n egoreview -c conda-forge python=3.13 nodejs   # once
 cp .env.example .env    # set REVIEW_USERNAME and REVIEW_PASSWORD (letters and digits)
 make install            # Python dependencies, then builds the web app (web/dist)
