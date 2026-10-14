@@ -40,6 +40,32 @@ describe("History", () => {
     expect(h.unsaved).toBe(0);
   });
 
+  it("a save that answers after a newer change marks only the entry it saved", () => {
+    // Regression (pre-publish review C2): the save's answer replaced whatever entry was current when it arrived,
+    // silently undoing a change made while the save was in flight.
+    const h = new History("v0");
+    h.push("v1", "a");
+    const saving = h.currentEntry;
+    h.push("v2", "b"); // made while the save is in flight
+    h.markSaved("v1-saved", saving);
+    expect(h.current).toBe("v2");
+    expect(h.unsaved).toBe(1);
+    h.undo();
+    expect(h.current).toBe("v1-saved");
+    expect(h.unsaved).toBe(0);
+  });
+
+  it("a save whose entry was cut off by undo and a new change never reads as saved", () => {
+    const h = new History("v0");
+    h.push("v1", "a");
+    const saving = h.currentEntry;
+    h.undo();
+    h.push("v2", "b"); // takes the saved entry's place
+    h.markSaved("v1-saved", saving);
+    expect(h.current).toBe("v2");
+    expect(h.unsaved).toBeGreaterThan(0);
+  });
+
   it("stays dirty when the saved point is cut off by a new branch", () => {
     const h = new History("v0");
     h.push("v1", "a");

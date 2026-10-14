@@ -21,6 +21,11 @@ export class History<T> {
     return this.entries[this.index].value;
   }
 
+  /** The current entry itself: a save remembers it, since its index can be reused by a later change. */
+  get currentEntry(): Entry<T> {
+    return this.entries[this.index];
+  }
+
   get canUndo(): boolean {
     return this.index > 0;
   }
@@ -55,9 +60,16 @@ export class History<T> {
     return this.entries[this.index];
   }
 
-  /** After a save, the saved value replaces the current entry (it carries the new revision). */
-  markSaved(saved: T): void {
-    this.entries[this.index] = { ...this.entries[this.index], value: saved };
-    this.savedIndex = this.index;
+  /** After a save, the saved value replaces the entry that was saved (it carries the new revision). Changes made
+   *  while the save was in flight stay as they are; if undo and a new change cut that entry off, no entry matches
+   *  the file any more. */
+  markSaved(saved: T, entry: Entry<T> = this.currentEntry): void {
+    const at = this.entries.indexOf(entry);
+    if (at < 0) {
+      this.savedIndex = null;
+      return;
+    }
+    this.entries[at] = { ...entry, value: saved };
+    this.savedIndex = at;
   }
 }

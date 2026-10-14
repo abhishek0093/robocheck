@@ -85,6 +85,47 @@ export function zoomWindow(doc: ReviewFile, selected: Segment | null) {
   return { from, to, level, anchor };
 }
 
+/** A frame range [from, to) of the zoom strip. */
+export interface Span { from: number; to: number }
+
+/** What the zoom strip shows instead of the selection's window (null: that window), and whether it follows the
+ *  playhead. It follows only once the playhead has been in view since the last selection or scroll, so a stale
+ *  playhead (at video open, or a frame presented after J) never moves the strip (plan 2026-10-12 #4). */
+export interface Follow { page: Span | null; armed: boolean }
+
+const within = (w: Span, f: number) => w.from <= f && f < w.to;
+
+function spanAt(from: number, span: number, numFrames: number): Span {
+  const start = Math.max(0, Math.min(Math.round(from), numFrames - span));
+  return { from: start, to: start + span };
+}
+
+/** The strip's state after a selection or a bounds edit: the selection's window. */
+export function followReset(base: Span, playhead: number): Follow {
+  return { page: null, armed: within(base, playhead) };
+}
+
+/** After the playhead moved: keep the window it is in; when it leaves, show the selection's window if it holds the
+ *  playhead, else a page of the same width with the playhead 2% in from the side it left by (from the left when
+ *  playing on, from the right when stepping back). Returns `state` itself when nothing changes. */
+export function followPlayhead(state: Follow, base: Span, playhead: number, numFrames: number): Follow {
+  const shown = state.page ?? base;
+  if (within(shown, playhead)) return state.armed ? state : { ...state, armed: true };
+  if (!state.armed) return state;
+  if (within(base, playhead)) return { page: null, armed: true };
+  const span = base.to - base.from, lead = Math.round(span * 0.02);
+  const from = playhead >= shown.to ? playhead - lead : playhead + lead + 1 - span;
+  return { page: spanAt(from, span, numFrames), armed: true };
+}
+
+/** A scroll on the strip (plan 2026-10-12 #5): the shown window moves by `frames`, kept inside the video. It follows
+ *  the playhead again only while the playhead stays in view. Returns `state` itself at either end of the video. */
+export function scrollWindow(state: Follow, base: Span, frames: number, playhead: number, numFrames: number): Follow {
+  const shown = state.page ?? base;
+  const page = spanAt(shown.from + frames, shown.to - shown.from, numFrames);
+  return page.from === shown.from ? state : { page, armed: within(page, playhead) };
+}
+
 /** Frames for "+" and "I": about 2 s at the playhead, inside the parent, before the next same-level segment;
  *  an "other" segment also stops before the next cycle or episode, which it may not overlap. */
 export function addRange(doc: ReviewFile, level: Segment["level"], parentId: string | null, playhead: number) {
@@ -115,47 +156,186 @@ export function idlePlacement(doc: ReviewFile, playhead: number):
   return { level: "other", parentId: null };
 }
 
+/** The New subtask panel's frame (plan 2026-10-11 #1): the live steps before and after the new one, the strip's
+ *  span (from the first one's start to the second one's end, or the parent's edge), and the limits that leave
+ *  each neighbour a frame: the new step stays inside [min, max). */
+export interface PanelContext {
+  level: "subtask" | "other";
+  parentId: string | null;
+  before: string | null;
+  after: string | null;
+  from: number;
+  to: number;
+  min: number;
+  max: number;
+}
+
+/** The new step's span as marked so far; null until [ or ] (or a drag) marks it. */
+export interface Draft { start: number | null; end: number | null }
+
+const live = (s: Segment) => s.review.status !== "rejected";
+const inside = (s: Segment, f: number) => s.start_frame <= f && f < s.end_frame;
+
+/** The room a segment of `level` has at frame f: its parent's span for a subtask or episode, else the stretch
+ *  between the live cycles and episodes around f (an other segment may not overlap them). */
+function room(doc: ReviewFile, level: Segment["level"], parentId: string | null, f: number): [number, number] {
+  const parent = parentId ? doc.segments.find((s) => s.id === parentId) : undefined;
+  if (parent) return [parent.start_frame, parent.end_frame];
+  let lo = 0, hi = doc.video.num_frames;
+  if (level === "other") {
+    for (const w of doc.segments.filter((s) => live(s) && (s.level === "cycle" || s.level === "episode"))) {
+      if (w.end_frame <= f) lo = Math.max(lo, w.end_frame);
+      else if (w.start_frame > f) hi = Math.min(hi, w.start_frame);
+    }
+  }
+  return [lo, hi];
+}
+
+function panel(doc: ReviewFile, level: "subtask" | "other", parentId: string | null, before: Segment | null,
+  after: Segment | null, f: number): PanelContext {
+  const [lo, hi] = room(doc, level, parentId, f);
+  const from = before ? before.start_frame : lo, to = after ? after.end_frame : hi;
+  return { level, parentId, before: before?.id ?? null, after: after?.id ?? null, from, to,
+    min: before ? before.start_frame + 1 : from, max: after ? after.end_frame - 1 : to };
+}
+
+/** Add above / below a step: the panel between it and its previous or next live sibling. Only a gap between
+ *  them is marked up front; nothing is cut until the reviewer marks it (gate choice T-B). */
+export function besidePanel(doc: ReviewFile, seg: Segment, side: "after" | "before"): { ctx: PanelContext; draft: Draft } {
+  const sibs = doc.segments.filter((s) => s.id !== seg.id && live(s) && s.level === seg.level && s.parent_id === seg.parent_id);
+  const after = side === "after"
+    ? sibs.filter((s) => s.start_frame >= seg.end_frame).sort(byTime)[0] ?? null : seg;
+  const before = side === "before"
+    ? sibs.filter((s) => s.end_frame <= seg.start_frame).sort((a, b) => b.end_frame - a.end_frame)[0] ?? null : seg;
+  const ctx = panel(doc, seg.level as "subtask" | "other", seg.parent_id, before, after,
+    side === "after" ? seg.end_frame - 1 : seg.start_frame);
+  const start = before ? before.end_frame : ctx.from, end = after ? after.start_frame : ctx.to;
+  return { ctx, draft: end > start ? { start, end } : { start: null, end: null } };
+}
+
 export type InsertAction =
-  | { kind: "insert"; id: string; at: number }
+  | { kind: "panel"; ctx: PanelContext; draft: Draft }
   | { kind: "add"; level: Segment["level"]; parentId: string | null; range: { start_frame: number; end_frame: number } }
   | { kind: "refuse"; message: string };
 
-const INSERT_LEVELS = new Set<Segment["level"]>(["subtask", "other"]);
+const PANEL_LEVELS = new Set<Segment["level"]>(["subtask", "other"]);
 
-/** What `+` does (plan 2026-10-11 C1): with the playhead strictly inside the selected live subtask or other, start
- *  a new step there (the selection ends at the playhead); in a gap, add about 2 s as before; inside another segment
- *  of that level, refuse rather than cut a segment the reviewer is not looking at (padded playback usually leaves
- *  the playhead in the next one). An episode selected in the subtask walk adds subtasks. */
-export function insertAction(doc: ReviewFile, chip: WalkLevel, sel: Segment | null, playhead: number,
-  nameOf: (s: Segment) => string): InsertAction {
+/** What `+` does (plan 2026-10-11 #1): inside the selected live subtask or other, open the panel marked from the
+ *  playhead to its end; in a gap, open it with the whole gap marked (the gap menu's span); inside another segment of
+ *  that level, refuse rather than cut a step the reviewer is not looking at. A cycle or an episode fills the gap at
+ *  the playhead (plan 2026-10-11, gap parents). An episode selected in the subtask walk adds subtasks. */
+export function insertAction(doc: ReviewFile, covered: ReadonlySet<string>, chip: WalkLevel, sel: Segment | null,
+  playhead: number, nameOf: (s: Segment) => string): InsertAction {
   const level: Segment["level"] = sel
     ? (sel.level === "episode" && chip === "subtask" ? "subtask" : sel.level)
     : (chip === "cycle" ? "cycle" : chip);
-  const liveSel = sel && sel.review.status !== "rejected" && sel.level === level ? sel : null;
-  if (liveSel && INSERT_LEVELS.has(level)) {
-    if (playhead === liveSel.start_frame)
+  if (PANEL_LEVELS.has(level)) {
+    const liveSel = sel && live(sel) && sel.level === level ? sel : null;
+    if (liveSel && playhead === liveSel.start_frame)
       return { kind: "refuse", message: `Move the playhead past the first frame of ${nameOf(liveSel)} to insert there` };
-    if (liveSel.start_frame < playhead && playhead < liveSel.end_frame) return { kind: "insert", id: liveSel.id, at: playhead };
-  }
-  if (INSERT_LEVELS.has(level)) {
-    const under = doc.segments.find((s) => s.level === level && s.review.status !== "rejected"
-      && s.start_frame <= playhead && playhead < s.end_frame);
+    if (liveSel && inside(liveSel, playhead)) {
+      const { ctx } = besidePanel(doc, liveSel, "after");
+      return { kind: "panel", ctx, draft: { start: playhead, end: liveSel.end_frame } };
+    }
+    const under = doc.segments.find((s) => s.level === level && live(s) && inside(s, playhead));
     if (under) return { kind: "refuse", message: `The playhead is in ${nameOf(under)}; select it to insert there` };
+    const gap = gapAt(doc, covered, level, playhead);
+    if (!gap) return { kind: "refuse", message: "No room for a new segment at the playhead" };
+    if ("blocked" in gap)
+      return { kind: "refuse", message: level === "subtask" ? "No episode at the playhead: press 2, then + adds one" : gap.blocked };
+    const sibs = doc.segments.filter((s) => live(s) && s.level === level && s.parent_id === gap.parentId);
+    const before = sibs.filter((s) => s.end_frame <= playhead).sort((a, b) => b.end_frame - a.end_frame)[0] ?? null;
+    const after = sibs.filter((s) => s.start_frame > playhead).sort(byTime)[0] ?? null;
+    return { kind: "panel", ctx: panel(doc, level as "subtask" | "other", gap.parentId, before, after, playhead),
+      draft: { start: gap.start, end: gap.end } };
   }
-  const parentLevel = level === "subtask" ? "episode" : level === "episode" ? "cycle" : null;
-  const parent = parentLevel ? doc.segments.find((x) => x.level === parentLevel && x.review.status !== "rejected"
-    && x.start_frame <= playhead && playhead < x.end_frame) : undefined;
-  const range = addRange(doc, level, parent?.id ?? null, playhead);
-  if (!range) return { kind: "refuse", message: "No room for a new segment at the playhead" };
-  return { kind: "add", level, parentId: parent?.id ?? null, range };
+  const gap = gapAt(doc, covered, level, playhead);
+  if (gap && !("blocked" in gap))
+    return { kind: "add", level, parentId: gap.parentId, range: { start_frame: gap.start, end_frame: gap.end } };
+  if (gap) return { kind: "refuse", message: "No cycle at the playhead: press 1, then + adds one" };
+  const under = doc.segments.find((s) => s.level === level && !covered.has(s.id) && inside(s, playhead));
+  return { kind: "refuse", message: under ? `${nameOf(under)} is already here; move the playhead to an empty stretch`
+    : "No room for a new segment at the playhead" };
 }
 
-/** Where "Add above" / "Add below" split a segment: the new step takes its first (above) or last (below) 2 s, or
- *  half of it when it is shorter than 4 s. Null when it is too short to share. */
-export function insertPoint(seg: Segment, side: "after" | "before", fps: number): number | null {
-  const length = seg.end_frame - seg.start_frame;
-  if (length < 2) return null;
-  const two = Math.round(2 * fps);
-  if (length < 2 * two) return seg.start_frame + Math.floor(length / 2);
-  return side === "after" ? seg.end_frame - two : seg.start_frame + two;
+/** `[` (start) or `]` (end, after the frame on screen) in the panel: refused with the reason, never clamped
+ *  silently, when it would leave a neighbour no frame or the span would be empty (plan 2026-10-11 DS-6). */
+export function markDraft(ctx: PanelContext, draft: Draft, which: "start" | "end", f: number,
+  names: { before?: string; after?: string; parent?: string }): { draft: Draft } | { refuse: string } {
+  if (f < ctx.from || f >= ctx.to)
+    return { refuse: `The playhead is outside ${[names.before, names.after].filter(Boolean).join(" and ") || names.parent}` };
+  const keep = (who?: string) => ({ refuse: `${who} must keep at least one frame; merge them instead (M)` });
+  if (which === "start") {
+    if (f < ctx.min) return keep(names.before);
+    if (f >= ctx.max) return keep(names.after);
+    if (draft.end !== null && f >= draft.end) return { refuse: "The start must come before the end" };
+    return { draft: { ...draft, start: f } };
+  }
+  const end = f + 1;
+  if (end > ctx.max) return keep(names.after);
+  if (end <= ctx.min) return keep(names.before);
+  if (draft.start !== null && end <= draft.start) return { refuse: "The end must come after the start" };
+  return { draft: { ...draft, end } };
+}
+
+/** What adding [start, end) with trim does to the live steps of its level, mirroring the server: each overlapping
+ *  one loses its tail or its head; a new step strictly inside one leaves the rest of it without a step. */
+export function draftEffects(doc: ReviewFile, level: Segment["level"], start: number, end: number) {
+  const shapes: Record<string, [number, number]> = {};
+  const cuts: { id: string; frames: number }[] = [];
+  let leftover: [number, number] | null = null;
+  for (const s of doc.segments.filter((x) => live(x) && x.level === level && x.start_frame < end && start < x.end_frame).sort(byTime)) {
+    const shape: [number, number] = s.start_frame < start ? [s.start_frame, start] : [end, s.end_frame];
+    if (s.start_frame < start && end < s.end_frame) leftover = [end, s.end_frame];
+    shapes[s.id] = shape;
+    cuts.push({ id: s.id, frames: s.end_frame - s.start_frame - (shape[1] - shape[0]) });
+  }
+  return { shapes, cuts, leftover };
+}
+
+/** A span with no block of its level, where the gap menu adds a segment (plan 2026-10-11 #3). */
+export interface Gap { level: Segment["level"]; parentId: string | null; start: number; end: number }
+
+/** The gap at frame f in a timeline row of `level`: between the nearest blocks of that level drawn full height
+ *  (live, or rejected and not covered; approved or not doesn't matter), inside the parent there (a live episode
+ *  for a subtask, a live cycle for an episode, outside every live cycle and episode for other). A cycle gap also
+ *  stops at other segments, which may not overlap a cycle. Null on a block. */
+export function gapAt(doc: ReviewFile, covered: ReadonlySet<string>, level: Segment["level"], f: number): Gap | { blocked: string } | null {
+  if (f < 0 || f >= doc.video.num_frames) return null;
+  const blocks = doc.segments.filter((s) => s.level === level && !covered.has(s.id));
+  const walls = level === "cycle" ? [...blocks, ...doc.segments.filter((s) => s.level === "other" && !covered.has(s.id))] : blocks;
+  if (walls.some((s) => inside(s, f))) return null;
+  let parentId: string | null = null;
+  if (level === "subtask" || level === "episode") {
+    const parent = doc.segments.find((s) => s.level === (level === "subtask" ? "episode" : "cycle") && live(s) && inside(s, f));
+    if (!parent) return { blocked: level === "subtask" ? "No episode here; subtasks live inside episodes" : "No cycle here; episodes live inside cycles" };
+    parentId = parent.id;
+  } else if (level === "other") {
+    if (doc.segments.some((s) => (s.level === "cycle" || s.level === "episode") && live(s) && inside(s, f))) return null;
+  }
+  let [lo, hi] = room(doc, level, parentId, f);
+  for (const s of walls) {
+    if (s.end_frame <= f) lo = Math.max(lo, s.end_frame);
+    else if (s.start_frame > f) hi = Math.min(hi, s.start_frame);
+  }
+  return hi > lo ? { level, parentId, start: lo, end: hi } : null;
+}
+
+const PARENT_LEVEL: Partial<Record<Segment["level"], Segment["level"]>> = { subtask: "episode", episode: "cycle" };
+
+/** What the gap menu offers at frame f in a timeline row of `level` (plan 2026-10-11, gap parents): the gap of that
+ *  level, or, where the level has no parent there, the gap of the missing parent (an episode, then a cycle). The
+ *  "Cycle + other" row offers a cycle and an other segment. With nothing to offer, the first reason. */
+export function gapOffers(doc: ReviewFile, covered: ReadonlySet<string>, level: Segment["level"], f: number):
+  { gaps: Gap[]; blocked?: string } {
+  const open = (g: Gap | { blocked: string } | null): g is Gap => g !== null && !("blocked" in g);
+  if (level === "cycle") return { gaps: [gapAt(doc, covered, "cycle", f), gapAt(doc, covered, "other", f)].filter(open) };
+  let reason: string | undefined;
+  for (let l: Segment["level"] | undefined = level; l; l = PARENT_LEVEL[l]) {
+    const g = gapAt(doc, covered, l, f);
+    if (g === null) break;
+    if (open(g)) return { gaps: [g] };
+    reason ??= g.blocked;
+  }
+  return reason ? { gaps: [], blocked: reason } : { gaps: [] };
 }

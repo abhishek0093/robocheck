@@ -1,6 +1,5 @@
 # Regression: ISSUE-001 — keyboard focus stayed on the old outline row after ArrowDown moved the selection
 # Found by /qa on 2026-10-09
-# Report: .gstack/qa-reports/qa-report-127-0-0-1-2026-10-09.md
 import pytest
 from playwright.sync_api import Page, expect
 

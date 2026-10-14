@@ -107,6 +107,7 @@ header.bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 24px;
 /* outline */
 nav.outline { border-right: 1px solid var(--chrome-rule); display: flex; flex-direction: column; min-height: 0; }
 .chips { display: flex; gap: 4px; padding: 12px 16px 8px; }
+.outline-tools { display: flex; justify-content: flex-end; padding: 0 16px 8px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
 .chip {
   height: 28px; padding: 0 8px; border-radius: 2px; border: 1px solid var(--chrome-rule); background: transparent;
   font: 500 14px/20px var(--sans); color: var(--ink-2); cursor: pointer;
@@ -161,7 +162,7 @@ main.stage { background: var(--stage-ground); color: var(--stage-ink-1); display
 .fbar .loop-on { color: var(--accent-on-dark); font-weight: 500; }
 .fbar .hint { margin-left: auto; color: var(--stage-ink-2); white-space: nowrap; }
 .fbar kbd, .stage kbd { background: transparent; color: var(--stage-ink-2); border-color: var(--stage-rule); }
-.lanes { padding: 8px 16px 4px; display: grid; gap: 4px; flex: none; }
+.lanes { padding: 12px 16px 4px; display: grid; gap: 4px; flex: none; }
 .lane { display: grid; grid-template-columns: 88px 1fr; align-items: center; gap: 8px; }
 .lname { color: var(--stage-ink-2); font-size: 13px; }
 .track { position: relative; height: 24px; background: var(--stage-lane); cursor: pointer; }
@@ -179,6 +180,13 @@ main.stage { background: var(--stage-ground); color: var(--stage-ink-1); display
 /* In the zoom strip the selected block opens no stacking layer, so its label can sit above the playhead. */
 .zblk.sel { z-index: auto; }
 .ph { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--accent-on-dark); z-index: 3; pointer-events: none; }
+/* The playhead's cap (plan 2026-10-12 #1): drag it to move the playhead. A 10x8 downward pentagon, square like
+   everything on the time axis, in a 16x12 hit box: above the first lane, and in the lower part of the zoom ruler. */
+.phcap { position: absolute; top: -12px; width: 16px; height: 12px; margin-left: -8px; z-index: 4; cursor: grab; touch-action: none; }
+.phcap::after { content: ""; position: absolute; left: 3px; bottom: 0; width: 10px; height: 8px; background: var(--accent-on-dark);
+  clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%); }
+.phcap:active { cursor: grabbing; }
+.zcap { top: 8px; }
 .legend { display: flex; gap: 16px; padding: 2px 16px 0 112px; color: var(--stage-ink-2); font-size: 13px; flex: none; }
 .legend i { display: inline-block; width: 18px; height: 12px; vertical-align: -1px; margin-right: 6px; }
 .legend .lp { box-shadow: inset 0 0 0 1.5px var(--lane-pending); }
@@ -201,7 +209,6 @@ main.stage { background: var(--stage-ground); color: var(--stage-ink-1); display
 .handle.start { left: -4px; }
 .handle.end { right: -4px; }
 .handle::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: var(--accent-on-dark); }
-.pad { position: absolute; top: 20px; bottom: 0; background: rgba(17, 18, 19, .55); z-index: 1; pointer-events: none; }
 /* Crop guide: where the selected rejected block still overlaps live ones; it goes once a crop clears them. */
 .zguide { position: absolute; top: 26px; height: 32px; box-shadow: inset 0 0 0 1.5px var(--lane-error); z-index: 3; pointer-events: none; }
 .zph { position: absolute; top: 20px; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent-on-dark); z-index: 3; pointer-events: none; }
@@ -294,3 +301,29 @@ textarea {
 .menu-item.danger { color: var(--rejected); }
 .menu-item[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .menu-rule { height: 1px; margin: 4px 0; background: var(--chrome-rule); }
+
+/* The New subtask panel (plan 2026-10-11 #1): a chrome form docked in place of the lanes and the zoom strip, with a
+   stage strip for the time axis. */
+.ipanel { flex: none; display: grid; gap: 8px; padding: 12px 16px 12px; background: var(--chrome-field); color: var(--ink-1);
+  border-top: 1px solid var(--chrome-rule); }
+.ipanel:focus { outline: none; }
+.ipanel :focus-visible { outline-color: var(--accent); }
+.ipanel kbd { background: var(--chrome-ground); color: var(--ink-2); border-color: var(--chrome-rule); }
+.ipanel .meta { color: var(--ink-2); }
+.ip-head { display: flex; align-items: center; gap: 12px; }
+.ip-head h2 { margin: 0; font: 600 16px/24px var(--sans); }
+.ip-head .btn { margin-left: auto; }
+.ipanel .zoom.ip-strip { margin: 0; cursor: crosshair; touch-action: none; }
+.zblk.ip-cut { pointer-events: none; }
+.zblk.ip-cut::before { content: ""; position: absolute; inset: 0; background: rgba(17, 18, 19, .55); }
+.ip-draft { z-index: 3; cursor: default; }
+.ip-draft .zlab { color: var(--stage-ink-1); }
+.ip-mark { position: absolute; top: 22px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--accent-on-dark); z-index: 3; pointer-events: none; }
+.ip-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ip-facts { min-height: 20px; }
+.ip-facts b { font-weight: 500; }
+.ip-desc { flex: 1; min-width: 200px; height: 32px; border: 1px solid var(--chrome-edge); border-radius: 4px; background: var(--chrome-field);
+  padding: 0 8px; font: 400 16px/24px var(--sans); color: var(--ink-1); }
+.ipanel .btn.primary[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.ip-hint { margin: 0; font-size: 13px; color: var(--ink-2); }
+.app.inserting > .outline, .app.inserting > aside.editor { opacity: .5; }

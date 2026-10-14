@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "./api";
-import { editNotes, nextSibling, PUSH_LEVELS, segmentName } from "./blocks";
+import { editNotes, emptyEpisode, hasRowMenu, moveTargets, nextSibling, PUSH_LEVELS, segmentName } from "./blocks";
 import { ConflictDialog, KeyListDialog, LeavePrompt } from "./Dialogs";
 import { EditQueue } from "./editQueue";
 import { Editor, type EditorHandle } from "./Editor";
 import { Glyph } from "./Glyph";
+import { formatFrame } from "./frames";
 import { Header, type SaveState } from "./Header";
 import { History } from "./history";
 import { actionFor, EDIT_ACTIONS, type Action } from "./keys";
-import { addRange, byId, firstChild, idlePlacement, insertAction, insertPoint, nextPending, step } from "./nav";
+import { InsertPanel, type InsertPanelHandle } from "./InsertPanel";
+import { addRange, besidePanel, byId, firstChild, gapOffers, idlePlacement, insertAction, markDraft, nextPending, step,
+  type Draft, type Gap, type PanelContext } from "./nav";
 import { Outline } from "./Outline";
 import { RowMenu, type MenuItem } from "./RowMenu";
-import { Stage, type PlayerHandle } from "./Stage";
+import { Stage, type PlayerHandle, type TimelinePoint } from "./Stage";
 import { LEVEL_NAMES, type Edit, type ReviewFile, type Segment, type Snapshot, type VideoItem, type WalkLevel } from "./types";
 
 type Load = { kind: "none" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready" };
@@ -20,7 +23,12 @@ type Label = string | ((after: Snapshot, before: Snapshot) => string);
 interface EditOptions {
   atPlayhead?: boolean; // refusals go to the toast (DX-10)
   focusText?: boolean; // a mouse insert or merge: name the step next (design H1)
+  panel?: boolean; // the New subtask panel's add: refusals show in the panel, success closes it
+  play?: boolean; // select and play the added segment
+  focus?: string; // what undo and redo select, when it is not the segment the edit names
 }
+/** The New subtask panel while it is open (plan 2026-10-11 #1). */
+interface InsertState { ctx: PanelContext; draft: Draft; text: string; error: string | null; busy: boolean; title: string }
 type Conflict = { revision: number; saved_by: string | null; saved_at: string | null };
 
 
@@ -52,7 +60,22 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const chipRef = useRef<WalkLevel>("subtask");
   // A mouse insert or merge is on its way to the server: letter keys typed for its name must not fire shortcuts.
   const naming = useRef(false);
-  const [menu, setMenu] = useState<{ id: string; anchor: DOMRect } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; anchor: DOMRect; align?: "start" } | null>(null);
+  const [gapMenu, setGapMenu] = useState<{ anchor: DOMRect; items: MenuItem[] } | null>(null);
+  const [insert, setInsert] = useState<InsertState | null>(null);
+  const insertRef = useRef<InsertState | null>(null);
+  insertRef.current = insert;
+  const panelRef = useRef<InsertPanelHandle>(null);
+  const appRef = useRef<HTMLDivElement>(null);
+  // A bounds edit on its way to the server, drawn and played at once; only its own answer clears it (#2, F3). The ref
+  // is read by [ and ] pressed before the next render; the state draws it.
+  type Inflight = { edit: Edit; id: string; start: number; end: number } | null;
+  const [inflight, setInflightState] = useState<Inflight>(null);
+  const inflightRef = useRef<Inflight>(null);
+  const setInflight = useCallback((next: Inflight | ((cur: Inflight) => Inflight)) => {
+    inflightRef.current = typeof next === "function" ? next(inflightRef.current) : next;
+    setInflightState(inflightRef.current);
+  }, []);
   const player = useRef<PlayerHandle>(null);
   const editor = useRef<EditorHandle>(null);
   const playheadRef = useRef(0);
@@ -64,6 +87,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const view = snap?.view ?? null;
   const segs = useMemo(() => (doc ? byId(doc) : new Map<string, Segment>()), [doc]);
   const sel = selected ? segs.get(selected) ?? null : null;
+  const shownSel = sel && inflight?.id === sel.id ? { ...sel, start_frame: inflight.start, end_frame: inflight.end } : sel;
 
   const say = useCallback((text: string) => setToast((t) => ({ text, n: (t?.n ?? 0) + 1 })), []);
   useEffect(() => {
@@ -94,18 +118,23 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     current: () => docRef.current!,
     applied: ({ changed, ...s }, edit) => {
       const opts = options.current.get(edit) ?? {};
+      setInflight((cur) => (cur?.edit === edit ? null : cur));
+      if (opts.panel) setInsert(null);
       if (!changed) { naming.current = false; return; } // a no-op (say a second A): no undo step, no toast (ENG-10)
       const before = snapRef.current;
       const raw = labels.current.get(edit) ?? "Change";
       const label = typeof raw === "function" ? (before ? raw(s, before) : "Change") : raw;
       const old = new Set(before?.doc.segments.map((x) => x.id) ?? []);
       const added = s.doc.segments.find((x) => !old.has(x.id));
-      history.current?.push(s, label, "id" in edit ? edit.id : added?.id ?? null);
+      history.current?.push(s, label, opts.focus ?? ("id" in edit ? edit.id : added?.id ?? null));
       show(s);
       setBlocked(null);
       say(`${label} · ⌘Z to undo`);
-      if (added && edit.op === "add") setSelected(added.id);
-      if (added && (edit.op === "insert" || edit.op === "merge")) select(added.id);
+      if (added && edit.op === "add") {
+        if (opts.play) select(added.id);
+        else setSelected(added.id);
+      }
+      if (added && edit.op === "merge") select(added.id);
       if (edit.op === "delete" && before) {
         // The selection moves on to the next item of the walk, else the previous one (design M1).
         const walk = before.view.walk[chipRef.current], still = new Set(s.view.walk[chipRef.current]);
@@ -118,11 +147,16 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     },
     blocked: (message, edit) => {
       naming.current = false;
-      if (options.current.get(edit)?.atPlayhead) say(message);
+      setInflight((cur) => (cur?.edit === edit ? null : cur));
+      const opts = options.current.get(edit);
+      if (opts?.panel) setInsert((i) => i && { ...i, busy: false, error: message });
+      else if (opts?.atPlayhead) say(message);
       else setBlocked(message);
     },
-    failed: (message) => {
+    failed: (message, edit) => {
       naming.current = false;
+      setInflight((cur) => (cur?.edit === edit ? null : cur));
+      setInsert((i) => i && { ...i, busy: false });
       setServerDown(message === "Server not responding" ? "server not responding" : message);
     },
     signedOut: () => {},
@@ -130,6 +164,9 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
 
   const doOpen = useCallback(async (id: string) => {
     queue.clear();
+    setInflight(null);
+    setInsert(null);
+    setGapMenu(null);
     setServerDown(null);
     setBlocked(null);
     setConflict(null);
@@ -182,6 +219,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     labels.current.set(e, label);
     options.current.set(e, opts);
     if (!queue.push(e)) return setServerDown((m) => m ?? "server not responding");
+    if (e.op === "set_bounds") setInflight({ edit: e, id: e.id, start: e.start_frame, end: e.end_frame });
     if (opts.focusText) naming.current = true; // only once queued: a refused push must not leave keys ignored
   }, [queue]);
 
@@ -203,16 +241,25 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     while (queue.busy && !queue.stopped) await new Promise((r) => setTimeout(r, 20));
   }, [queue]);
 
+  const saving = useRef(false);
   const save = useCallback(async (overwrite = false): Promise<boolean> => {
-    if (!docRef.current || !history.current) return false;
+    const h = history.current;
+    if (!docRef.current || !h) return false;
+    editor.current?.commitText(); // ⌘S while typing a description saves what was typed
+    if (saving.current) return false; // one save at a time: a held or repeated ⌘S must not conflict with itself
+    saving.current = true;
     setConflict(null);
     setSaveState({ kind: "saving" });
-    await waitForQueue();
     try {
-      const s = await api.save(docRef.current, baseRevision.current, overwrite);
+      await waitForQueue();
+      if (history.current !== h) return false; // another video was opened meanwhile
+      // The entry being saved: edits made while the save is in flight must not be overwritten by its answer.
+      const entry = h.currentEntry;
+      const s = await api.save(entry.value.doc, baseRevision.current, overwrite);
+      if (history.current !== h) return true; // another video was opened meanwhile
       baseRevision.current = s.doc.revision;
-      history.current.markSaved(s);
-      show(s);
+      h.markSaved(s, entry);
+      show(h.current);
       setSaveState({ kind: "saved" });
       void refreshVideos();
       return true;
@@ -226,6 +273,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         setSaveState({ kind: "failed", message: e.message });
       }
       return false;
+    } finally {
+      saving.current = false;
     }
   }, [waitForQueue, show, refreshVideos]);
 
@@ -245,35 +294,130 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const here = useCallback(() => player.current?.frame() ?? playheadRef.current, []);
 
   // Toast labels written after the edit, so they use the new numbers and name what else moved (design H2, M4).
-  const insertLabel = useCallback((after: Snapshot, before: Snapshot) => {
+  const addedLabel = useCallback((after: Snapshot, before: Snapshot) => {
     const old = new Set(before.doc.segments.map((x) => x.id));
     const added = after.doc.segments.find((x) => !old.has(x.id));
-    if (!added) return "Inserted a step";
-    return [`Inserted ${segmentName(after.view, added)}`, ...editNotes(before, after, new Set([added.id]))].join(" · ");
+    if (!added) return "Added a step";
+    return [`Added ${segmentName(after.view, added)}`, ...editNotes(before, after, new Set([added.id]))].join(" · ");
   }, []);
 
   const moveLabel = useCallback((s: Segment) => (after: Snapshot, before: Snapshot) =>
     [`Moved ${segmentName(after.view, s)}`, ...editNotes(before, after, new Set([s.id]))].join(" · "), []);
 
-  /** Add above / below the selection (editor and row menu): the new step takes the selection's first or last 2 s. */
+  /** Open the New subtask panel: the keys drive its draft and the video until Add or Esc (plan 2026-10-11 #1). */
+  const openPanel = useCallback((ctx: PanelContext, draft: Draft) => {
+    const parent = ctx.parentId ? docRef.current?.segments.find((x) => x.id === ctx.parentId) : undefined;
+    setMenu(null);
+    setGapMenu(null);
+    setBlocked(null);
+    setInsert({ ctx, draft, text: "", error: null, busy: false,
+      title: `New ${ctx.level === "subtask" ? "subtask" : "other segment"}${parent ? ` in ${nameOf(parent)}` : ""}` });
+    requestAnimationFrame(() => panelRef.current?.focus());
+  }, [nameOf]);
+
+  const closePanel = useCallback(() => {
+    setInsert(null);
+    const s = shownSel;
+    player.current?.setRange(s && { id: s.id, start: s.start_frame, end: s.end_frame });
+  }, [shownSel]);
+
+  // Space plays the marked span, or plays on freely until one is marked.
+  const draftStart = insert?.draft.start ?? null, draftEnd = insert?.draft.end ?? null, panelOpen = insert !== null;
+  useEffect(() => {
+    if (!panelOpen) return;
+    player.current?.setRange(draftStart !== null && draftEnd !== null ? { id: "draft", start: draftStart, end: draftEnd } : null);
+  }, [panelOpen, draftStart, draftEnd]);
+
+  // Outline and editor are out of reach while the panel is open (design DS-7).
+  useLayoutEffect(() => {
+    for (const el of appRef.current?.querySelectorAll<HTMLElement>(":scope > .outline, :scope > aside.editor") ?? []) el.inert = panelOpen;
+  }, [panelOpen, ready]);
+
+  // When the panel closes, keyboard focus returns to the selected row, as after the row menu, unless something took
+  // it first (an Add without a name focuses the description).
+  const panelWasOpen = useRef(false);
+  useEffect(() => {
+    if (panelWasOpen.current && !panelOpen) {
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const id = selectedRef.current;
+        if (id) document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]:not(.closeout)`)?.focus();
+      });
+    }
+    panelWasOpen.current = panelOpen;
+  }, [panelOpen]);
+
+  const addFromPanel = useCallback(() => {
+    const i = insertRef.current;
+    if (!i || i.busy) return;
+    const { start, end } = i.draft;
+    if (start === null || end === null) return setInsert({ ...i, error: "Mark the new step first: [ on its first frame, ] after its last" });
+    const text = i.text.trim();
+    setInsert({ ...i, busy: true, error: null });
+    edit({ op: "add", level: i.ctx.level, text, start_frame: start, end_frame: end, trim: true }, addedLabel,
+      { panel: true, play: true, focusText: !text });
+  }, [addedLabel, edit]);
+
+  const markPanel = useCallback((which: "start" | "end") => {
+    const i = insertRef.current;
+    if (!i || i.busy) return;
+    const name = (id: string | null) => (id && segs.get(id) ? nameOf(segs.get(id)!) : undefined);
+    const r = markDraft(i.ctx, i.draft, which, here(), { before: name(i.ctx.before), after: name(i.ctx.after),
+      parent: name(i.ctx.parentId) ?? "the video" });
+    setInsert("refuse" in r ? { ...i, error: r.refuse } : { ...i, draft: r.draft, error: null });
+  }, [here, nameOf, segs]);
+
+  /** Add above / below the selection (editor and row menu): the panel between it and its neighbour. */
   const addBeside = useCallback((side: "after" | "before") => {
-    const d = docRef.current, s = sel;
+    const d = docRef.current, s = shownSel;
     if (!d || !s || editsPaused) return;
     if (s.review.status === "rejected") return setBlocked("Restore it first");
     if (!PUSH_LEVELS.has(s.level)) return setBlocked("Steps can only be added inside subtasks and other segments");
-    const at = insertPoint(s, side, d.video.fps);
-    if (at === null) return setBlocked(`${nameOf(s)} is too short to share`);
-    edit({ op: "insert", id: s.id, at_frame: at, side }, insertLabel, { focusText: true });
-  }, [edit, editsPaused, insertLabel, nameOf, sel]);
+    const { ctx, draft } = besidePanel(d, s, side);
+    openPanel(ctx, draft);
+  }, [editsPaused, openPanel, shownSel]);
 
-  /** An episode with no subtasks gets its first one on its first 2 s. */
+  /** An episode with no subtasks: one subtask over the whole episode, the same as filling its gap. */
   const addFirstSubtask = useCallback((episode: Segment) => {
-    const d = docRef.current;
-    if (!d || editsPaused) return;
-    const end = Math.min(episode.end_frame, episode.start_frame + Math.round(2 * d.video.fps));
-    edit({ op: "add", level: "subtask", text: "", start_frame: episode.start_frame, end_frame: end },
-      `Added a subtask to ${nameOf(episode)}`, { focusText: true });
-  }, [edit, editsPaused, nameOf]);
+    if (!docRef.current || editsPaused) return;
+    edit({ op: "add", level: "subtask", text: "", start_frame: episode.start_frame, end_frame: episode.end_frame },
+      addedLabel, { focusText: true, play: true });
+  }, [addedLabel, edit, editsPaused]);
+
+  /** The gap menu (plan 2026-10-11 #3): fill the gap between the blocks around the pointer, or mark it idle. Where
+   *  the clicked level has no parent there, it offers the missing episode or cycle instead (plan 2026-10-11, gap
+   *  parents). */
+  const openGapMenu = useCallback((point: TimelinePoint) => {
+    const d = docRef.current, v = snapRef.current?.view;
+    if (!d || !v) return;
+    const { gaps, blocked } = gapOffers(d, new Set(v.covered), point.level, point.frame);
+    if (!gaps.length && !blocked) return;
+    setMenu(null);
+    const anchor = new DOMRect(point.x, point.y, 0, 0);
+    if (!gaps.length) return setGapMenu({ anchor, items: [{ label: blocked!, disabled: true, onSelect: () => {} }] });
+    const items = (g: Gap): MenuItem[] => {
+      const span = `f${formatFrame(g.start)}–f${formatFrame(g.end)}`;
+      const word = g.level === "other" ? "other segment" : LEVEL_NAMES[g.level].toLowerCase();
+      const range = { start_frame: g.start, end_frame: g.end };
+      return [
+        { label: `Add ${word} · ${span} (${((g.end - g.start) / d.video.fps).toFixed(2)} s)`, disabled: editsPaused,
+          onSelect: () => edit({ op: "add", level: g.level, text: "", ...range }, addedLabel, { focusText: true, play: true }) },
+        ...(PUSH_LEVELS.has(g.level) ? [{ label: "Mark it idle", disabled: editsPaused,
+          onSelect: () => edit({ op: "add", level: g.level, text: "Idle", idle: true, status: "approved", ...range },
+            `Marked ${span} idle`) }] : []),
+      ];
+    };
+    setGapMenu({ anchor, items: gaps.flatMap(items) });
+  }, [addedLabel, edit, editsPaused]);
+
+  /** A right-click on a block in the lanes or the zoom strip: its row menu, selected without playing. */
+  const openBlockMenu = useCallback((id: string, x: number, y: number) => {
+    const s = docRef.current?.segments.find((x) => x.id === id);
+    if (!s || !docRef.current || !hasRowMenu(docRef.current, s)) return;
+    setGapMenu(null);
+    select(id, false);
+    setMenu({ id, anchor: new DOMRect(x, y, 0, 0), align: "start" });
+  }, [select]);
 
   const mergeNext = useCallback((fromMouse: boolean) => {
     const d = docRef.current, s = sel;
@@ -294,17 +438,29 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     }, { focusText: fromMouse });
   }, [edit, nameOf, segs, sel]);
 
+  /** Move an episode into the neighbouring cycle (plan 2026-10-12 B): one boundary edit on the cycle it joins, which
+   *  the server pushes into the cycle it leaves. The toast says what moved, from the result. */
+  const moveInto = useCallback((s: Segment, t: ReturnType<typeof moveTargets>[number]) => {
+    const was = nameOf(s), into = nameOf(t.into), deleted = s.review.deleted;
+    edit({ op: "set_bounds", id: t.into.id, start_frame: t.start, end_frame: t.end, push: true },
+      (after: Snapshot, before: Snapshot) => {
+        const now = after.view.labels[s.id];
+        const head = deleted ? `Moved the deleted episode into ${into}`
+          : `Moved ${was} into ${into}${now && now !== before.view.labels[s.id] ? ` (now ${now})` : ""}`;
+        return [head, ...editNotes(before, after, new Set([t.into.id, s.id])), ...(deleted ? ["A restores it"] : [])].join(" · ");
+      }, { focus: s.id });
+  }, [edit, nameOf]);
+
   const remove = useCallback(() => {
     const s = sel;
     if (!s || s.review.deleted) return;
     const name = nameOf(s);
     edit({ op: "delete", id: s.id }, (after: Snapshot, before: Snapshot) => {
-      // Deleting an episode leaves its subtasks without one: say how many (design M1).
-      const orphaned = s.level === "episode"
-        ? after.doc.segments.filter((x) => x.level === "subtask" && x.parent_id === null
-          && before.doc.segments.find((b) => b.id === x.id)?.parent_id === s.id).length : 0;
-      const what = orphaned ? [`${orphaned} subtask${orphaned === 1 ? " is" : "s are"} now outside every episode`] : [];
-      return [`Deleted ${name}`, ...what, ...editNotes(before, after, new Set([s.id]))].join(" · ");
+      // Deleting an episode deletes its subtasks too: say how many (plan 2026-10-12 #3).
+      const was = new Set(before.doc.segments.filter((x) => x.review.deleted).map((x) => x.id));
+      const steps = after.doc.segments.filter((x) => x.id !== s.id && x.review.deleted && !was.has(x.id)).length;
+      const what = steps ? ` and its ${steps} subtask${steps === 1 ? "" : "s"}` : "";
+      return [`Deleted ${name}${what}`, ...editNotes(before, after, new Set([s.id]))].join(" · ");
     });
   }, [edit, nameOf, sel]);
 
@@ -332,8 +488,14 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         const status = action === "approve" ? "approved" : action === "reject" ? "rejected" : "pending";
         if (s.review.status === status) return; // A, R and U on the current status send nothing (design DS-2)
         // A restored segment named with its number after the restore: a covered one has none before (design H2).
+        // A restored episode comes back alone; its deleted subtasks say how to restore them, as pending (U), since A
+        // would approve steps nobody has checked (plan 2026-10-12 #3).
         const label: Label = s.review.status === "rejected"
-          ? (after: Snapshot) => `Restored ${segmentName(after.view, after.doc.segments.find((x) => x.id === s.id) ?? s)} as ${status}`
+          ? (after: Snapshot) => {
+            const restored = `Restored ${segmentName(after.view, after.doc.segments.find((x) => x.id === s.id) ?? s)} as ${status}`;
+            const kept = after.doc.segments.filter((x) => x.parent_id === s.id && x.level === "subtask" && x.review.deleted).length;
+            return kept ? `${restored} · its ${kept} subtask${kept === 1 ? " stays" : "s stay"} deleted (U restores each as pending)` : restored;
+          }
           : status === "pending" ? `Marked ${nameOf(s)} pending`
           : `${status === "approved" ? "Approved" : "Rejected"} ${nameOf(s)}`;
         return edit({ op: "set_status", id: s.id, status }, label);
@@ -358,10 +520,13 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       case "editText": return editor.current?.focusText();
       case "comment": return editor.current?.focusComment();
       case "setStart": case "setEnd": {
-        if (!s) return;
+        // The bounds as last sent: a ] still on its way must not be undone by a [ right after it (eng review).
+        const f0 = inflightRef.current;
+        const b = s && f0?.id === s.id ? { start_frame: f0.start, end_frame: f0.end } : s;
+        if (!s || !b) return;
         // [ starts at the frame on screen; ] ends after it (ends are exclusive).
         const f = here();
-        const [start, end] = action === "setStart" ? [f, s.end_frame] : [s.start_frame, f + 1];
+        const [start, end] = action === "setStart" ? [f, b.end_frame] : [b.start_frame, f + 1];
         if (end <= start) return setBlocked(action === "setStart" ? "The start must come before the end" : "The end must come after the start");
         return edit({ op: "set_bounds", id: s.id, start_frame: start, end_frame: end, push: true }, moveLabel(s));
       }
@@ -378,10 +543,9 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       case "redo": return undoRedo("redo");
       case "add": {
         const f = here();
-        const plan = insertAction(d, chip, s, f, nameOf);
+        const plan = insertAction(d, new Set(view.covered), chip, shownSel, f, nameOf);
         if (plan.kind === "refuse") return say(plan.message);
-        if (plan.kind === "insert")
-          return edit({ op: "insert", id: plan.id, at_frame: plan.at, side: "after" }, insertLabel, { atPlayhead: true });
+        if (plan.kind === "panel") return openPanel(plan.ctx, plan.draft);
         return edit({ op: "add", level: plan.level, text: "", ...plan.range },
           `Added a ${LEVEL_NAMES[plan.level].toLowerCase()} at frame ${f.toLocaleString("en-US")}`, { atPlayhead: true });
       }
@@ -400,12 +564,45 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         return edit({ op: "split", id: s.id, at_frame: at }, `Split ${nameOf(s)}`);
       }
     }
-  }, [chip, edit, editsPaused, here, insertLabel, mergeNext, moveLabel, nameOf, ready, remove, save, say, sel, select,
-    undoRedo, view]);
+  }, [chip, edit, editsPaused, here, mergeNext, moveLabel, nameOf, openPanel, ready, remove, save, say, sel, select,
+    shownSel, undoRedo, view]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (conflict || leaveTarget || showKeys || pickerOpen || menu) return; // dialogs and the row menu own the keyboard
+  /** Keys while the New subtask panel is open: [ ] mark, Space plays the mark, Enter adds, Esc cancels, E describes. */
+  const runPanel = useCallback((action: Action) => {
+    switch (action) {
+      case "play": return player.current?.toggle();
+      case "loop": return setLoop((l) => !l);
+      case "stepBack": return player.current?.step(-1);
+      case "stepForward": return player.current?.step(1);
+      case "stepBack10": return player.current?.step(-10);
+      case "stepForward10": return player.current?.step(10);
+      case "setStart": return markPanel("start");
+      case "setEnd": return markPanel("end");
+      case "child": return addFromPanel();
+      case "parent": return closePanel();
+      case "editText": return panelRef.current?.focusText();
+      case "save": return void save();
+      case "help": return setShowKeys(true);
+      case "undo": case "redo": return say("Finish or cancel the new step first");
+    }
+  }, [addFromPanel, closePanel, markPanel, save, say]);
+
+  // The keydown listener is attached once and calls the handler of the latest render, swapped in when React commits
+  // it. Re-attaching the listener in an effect left a gap after each commit in which a key reached the previous
+  // render's handler: a key pressed as a video appeared was lost, and one pressed right after J could act on the
+  // segment J left (investigation 2026-10-11).
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  // Whether the focused element got focus from the keyboard (Tab, or a focus move after keyboard use) rather than a
+  // click: :focus-visible as it was when focus arrived. Read at keydown it cannot tell, because Chromium turns it on
+  // for a clicked button as soon as any key goes down.
+  const keyboardFocus = useRef(false);
+  useLayoutEffect(() => {
+    onKeyRef.current = (e: KeyboardEvent) => {
+      if (conflict || leaveTarget || showKeys || pickerOpen || menu || gapMenu) return; // dialogs and menus own the keyboard
+      // Enter and Space on a button or link reached with the keyboard press it (the panel's Cancel cancels). After a
+      // click on a button, Space still plays.
+      if ((e.key === "Enter" || e.key === " ") && keyboardFocus.current
+        && (e.target as Element | null)?.matches?.("button, a[href]")) return;
       // A mouse insert is on its way: letters typed for the step's name must not fire shortcuts (design H1).
       if (naming.current && e.key.length === 1 && !e.metaKey && !e.ctrlKey) return e.preventDefault();
       const action = actionFor({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey,
@@ -413,11 +610,20 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       if (!action) return;
       // Inside the outline tree, Enter/Space act on rows like elsewhere; arrows up/down are the tree's own.
       e.preventDefault();
-      run(action);
+      if (insertRef.current) runPanel(action);
+      else run(action);
     };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => onKeyRef.current(e);
+    const onFocus = (e: FocusEvent) => { keyboardFocus.current = (e.target as Element).matches?.(":focus-visible") ?? false; };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [conflict, leaveTarget, showKeys, pickerOpen, menu, run]);
+    window.addEventListener("focusin", onFocus);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("focusin", onFocus);
+    };
+  }, []);
 
   // Play the selection once the video element exists (first open selects before the player mounts).
   const onPlayhead = useCallback((f: number) => {
@@ -437,7 +643,10 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     const d = docRef.current, v = snapRef.current?.view;
     if (!d || !v) return [];
     const off = editsPaused;
-    if (s.level === "episode") return [{ label: "Add subtask", disabled: off, onSelect: () => addFirstSubtask(s) }];
+    if (s.level === "episode") return [
+      ...moveTargets(d, s).map((t) => ({ label: `Move into ${nameOf(t.into)}`, disabled: off, onSelect: () => moveInto(s, t) })),
+      ...(emptyEpisode(d, s) ? [{ label: "Add subtask", disabled: off, onSelect: () => addFirstSubtask(s) }] : []),
+    ];
     const rejected = s.review.status === "rejected";
     const next = rejected ? null : nextSibling(d, s);
     const parent = s.parent_id ? segs.get(s.parent_id) : undefined;
@@ -479,7 +688,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   );
 
   return (
-    <div className="app">
+    <div className={`app${insert ? " inserting" : ""}`} ref={appRef}>
       <Header user={user} videos={videos} current={current} view={view} unsaved={unsaved} saveState={saveState}
         pickerOpen={pickerOpen} onPicker={setPickerOpen} onOpen={openVideo} onSave={() => void save()}
         onNextError={nextError} onSignOut={onSignOut} />
@@ -488,13 +697,23 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
           <Outline doc={doc} view={view} selected={selected} chip={chip} onChip={setChip} onSelect={(id) => select(id)}
             onAdd={() => run("add")} onIdle={() => run("markIdle")} onReload={() => videoId && void doOpen(videoId)}
             menuFor={menu?.id ?? null} onMenu={(id, anchor) => { select(id, false); setMenu({ id, anchor }); }} />
-          <Stage ref={player} src={api.videoUrl(doc.video.video_id)} doc={doc} view={view} selected={sel} loop={loop}
+          <Stage ref={player} src={api.videoUrl(doc.video.video_id)} doc={doc} view={view} selected={shownSel} loop={loop}
             playhead={playhead} onPlayhead={onPlayhead} onSelect={(id) => select(id)} banner={banner} toast={toastEl}
+            pending={inflight && { id: inflight.id, start: inflight.start, end: inflight.end }}
+            onBlockMenu={openBlockMenu} onGap={openGapMenu}
             onBounds={(id, start, end) => {
               const s = segs.get(id);
               if (s && !editsPaused) edit({ op: "set_bounds", id, start_frame: start, end_frame: end, push: true }, moveLabel(s));
-            }} />
-          <Editor ref={editor} doc={doc} view={view} seg={sel} disabled={editsPaused} blocked={blocked}
+            }}
+            panel={insert && (
+              <InsertPanel ref={panelRef} doc={doc} view={view} ctx={insert.ctx} draft={insert.draft} text={insert.text}
+                error={insert.error} busy={insert.busy} title={insert.title} playhead={playhead}
+                onDraft={(draft) => setInsert((i) => i && { ...i, draft, error: null })}
+                onText={(text) => setInsert((i) => i && { ...i, text })}
+                onAdd={addFromPanel} onCancel={closePanel}
+                onSeek={(f) => player.current?.seek(f)} onScrub={(f) => player.current?.scrub(f)} />
+            )} />
+          <Editor ref={editor} doc={doc} view={view} seg={shownSel} disabled={editsPaused} blocked={blocked}
             onStatus={(status) => run(status === "approved" ? "approve" : status === "rejected" ? "reject" : "markPending")}
             onSpanIdle={() => run("markSpanIdle")}
             onAdd={addBeside} onMerge={() => mergeNext(true)} onDelete={remove}
@@ -529,8 +748,11 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
           onReload={() => videoId && void doOpen(videoId)} onCancel={() => setConflict(null)} />
       )}
       {showKeys && <KeyListDialog onClose={() => setShowKeys(false)} />}
+      {gapMenu && (
+        <RowMenu anchor={gapMenu.anchor} align="start" label="Empty timeline" items={gapMenu.items} onClose={() => setGapMenu(null)} />
+      )}
       {menu && sel && sel.id === menu.id && (
-        <RowMenu anchor={menu.anchor} label={`Actions for ${nameOf(sel)}`} items={menuItems(sel)}
+        <RowMenu anchor={menu.anchor} align={menu.align} label={`Actions for ${nameOf(sel)}`} items={menuItems(sel)}
           onClose={() => {
             setMenu(null);
             document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(menu.id)}"]:not(.closeout)`)?.focus();

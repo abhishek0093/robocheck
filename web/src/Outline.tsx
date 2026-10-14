@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { segmentName } from "./blocks";
+import { hasRowMenu, hiddenDeleted, segmentName } from "./blocks";
 import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
 import { scrollRowIntoView } from "./motion";
 import { ancestors } from "./nav";
@@ -31,24 +31,35 @@ interface Row {
 const CHIPS: [WalkLevel, string][] = [["cycle", "Cycles"], ["episode", "Episodes"], ["subtask", "Subtasks"]];
 const DEPTH_OPEN: Record<WalkLevel, number> = { cycle: 0, episode: 1, subtask: 2 };
 const byTime = (a: Segment, b: Segment) => a.start_frame - b.start_frame || a.end_frame - b.end_frame;
+const HIDE_DELETED = "egoreview.hideDeleted"; // a per-browser choice; the deleted segments stay in the file
 
 export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onIdle, onReload, menuFor, onMenu }: Props) {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const treeRef = useRef<HTMLDivElement>(null);
   const covered = useMemo(() => new Set(view.covered), [view.covered]);
+  // "Hide deleted" leaves deleted rows out of the outline to free up space (investigation 2026-10-11).
+  const [hideDeleted, setHideDeleted] = useState(() => {
+    try { return localStorage.getItem(HIDE_DELETED) === "1"; } catch { return false; }
+  });
+  const hideable = useMemo(() => hiddenDeleted(doc), [doc]);
+  const toggleDeleted = () => setHideDeleted((h) => {
+    try { localStorage.setItem(HIDE_DELETED, h ? "0" : "1"); } catch { /* storage blocked: the choice lasts this page */ }
+    return !h;
+  });
 
   useEffect(() => setToggled({}), [chip]);
 
   const kids = useMemo(() => {
     const m = new Map<string | null, Segment[]>();
     for (const s of doc.segments) {
+      if (hideDeleted && hideable.has(s.id)) continue;
       // A parentless episode or subtask sits at the top level, in time order with cycles and others.
       const key = s.level === "cycle" || s.level === "other" ? null : s.parent_id;
       m.set(key, [...(m.get(key) ?? []), s]);
     }
     for (const list of m.values()) list.sort(byTime);
     return m;
-  }, [doc]);
+  }, [doc, hideDeleted, hideable]);
 
   const forcedOpen = useMemo(() => new Set(ancestors(doc, selected).map((a) => a.id)), [doc, selected]);
 
@@ -89,8 +100,7 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
   }
 
   // Subtask and other rows get the full menu; an episode with no subtasks gets "Add subtask"; nothing else does.
-  const menuKind = (r: Row): boolean => !r.closeOut && (r.seg.level === "subtask" || r.seg.level === "other"
-    || (r.seg.level === "episode" && !doc.segments.some((s) => s.level === "subtask" && s.parent_id === r.seg.id)));
+  const menuKind = (r: Row): boolean => !r.closeOut && hasRowMenu(doc, r.seg);
 
   const counts = useMemo(() => {
     const c: Record<WalkLevel, number> = { cycle: 0, episode: 0, subtask: 0 };
@@ -108,6 +118,14 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
           </button>
         ))}
       </div>
+      {hideable.size > 0 && (
+        <div className="outline-tools">
+          <button type="button" className="linkbtn" onClick={toggleDeleted}
+            title={hideDeleted ? undefined : "Leave deleted steps out of this list; they stay in the file and ⌘Z still works"}>
+            {hideDeleted ? `Show deleted (${hideable.size})` : `Hide deleted (${hideable.size})`}
+          </button>
+        </div>
+      )}
       {doc.segments.length === 0 ? (
         <div className="empty">
           <p>No predictions yet</p>

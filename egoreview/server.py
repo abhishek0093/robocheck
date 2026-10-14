@@ -5,6 +5,7 @@ sends its working document with each edit, and Python applies the rules (eng D2)
 next revision of reviews/<video_id>.json, refusing if someone saved since the page opened it (eng D3).
 """
 import json
+import threading
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -45,6 +46,8 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
     accounts = accounts or Accounts(root / "app.db")
     app = FastAPI(title="egoreview", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.accounts = accounts
+    # Save handlers run in a thread pool: the revision check and the write must happen as one step.
+    save_lock = threading.Lock()
 
     def current_user(request: Request) -> str:
         user = accounts.user_for(request.cookies.get(COOKIE))
@@ -181,15 +184,20 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> F
         known(video_id)
         try:
             doc = checked(video_id, body.doc)
-            saved = read_saved(video_id)
         except Unavailable as err:
             raise unavailable(err) from err
-        current = saved.revision if saved else 0
-        if current != body.base_revision and not body.overwrite:
-            raise HTTPException(409, {"conflict": {"revision": current, "saved_by": saved.saved_by if saved else None,
-                                                   "saved_at": saved.saved_at if saved else None}})
-        doc.revision, doc.saved_at, doc.saved_by = current + 1, reviews.now(), user
-        reviews.save_atomic(doc, reviews_path(video_id))
+        with save_lock:
+            try:
+                saved = read_saved(video_id)
+            except Unavailable as err:
+                raise unavailable(err) from err
+            current = saved.revision if saved else 0
+            if current != body.base_revision and not body.overwrite:
+                raise HTTPException(409, {"conflict": {"revision": current,
+                                                       "saved_by": saved.saved_by if saved else None,
+                                                       "saved_at": saved.saved_at if saved else None}})
+            doc.revision, doc.saved_at, doc.saved_by = current + 1, reviews.now(), user
+            reviews.save_atomic(doc, reviews_path(video_id))
         return {"doc": doc.model_dump(), "view": reviews.view(doc)}
 
     if (web_dir / "index.html").exists():

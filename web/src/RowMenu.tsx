@@ -14,22 +14,23 @@ export interface MenuItem {
   onSelect: () => void;
 }
 
-export function RowMenu({ anchor, label, items, onClose }: {
-  anchor: DOMRect; label: string; items: MenuItem[]; onClose: () => void;
+/** align "end": right-aligned under the anchor (a row's "⋯"); "start": from the anchor's left (a point on the timeline). */
+export function RowMenu({ anchor, label, items, onClose, align = "end" }: {
+  anchor: DOMRect; label: string; items: MenuItem[]; onClose: () => void; align?: "start" | "end";
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: anchor.right, top: anchor.bottom + 2 });
   const [active, setActive] = useState(() => Math.max(0, items.findIndex((i) => !i.disabled)));
 
-  // Right-aligned under the row's "⋯"; flips above the row near the bottom of the window.
+  // Under the anchor; flips above it near the bottom of the window.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const { offsetWidth: w, offsetHeight: h } = el;
-    const left = Math.max(8, Math.min(anchor.right - w, window.innerWidth - w - 8));
+    const left = Math.max(8, Math.min(align === "start" ? anchor.left : anchor.right - w, window.innerWidth - w - 8));
     const below = anchor.bottom + 2;
     setPos({ left, top: below + h > window.innerHeight - 8 ? Math.max(8, anchor.top - h - 2) : below });
-  }, [anchor]);
+  }, [anchor, align]);
 
   useEffect(() => {
     ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']")[active]?.focus();

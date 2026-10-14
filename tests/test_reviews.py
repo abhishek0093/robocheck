@@ -1,4 +1,6 @@
 import json
+import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -6,7 +8,7 @@ from pydantic import ValidationError
 
 from types import SimpleNamespace
 
-from egoreview import cli
+from egoreview import cli, reviews
 from egoreview.models import PredictionFile
 from egoreview.reviews import (BlockedEdit, LoadError, apply_edit, covered, export_rows, from_prediction, load,
                                read_model, save_atomic, view, walk_order)
@@ -611,7 +613,42 @@ def test_save_is_atomic_and_round_trips(tmp_path):
     doc = doc_of(*BASE)
     path = tmp_path / "reviews" / "v.json"
     save_atomic(doc, path)
-    assert load(path) == doc and not path.with_name("v.json.tmp").exists()
+    assert load(path) == doc and [p.name for p in path.parent.iterdir()] == ["v.json"]  # no temp file left
+
+
+def test_two_writers_of_one_reviews_file_never_share_a_temp_file(tmp_path, monkeypatch):
+    """Regression (pre-publish review C1): save_atomic wrote one fixed "<name>.tmp", so a second writer replaced the
+    first one's temp file and the first rename failed. The first save pauses just before its rename while a second
+    save runs to the end; the first must still finish, and its document is the one left."""
+    path = tmp_path / "reviews" / "v.json"
+    first, second = doc_of(*BASE), doc_of(*BASE)
+    first.saved_by, second.saved_by = "ann", "bo"
+    real_replace, paused, resume = os.replace, threading.Event(), threading.Event()
+
+    def replace(src, dst):
+        if threading.current_thread().name == "first":
+            paused.set()
+            resume.wait(5)
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace)
+    failures = []
+
+    def save_first():
+        try:
+            save_atomic(first, path)
+        except Exception as err:
+            failures.append(err)
+
+    writer = threading.Thread(target=save_first, name="first")
+    writer.start()
+    assert paused.wait(5)
+    save_atomic(second, path)
+    resume.set()
+    writer.join(5)
+    assert failures == []
+    assert load(path).saved_by == "ann"
+    assert [p.name for p in path.parent.iterdir()] == ["v.json"]
 
 
 def test_damaged_files_raise_a_load_error_that_says_where_and_why(tmp_path):
@@ -667,50 +704,66 @@ def labels_of(doc):
     return {(s.start_frame, s.end_frame): labels[s.id] for s in doc.segments if s.level == "subtask"}
 
 
-def test_insert_after_or_before_takes_time_from_the_source_and_keeps_it():
-    doc = doc_of(*BASE)
-    a = sub_at(doc, 0)  # 0-100, then 100-200 in Episode 1.1
-    after = edit(doc, "insert", a.id, at_frame=70, side="after")
-    source, piece = next(s for s in after.segments if s.id == a.id), sub_at(after, 70)
-    assert (source.start_frame, source.end_frame, piece.end_frame) == (0, 70, 100)
-    assert piece.text == "" and piece.review.original is None and piece.review.status == "pending"
-    assert piece.parent_id == by_start(after, "episode", 0).id and errors(after) == {}
-    assert labels_of(after)[(70, 100)] == "1.1.2" and labels_of(after)[(100, 200)] == "1.1.3"
-    before = edit(doc, "insert", a.id, at_frame=30, side="before")
-    assert (sub_at(before, 0).end_frame, next(s for s in before.segments if s.id == a.id).start_frame) == (30, 30)
-    assert sub_at(before, 0).id != a.id
+def test_add_with_trim_takes_only_the_frames_it_covers_from_its_neighbours():
+    """The New subtask panel (plan 2026-10-11 #1): one edit adds the step and trims the live siblings it overlaps."""
+    doc = doc_of(*BASE)  # Episode 1.1 [0, 300): subtasks 0-100 and 100-200, then a gap to 300
+    a, b = sub_at(doc, 0), sub_at(doc, 100)
+    placed = edit(doc, "add", level="subtask", text="Fold", start_frame=70, end_frame=130, trim=True)
+    new = sub_at(placed, 70)
+    assert (new.end_frame, new.text, new.review.status, new.review.original) == (130, "Fold", "pending", None)
+    assert next(s for s in placed.segments if s.id == a.id).end_frame == 70  # its tail
+    assert next(s for s in placed.segments if s.id == b.id).start_frame == 130  # its head
+    assert labels_of(placed)[(70, 130)] == "1.1.2" and labels_of(placed)[(130, 200)] == "1.1.3" and errors(placed) == {}
+    into_gap = edit(doc, "add", level="subtask", text="", start_frame=180, end_frame=250, trim=True)
+    assert next(s for s in into_gap.segments if s.id == b.id).end_frame == 180  # only what it covers
+    inside = edit(doc, "add", level="subtask", text="", start_frame=30, end_frame=60, trim=True)
+    assert next(s for s in inside.segments if s.id == a.id).end_frame == 30  # 60-100 is left without a step
+    assert not [s for s in inside.segments if s.level == "subtask" and s.start_frame < 100 and s.end_frame > 60]
 
 
-def test_insert_sends_an_approved_source_back_to_pending_and_leaves_a_pending_one_alone():
+def test_a_trimmed_decided_neighbour_keeps_its_status_and_records_the_editor():
     doc = doc_of(*BASE)
     a = sub_at(doc, 0)
     approved = edit(doc, "set_status", a.id, user="ann", status="approved")
-    shrunk = next(s for s in edit(approved, "insert", a.id, user="bo", at_frame=70).segments if s.id == a.id)
-    assert shrunk.review.status == "pending" and shrunk.review.reviewer == "bo"
-    untouched = next(s for s in edit(doc, "insert", a.id, user="bo", at_frame=70).segments if s.id == a.id)
-    assert untouched.review.status == "pending" and untouched.review.reviewer is None
+    placed = edit(approved, "add", user="bo", level="subtask", text="", start_frame=70, end_frame=100, trim=True)
+    trimmed = next(s for s in placed.segments if s.id == a.id)
+    assert (trimmed.review.status, trimmed.review.reviewer) == ("approved", "bo")  # gate choice T-A
+    pending = next(s for s in edit(doc, "add", user="bo", level="subtask", text="", start_frame=70, end_frame=100,
+                                    trim=True).segments if s.id == a.id)
+    assert (pending.review.status, pending.review.reviewer) == ("pending", None)
 
 
-@pytest.mark.parametrize("at, fields, message", [
-    (0, {}, r"^Move the playhead past the first frame of Subtask 1\.1\.1 to insert there$"),
-    (150, {}, r"^Move the playhead inside Subtask 1\.1\.1 to insert there$"),
-    (50, {"side": "middle"}, r"^Unknown side 'middle'; use after or before$"),
-])
-def test_insert_refuses_a_playhead_outside_the_source(at, fields, message):
+def test_add_with_trim_refuses_to_cover_a_neighbour_or_leave_the_episode_and_ignores_rejected_ones():
     doc = doc_of(*BASE)
-    with pytest.raises(BlockedEdit, match=message):
-        edit(doc, "insert", sub_at(doc, 0).id, at_frame=at, **fields)
+    with pytest.raises(BlockedEdit, match=r"^Would cover Subtask 1\.1\.2 completely; leave it at least one frame$"):
+        edit(doc, "add", level="subtask", text="", start_frame=70, end_frame=200, trim=True)
+    with pytest.raises(BlockedEdit, match="^Only subtasks and other segments can be placed between others$"):
+        edit(doc, "add", level="episode", text="", start_frame=250, end_frame=300, trim=True)
+    with pytest.raises(BlockedEdit, match="^Move it inside an episode first$"):  # it would cross into Episode 1.2
+        edit(doc, "add", level="subtask", text="", start_frame=250, end_frame=350, trim=True)
+    rejected = edit(doc, "set_status", sub_at(doc, 100).id, status="rejected")
+    over = edit(rejected, "add", level="subtask", text="", start_frame=120, end_frame=180, trim=True)
+    assert (sub_at(over, 100).start_frame, sub_at(over, 100).end_frame) == (100, 200)  # rejected: left alone
+    assert sub_at(over, 120).end_frame == 180
 
 
-def test_insert_refuses_rejected_short_and_parent_sources():
-    doc = doc_of(seg("episode", 0, 300), seg("subtask", 0, 100), seg("subtask", 100, 101))
-    rejected = edit(doc, "set_status", sub_at(doc, 0).id, status="rejected")
-    with pytest.raises(BlockedEdit, match="^Restore it first$"):
-        edit(rejected, "insert", sub_at(doc, 0).id, at_frame=50)
-    with pytest.raises(BlockedEdit, match=r"^Subtask –\.1\.2 is too short to share$"):  # no cycle: "–"
-        edit(doc, "insert", sub_at(doc, 100).id, at_frame=100)
-    with pytest.raises(BlockedEdit, match="^Steps can only be added inside subtasks and other segments$"):
-        edit(doc, "insert", by_start(doc, "episode", 0).id, at_frame=150)
+def test_the_gap_menu_can_add_a_missing_episode_inside_a_cycle_and_a_missing_cycle_between_cycles():
+    """Plan 2026-10-11 (gap parents): where a cycle has no episode, the menu adds one over the gap; outside every
+    cycle, a cycle. Both are ordinary adds the rules accept, and the parents follow."""
+    doc = doc_of(seg("cycle", 0, 600), seg("episode", 0, 300), seg("subtask", 0, 100), seg("cycle", 800, 1000))
+    with_episode = edit(doc, "add", level="episode", text="Carry the stack", start_frame=300, end_frame=600)
+    episode = by_start(with_episode, "episode", 300)
+    assert episode.parent_id == by_start(with_episode, "cycle", 0).id and errors(with_episode) == {}
+    with_subtask = edit(with_episode, "add", level="subtask", text="", start_frame=300, end_frame=600)
+    assert sub_at(with_subtask, 300).parent_id == episode.id and errors(with_subtask) == {}
+    with_cycle = edit(doc, "add", level="cycle", text="Pack shirts", start_frame=600, end_frame=800)
+    assert by_start(with_cycle, "cycle", 600).parent_id is None and errors(with_cycle) == {}
+
+
+def test_the_old_insert_edit_is_gone():
+    doc = doc_of(*BASE)
+    with pytest.raises(BlockedEdit, match="^Unknown edit 'insert'$"):
+        edit(doc, "insert", sub_at(doc, 0).id, at_frame=70, side="after")
 
 
 def test_push_moves_the_touching_sibling_and_never_swallows_it():
@@ -730,7 +783,7 @@ def test_push_moves_the_touching_sibling_and_never_swallows_it():
     assert sub_at(moved_away, 106).start_frame == 106  # moving away never pulls a neighbour
 
 
-def test_push_sends_an_approved_neighbour_to_pending_and_skips_rejected_and_episodes():
+def test_push_sends_an_approved_neighbour_to_pending_and_skips_rejected_segments():
     doc = doc_of(seg("episode", 0, 300), seg("episode", 300, 600), seg("subtask", 0, 100), seg("subtask", 100, 200))
     a, b = sub_at(doc, 0), sub_at(doc, 100)
     approved = edit(doc, "set_status", b.id, user="ann", status="approved")
@@ -739,11 +792,69 @@ def test_push_sends_an_approved_neighbour_to_pending_and_skips_rejected_and_epis
     rejected = edit(doc, "set_status", a.id, status="rejected")
     over = edit(rejected, "set_bounds", a.id, start_frame=0, end_frame=150, push=True)
     assert sub_at(over, 100).start_frame == 100  # a rejected segment is outside the rules: it pushes nothing
-    ep1 = by_start(doc, "episode", 0)
-    with pytest.raises(BlockedEdit, match="^Would overlap Episode"):
-        edit(doc, "set_bounds", ep1.id, start_frame=0, end_frame=400, push=True)  # episodes never push
     with pytest.raises(BlockedEdit, match="^Extend Episode"):
         edit(doc, "set_bounds", b.id, start_frame=100, end_frame=350, push=True)  # a parent edge still holds
+
+
+# ---------------------------------------------------------------- shared cycle and episode boundaries (plan 2026-10-12 B)
+
+# The founder's shape: Cycle 1 [0, 300) and Cycle 2 [350, 900) with a gap; Cycle 2's first episode [360, 500) is
+# deleted and its two subtasks are live and parentless; Episode 2.1 starts at 520.
+TWO_CYCLES = [seg("cycle", 0, 300), seg("cycle", 350, 900), seg("episode", 10, 290), seg("episode", 360, 500),
+              seg("episode", 520, 880), seg("subtask", 360, 430), seg("subtask", 430, 500), seg("subtask", 520, 880)]
+
+
+def founder_shape():
+    doc = doc_of(*TWO_CYCLES)
+    head = by_start(doc, "episode", 360)
+    for s in doc.segments:  # deleted before deletes took their subtasks along
+        if s.id == head.id:
+            s.review.status, s.review.deleted = "rejected", True
+    reviews.refresh(doc)
+    return doc, head
+
+
+def test_extending_a_cycle_into_the_next_moves_that_cycles_start_and_its_head_episode_with_it():
+    doc, head = founder_shape()
+    c1, c2 = by_start(doc, "cycle", 0), by_start(doc, "cycle", 350)
+    assert errors(doc)[("subtask", 360)] == "No episode contains this subtask"
+    moved = edit(doc, "set_bounds", c1.id, start_frame=0, end_frame=500, push=True)
+    assert (by_start(moved, "cycle", 0).end_frame, by_start(moved, "cycle", 500).id) == (500, c2.id)
+    assert next(s for s in moved.segments if s.id == head.id).parent_id == c1.id
+    restored = edit(moved, "set_status", head.id, status="approved")
+    assert errors(restored) == {}
+    assert {sub_at(restored, 360).parent_id, sub_at(restored, 430).parent_id} == {head.id}
+    assert view(restored)["labels"][head.id] == "1.2"
+
+
+def test_a_pushed_cycle_boundary_never_splits_an_episode_or_swallows_a_cycle_or_an_other():
+    doc, _ = founder_shape()
+    c1 = by_start(doc, "cycle", 0)
+    with pytest.raises(BlockedEdit, match=r"^Episode 2\.1 would fall outside; move it first$"):
+        edit(doc, "set_bounds", c1.id, start_frame=0, end_frame=600, push=True)
+    with pytest.raises(BlockedEdit, match=r"^Would cover Cycle 2 completely; it must keep a frame$"):
+        edit(doc, "set_bounds", c1.id, start_frame=0, end_frame=900, push=True)
+    gap = doc_of(*TWO_CYCLES, seg("other", 300, 340))
+    with pytest.raises(BlockedEdit, match=r"^Other 1 \(frames 300 to 339\) sits between the cycles; delete it first \(⌘⌫\)$"):
+        edit(gap, "set_bounds", by_start(gap, "cycle", 0).id, start_frame=0, end_frame=500, push=True)
+
+
+def test_an_approved_cycle_or_episode_that_a_push_shortens_goes_back_to_pending_and_the_receiver_stays_approved():
+    doc = doc_of(*BASE)  # Episode 1.1 [0, 300) and 1.2 [300, 600) touch
+    ep1, ep2 = by_start(doc, "episode", 0), by_start(doc, "episode", 300)
+    for e in (ep1, ep2):
+        doc = edit(doc, "set_status", e.id, status="approved")
+    pushed = edit(doc, "set_bounds", ep1.id, user="bo", start_frame=0, end_frame=400, push=True)
+    assert by_start(pushed, "episode", 0).review.status == "approved"
+    assert (by_start(pushed, "episode", 400).id, by_start(pushed, "episode", 400).review.status) == (ep2.id, "pending")
+    assert sub_at(pushed, 300).parent_id == ep1.id and errors(pushed) == {}  # its subtask moved with the boundary
+
+
+def test_an_episode_pushed_into_the_next_cycle_says_to_extend_its_cycle_first():
+    doc = doc_of(*TWO_CYCLES)
+    ep = by_start(doc, "episode", 10)
+    with pytest.raises(BlockedEdit, match=r"^Extend Cycle 1 first$"):
+        edit(doc, "set_bounds", ep.id, start_frame=10, end_frame=400, push=True)
 
 
 def test_delete_keeps_the_segment_rejected_and_out_of_the_way_until_restored():
@@ -758,10 +869,75 @@ def test_delete_keeps_the_segment_rejected_and_out_of_the_way_until_restored():
     assert edit(deleted, "delete", b.id) == deleted  # deleting twice changes nothing
     restored = next(s for s in edit(deleted, "set_status", b.id, status="pending").segments if s.id == b.id)
     assert restored.review.status == "pending" and not restored.review.deleted
-    ep1 = by_start(doc, "episode", 0)
-    orphaned = edit(doc, "delete", ep1.id)  # never blocked, like reject: its subtasks lose their episode
-    assert errors(orphaned)[("subtask", 0)] == "No episode contains this subtask"
 
+
+def deleted_ids(doc):
+    return {s.id for s in doc.segments if s.review.deleted}
+
+
+def test_deleting_an_episode_deletes_its_subtasks_in_one_edit():
+    """Plan 2026-10-12 #3: an episode that is not real takes its steps with it, instead of leaving them flagged."""
+    doc = doc_of(*BASE, seg("subtask", 200, 300))
+    ep1, ep2 = by_start(doc, "episode", 0), by_start(doc, "episode", 300)
+    a, b, c = sub_at(doc, 0), sub_at(doc, 100), sub_at(doc, 200)
+    doc = edit(doc, "set_status", a.id, status="approved")
+    doc = edit(doc, "set_status", b.id, status="rejected")  # wrong as given: becomes deleted with its episode
+    doc = edit(doc, "delete", c.id, user="bo")  # already deleted: kept as it was
+    gone = edit(doc, "delete", ep1.id)
+    assert deleted_ids(gone) == {ep1.id, a.id, b.id, c.id}
+    assert all(s.review.status == "rejected" and s.review.reviewer == "ann"
+               for s in gone.segments if s.id in (ep1.id, a.id, b.id))
+    assert next(s for s in gone.segments if s.id == c.id).review.reviewer == "bo"
+    assert errors(gone) == {}  # no orphans left flagged
+    assert sub_at(gone, 300).review.status == "pending"  # the other episode's subtask is untouched
+    assert by_start(gone, "episode", 300).id == ep2.id and not by_start(gone, "episode", 300).review.deleted
+    # Restoring the episode brings back the episode only; its subtasks stay deleted, nested in it again.
+    back = edit(gone, "set_status", ep1.id, status="approved")
+    assert deleted_ids(back) == {a.id, b.id, c.id} and errors(back) == {}
+    assert {s.parent_id for s in back.segments if s.id in (a.id, b.id, c.id)} == {ep1.id}
+
+
+def test_deleting_a_rejected_episode_deletes_the_subtasks_it_holds():
+    """A rejected episode parents nothing, so its live subtasks have no parent_id; they still go with it."""
+    doc = doc_of(*BASE)
+    ep1 = by_start(doc, "episode", 0)
+    rejected = edit(doc, "set_status", ep1.id, status="rejected")
+    assert sub_at(rejected, 0).parent_id is None
+    gone = edit(rejected, "delete", ep1.id)
+    assert deleted_ids(gone) == {ep1.id, sub_at(doc, 0).id, sub_at(doc, 100).id}
+
+
+def test_deleting_one_of_two_overlapping_episodes_keeps_the_subtasks_the_other_holds():
+    """Regression (pre-publish review C6): a subtask inside two live episodes has no parent_id (several parents),
+    so deleting the duplicate episode deleted it too, approved or not, and left nothing flagged."""
+    doc = doc_of(seg("episode", 0, 300), seg("episode", 0, 300, "duplicate"),
+                 seg("subtask", 0, 100), seg("subtask", 100, 200))
+    keep = next(s for s in doc.segments if s.level == "episode" and s.text != "duplicate")
+    duplicate = next(s for s in doc.segments if s.text == "duplicate")
+    doc = edit(doc, "set_status", sub_at(doc, 0).id, status="approved")
+    gone = edit(doc, "delete", duplicate.id)
+    assert deleted_ids(gone) == {duplicate.id}
+    assert sub_at(gone, 0).review.status == "approved" and sub_at(gone, 100).review.status == "pending"
+    assert {sub_at(gone, 0).parent_id, sub_at(gone, 100).parent_id} == {keep.id}
+    assert errors(gone) == {}
+
+
+def test_a_subtask_held_only_by_rejected_episodes_goes_with_the_deleted_one():
+    """The other branch: a rejected episode holds nothing, so it does not keep the subtask back."""
+    doc = doc_of(seg("episode", 0, 300), seg("episode", 0, 300, "duplicate"), seg("subtask", 0, 100))
+    first = next(s for s in doc.segments if s.level == "episode" and s.text != "duplicate")
+    duplicate = next(s for s in doc.segments if s.text == "duplicate")
+    doc = edit(edit(doc, "set_status", first.id, status="rejected"), "set_status", duplicate.id, status="rejected")
+    assert sub_at(doc, 0).parent_id is None
+    gone = edit(doc, "delete", first.id)
+    assert deleted_ids(gone) == {first.id, sub_at(doc, 0).id}
+
+
+def test_deleting_a_cycle_keeps_its_episodes_and_their_subtasks():
+    doc = doc_of(*BASE)
+    gone = edit(doc, "delete", by_start(doc, "cycle", 0).id)
+    assert deleted_ids(gone) == {by_start(doc, "cycle", 0).id}
+    assert errors(gone) == {}  # an episode needs no cycle
 
 def test_rejecting_a_reviewer_added_segment_deletes_it():
     doc = doc_of(*BASE)

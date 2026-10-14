@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addRange, ancestors, firstChild, idlePlacement, insertAction, insertPoint, nextPending, step, zoomWindow } from "./nav";
+import { addRange, ancestors, besidePanel, draftEffects, firstChild, followPlayhead, followReset, gapAt, gapOffers,
+  idlePlacement, insertAction, markDraft, nextPending, scrollWindow, step, zoomWindow, type Follow } from "./nav";
 import type { ReviewFile, Segment, Status } from "./types";
 
 function seg(id: string, level: Segment["level"], start: number, end: number, parent: string | null,
@@ -109,30 +110,174 @@ describe("idle and rejected placement", () => {
   });
 });
 
-describe("+ and add above / below", () => {
-  // Episode e1 [0, 600) holds s1 [0, 300) and s2 [300, 450); x [300, 600) is rejected; e2 [600, 1200) holds s3.
+describe("+, add above / below and the New subtask panel (plan 2026-10-11 #1)", () => {
+  // Episode e1 [0, 600) holds s1 [0, 300) and s2 [300, 450); x [300, 600) is rejected and covered by s2;
+  // e2 [600, 1200) holds s3 [600, 900).
   const name = (s: Segment) => s.id;
-  const s1 = doc.segments.find((s) => s.id === "s1")!;
-  const e1 = doc.segments.find((s) => s.id === "e1")!;
+  const get = (id: string) => doc.segments.find((s) => s.id === id)!;
+  const covered = new Set(["x"]);
 
-  it("inserts inside the selection, adds in a gap, and refuses inside another segment", () => {
-    expect(insertAction(doc, "subtask", s1, 120, name)).toEqual({ kind: "insert", id: "s1", at: 120 });
-    expect(insertAction(doc, "subtask", s1, 0, name))
+  it("+ inside the selection marks from the playhead to its end; in a gap, the whole gap; never in another step", () => {
+    expect(insertAction(doc, covered, "subtask", get("s1"), 120, name)).toEqual({
+      kind: "panel", draft: { start: 120, end: 300 },
+      ctx: { level: "subtask", parentId: "e1", before: "s1", after: "s2", from: 0, to: 450, min: 1, max: 449 },
+    });
+    expect(insertAction(doc, covered, "subtask", get("s1"), 0, name))
       .toEqual({ kind: "refuse", message: "Move the playhead past the first frame of s1 to insert there" });
-    // Padded playback leaves the playhead in the next subtask: never cut it from here.
-    expect(insertAction(doc, "subtask", s1, 310, name))
+    expect(insertAction(doc, covered, "subtask", get("s1"), 310, name))
       .toEqual({ kind: "refuse", message: "The playhead is in s2; select it to insert there" });
-    expect(insertAction(doc, "subtask", s1, 460, name))
-      .toEqual({ kind: "add", level: "subtask", parentId: "e1", range: { start_frame: 460, end_frame: 520 } });
-    expect(insertAction(doc, "subtask", e1, 460, name)).toMatchObject({ kind: "add", level: "subtask" }); // close-out row
-    expect(insertAction(doc, "subtask", null, 460, name)).toMatchObject({ kind: "add", level: "subtask" });
+    expect(insertAction(doc, covered, "subtask", get("s1"), 460, name)).toEqual({
+      kind: "panel", draft: { start: 450, end: 600 },
+      ctx: { level: "subtask", parentId: "e1", before: "s2", after: null, from: 300, to: 600, min: 301, max: 600 },
+    });
+    expect(insertAction(doc, covered, "subtask", get("e1"), 460, name)).toMatchObject({ kind: "panel" }); // close-out row
+    expect(insertAction(doc, covered, "subtask", null, 1300, name))
+      .toEqual({ kind: "refuse", message: "No episode at the playhead: press 2, then + adds one" });
   });
 
-  it("puts the new step in the first or last 2 s, or the middle of a short segment", () => {
-    expect(insertPoint(s1, "after", 30)).toBe(240); // [240, 300) is new
-    expect(insertPoint(s1, "before", 30)).toBe(60); // [0, 60) is new
-    const short = { ...s1, end_frame: 100 };
-    expect(insertPoint(short, "after", 30)).toBe(50);
-    expect(insertPoint({ ...s1, end_frame: 1 }, "after", 30)).toBeNull();
+  it("add above / below frames the step before and after, marking only a gap between them", () => {
+    expect(besidePanel(doc, get("s1"), "after")).toEqual({
+      draft: { start: null, end: null }, // s1 and s2 touch: nothing is cut until the reviewer marks it (gate T-B)
+      ctx: { level: "subtask", parentId: "e1", before: "s1", after: "s2", from: 0, to: 450, min: 1, max: 449 },
+    });
+    expect(besidePanel(doc, get("s1"), "before")).toEqual({
+      draft: { start: null, end: null }, // first in its episode, starting on the episode's first frame
+      ctx: { level: "subtask", parentId: "e1", before: null, after: "s1", from: 0, to: 300, min: 0, max: 299 },
+    });
+    expect(besidePanel(doc, get("s2"), "after")).toEqual({
+      draft: { start: 450, end: 600 }, // the gap up to the episode's end
+      ctx: { level: "subtask", parentId: "e1", before: "s2", after: null, from: 300, to: 600, min: 301, max: 600 },
+    });
+  });
+
+  it("marks with [ and ] only where both neighbours keep a frame, and says why otherwise", () => {
+    const { ctx } = besidePanel(doc, get("s1"), "after");
+    const names = { before: "s1", after: "s2" };
+    const empty = { start: null, end: null };
+    expect(markDraft(ctx, empty, "start", 280, names)).toEqual({ draft: { start: 280, end: null } });
+    expect(markDraft(ctx, { start: 280, end: null }, "end", 319, names)).toEqual({ draft: { start: 280, end: 320 } });
+    expect(markDraft(ctx, empty, "start", 0, names)).toEqual({ refuse: "s1 must keep at least one frame; merge them instead (M)" });
+    expect(markDraft(ctx, empty, "end", 449, names)).toEqual({ refuse: "s2 must keep at least one frame; merge them instead (M)" });
+    expect(markDraft(ctx, empty, "start", 500, names)).toEqual({ refuse: "The playhead is outside s1 and s2" });
+    expect(markDraft(ctx, { start: 280, end: null }, "end", 279, names)).toEqual({ refuse: "The end must come after the start" });
+    expect(markDraft(ctx, { start: null, end: 320 }, "start", 320, names)).toEqual({ refuse: "The start must come before the end" });
+  });
+
+  it("previews exactly what the server will trim, and any span left without a step", () => {
+    expect(draftEffects(doc, "subtask", 280, 320)).toEqual({
+      shapes: { s1: [0, 280], s2: [320, 450] }, cuts: [{ id: "s1", frames: 20 }, { id: "s2", frames: 20 }], leftover: null,
+    });
+    expect(draftEffects(doc, "subtask", 100, 200)).toEqual({
+      shapes: { s1: [0, 100] }, cuts: [{ id: "s1", frames: 200 }], leftover: [200, 300],
+    });
+    expect(draftEffects(doc, "subtask", 450, 600)).toEqual({ shapes: {}, cuts: [], leftover: null });
+  });
+});
+
+describe("the gap menu (plan 2026-10-11 #3)", () => {
+  const covered = new Set(["x"]);
+  it("finds the gap between the blocks of a level that are drawn full height, inside the parent", () => {
+    expect(gapAt(doc, covered, "subtask", 500)).toEqual({ level: "subtask", parentId: "e1", start: 450, end: 600 });
+    expect(gapAt(doc, new Set(), "subtask", 500)).toBeNull(); // uncovered, x is a full block: no gap there
+    expect(gapAt(doc, covered, "subtask", 100)).toBeNull(); // on s1
+    expect(gapAt(doc, covered, "subtask", 1000)).toEqual({ level: "subtask", parentId: "e2", start: 900, end: 1200 });
+    expect(gapAt(doc, covered, "subtask", 1300)).toEqual({ blocked: "No episode here; subtasks live inside episodes" });
+    expect(gapAt(doc, covered, "other", 1300)).toEqual({ level: "other", parentId: null, start: 1200, end: 3000 });
+    expect(gapAt(doc, covered, "other", 100)).toBeNull(); // inside the cycle
+  });
+
+  it("finds an episode gap inside a cycle", () => {
+    const withGap: ReviewFile = { ...doc, segments: doc.segments.filter((s) => s.id !== "e2" && s.id !== "s3") };
+    expect(gapAt(withGap, covered, "episode", 700)).toEqual({ level: "episode", parentId: "c1", start: 600, end: 1200 });
+    expect(gapAt(withGap, covered, "episode", 1300)).toEqual({ blocked: "No cycle here; episodes live inside cycles" });
+  });
+});
+
+describe("the gap menu offers the missing parent (plan 2026-10-11, gap parents)", () => {
+  // doc: cycle c1 [0, 1200) with e1 [0, 600) and e2 [600, 1200); nothing after 1200 (the video has 3000 frames).
+  const covered = new Set(["x"]);
+  const name = (s: Segment) => s.id;
+  const noE2: ReviewFile = { ...doc, segments: doc.segments.filter((s) => s.id !== "e2" && s.id !== "s3") };
+  const cycleGap = { level: "cycle", parentId: null, start: 1200, end: 3000 };
+
+  it("offers an episode where a cycle has none, and a cycle outside every cycle", () => {
+    expect(gapOffers(doc, covered, "subtask", 500)).toEqual({ gaps: [{ level: "subtask", parentId: "e1", start: 450, end: 600 }] });
+    expect(gapOffers(noE2, covered, "subtask", 700)).toEqual({ gaps: [{ level: "episode", parentId: "c1", start: 600, end: 1200 }] });
+    expect(gapOffers(doc, covered, "subtask", 1300)).toEqual({ gaps: [cycleGap] });
+    expect(gapOffers(doc, covered, "episode", 1300)).toEqual({ gaps: [cycleGap] });
+    expect(gapOffers(doc, covered, "cycle", 1300)).toEqual({ gaps: [cycleGap, { level: "other", parentId: null, start: 1200, end: 3000 }] });
+    expect(gapOffers(doc, covered, "subtask", 100)).toEqual({ gaps: [] }); // on s1
+  });
+
+  it("says why when the stretch above is a rejected block that is still drawn", () => {
+    const rejected: ReviewFile = { ...noE2, segments: [...noE2.segments, seg("e9", "episode", 600, 1200, "c1", "rejected")] };
+    expect(gapOffers(rejected, covered, "subtask", 700)).toEqual({ gaps: [], blocked: "No episode here; subtasks live inside episodes" });
+  });
+
+  it("stops a cycle gap at an other segment, which may not overlap a cycle", () => {
+    const withOther: ReviewFile = { ...doc, segments: [...doc.segments, seg("o1", "other", 2000, 2200, null)] };
+    expect(gapAt(withOther, covered, "cycle", 1300)).toEqual({ level: "cycle", parentId: null, start: 1200, end: 2000 });
+    expect(gapAt(withOther, covered, "cycle", 2100)).toBeNull();
+    expect(gapAt(withOther, covered, "cycle", 100)).toBeNull();
+  });
+
+  it("+ on Episodes or Cycles fills the gap, and names the key path where the parent is missing", () => {
+    expect(insertAction(noE2, covered, "episode", null, 700, name))
+      .toEqual({ kind: "add", level: "episode", parentId: "c1", range: { start_frame: 600, end_frame: 1200 } });
+    expect(insertAction(doc, covered, "episode", null, 700, name))
+      .toEqual({ kind: "refuse", message: "e2 is already here; move the playhead to an empty stretch" });
+    expect(insertAction(doc, covered, "cycle", null, 1300, name))
+      .toEqual({ kind: "add", level: "cycle", parentId: null, range: { start_frame: 1200, end_frame: 3000 } });
+    expect(insertAction(doc, covered, "episode", null, 1300, name))
+      .toEqual({ kind: "refuse", message: "No cycle at the playhead: press 1, then + adds one" });
+  });
+});
+
+describe("the zoom strip follows the playhead and scrolls (plan 2026-10-12 #4, #5)", () => {
+  const base = { from: 450, to: 1350 }; // 900 frames wide: the playhead lands 18 frames in from an edge
+  const armed: Follow = { page: null, armed: true };
+
+  it("arms only once the playhead is in view, so a stale playhead never moves the strip", () => {
+    expect(followReset(base, 500)).toEqual({ page: null, armed: true });
+    const stale = followReset(base, 2900); // the playhead from before a new selection's seek lands
+    expect(stale).toEqual({ page: null, armed: false });
+    expect(followPlayhead(stale, base, 2901, 3000)).toBe(stale);
+    expect(followPlayhead(stale, base, 450, 3000)).toEqual(armed);
+  });
+
+  it("keeps the window while the playhead is in it and pages on when it leaves forwards", () => {
+    expect(followPlayhead(armed, base, 1349, 3000)).toBe(armed);
+    const next = followPlayhead(armed, base, 1350, 3000);
+    expect(next).toEqual({ page: { from: 1332, to: 2232 }, armed: true });
+    expect(followPlayhead(next, base, 2000, 3000)).toBe(next);
+  });
+
+  it("does not flip back and forth when stepping across the selection window's edge", () => {
+    const next = followPlayhead(armed, base, 1350, 3000);
+    expect(followPlayhead(next, base, 1349, 3000)).toBe(next); // still in the page: no slide back
+    expect(followPlayhead(next, base, 1331, 3000)).toEqual(armed); // left the page into the selection's window
+  });
+
+  it("pages back with the playhead near the right edge, so stepping back does not page every few frames", () => {
+    const late = { from: 1800, to: 2700 };
+    expect(followPlayhead(armed, late, 1799, 3000)).toEqual({ page: { from: 918, to: 1818 }, armed: true });
+  });
+
+  it("keeps pages inside the video at both ends", () => {
+    expect(followPlayhead(armed, base, 449, 3000)).toEqual({ page: { from: 0, to: 900 }, armed: true });
+    expect(followPlayhead(armed, base, 2950, 3000)).toEqual({ page: { from: 2100, to: 3000 }, armed: true });
+  });
+
+  it("scrolls by the frames asked, stops at the ends, and stops following while the playhead is out of view", () => {
+    expect(scrollWindow(armed, base, 300, 500, 3000)).toEqual({ page: { from: 750, to: 1650 }, armed: false });
+    expect(scrollWindow(armed, base, 30, 500, 3000)).toEqual({ page: { from: 480, to: 1380 }, armed: true });
+    const end = scrollWindow(armed, base, 5000, 500, 3000);
+    expect(end.page).toEqual({ from: 2100, to: 3000 });
+    expect(scrollWindow(end, base, 10, 500, 3000)).toBe(end);
+    expect(scrollWindow(armed, base, -900, 500, 3000).page).toEqual({ from: 0, to: 900 });
+    // Scrolled away, playback does not snap the strip back; it follows again once the playhead is in view.
+    const away = scrollWindow(armed, base, 1200, 500, 3000);
+    expect(followPlayhead(away, base, 501, 3000)).toBe(away);
+    expect(followPlayhead(away, base, 1700, 3000)).toEqual({ ...away, armed: true });
   });
 });

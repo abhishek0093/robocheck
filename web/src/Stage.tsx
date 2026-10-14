@@ -1,9 +1,10 @@
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { blockClass, blockTitle, cropGuides, paintOrder, pushPreview, zoomBlockKind } from "./blocks";
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent,
+  type ReactNode } from "react";
+import { blockClass, blockTitle, cropGuides, hoverTitle, paintOrder, pushPreview, zoomBlockKind } from "./blocks";
 import { formatFrame, frameAt, playRange, timecode, timeOf } from "./frames";
 import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
 import { slide } from "./motion";
-import { zoomWindow } from "./nav";
+import { followPlayhead, followReset, scrollWindow, zoomWindow, type Follow } from "./nav";
 import type { ReviewFile, Segment, View } from "./types";
 
 export interface PlayerHandle {
@@ -12,7 +13,15 @@ export interface PlayerHandle {
   step: (frames: number) => void;
   /** The frame on screen, or the one a step or seek is heading to before its seek settles. */
   frame: () => number | null;
+  /** Make Space play [start, end) (the New subtask panel's draft), or play freely with null. Does not play. */
+  setRange: (span: { id: string; start: number; end: number } | null) => void;
+  seek: (frame: number) => void;
+  /** Show a frame while an edge is dragged: paused, with seeks coalesced so a 4K H.265 video keeps up. */
+  scrub: (frame: number) => void;
 }
+
+/** Where a right-click or double-click landed on the timeline, in frames and on screen. */
+export interface TimelinePoint { level: Segment["level"]; frame: number; x: number; y: number }
 
 interface Props {
   src: string;
@@ -24,6 +33,12 @@ interface Props {
   onPlayhead: (frame: number) => void;
   onSelect: (id: string) => void;
   onBounds: (id: string, start: number, end: number) => void;
+  /** A bounds edit on its way to the server: drawn and played at once (plan 2026-10-11 #2, F3). */
+  pending: { id: string; start: number; end: number } | null;
+  /** The New subtask panel, shown in place of the lanes and the zoom strip while it is open. */
+  panel: ReactNode;
+  onBlockMenu: (id: string, x: number, y: number) => void;
+  onGap: (point: TimelinePoint) => void;
   banner: ReactNode;
   toast: ReactNode;
 }
@@ -32,6 +47,11 @@ type FrameCallbackVideo = HTMLVideoElement & {
   requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number;
   cancelVideoFrameCallback?: (handle: number) => void;
 };
+
+/** Press on a scrub surface: the frame under a pointer x, the frames it may reach, and for a playhead cap the frame
+ *  it started from (a cap moves by the distance dragged, never to the press point). */
+type ScrubStart = (e: PointerEvent<HTMLElement>, frameAtX: (clientX: number) => number, limits: [number, number],
+  cap: number | null) => void;
 
 export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
   const videoRef = useRef<FrameCallbackVideo>(null);
@@ -42,33 +62,41 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
   const shownRef = useRef<number | null>(null);
   // The reviewer moved the playhead (a step or click-to-seek) since the segment last played or reached its end.
   const movedRef = useRef(false);
-  // Playback started past the segment's padded end, so it runs on instead of pausing there.
+  // Playback started past the segment's end, so it runs on instead of pausing there.
   const freeRef = useRef(false);
+  // The newest frame asked for while a scrub seek was still running.
+  const scrubRef = useRef<number | null>(null);
   const [paused, setPaused] = useState(true);
   const [ready, setReady] = useState(false);
   const [spinner, setSpinner] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
+  // While the playhead is dragged, the caps, lines and frame counter follow the pointer; the video catches up.
+  const [scrubFrame, setScrubFrame] = useState<number | null>(null);
+  // Where the last click or drag in the lanes landed: the zoom strip goes there, even if it was scrolled away.
+  const [jump, setJump] = useState<{ frame: number } | null>(null);
   const fps = p.doc.video.fps;
-  const lastFrameTime = p.doc.video.num_frames / fps;
   const covered = useMemo(() => new Set(p.view.covered), [p.view.covered]);
 
   loopRef.current = p.loop;
 
-  // When the selected segment's bounds are edited, playback and replay follow the new range.
+  // When the selected segment's bounds are edited, playback and replay follow the new range at once, and Space
+  // replays the edited segment, as a click on its row does (plan 2026-10-11 #2, F4).
   const sel = p.selected;
   useEffect(() => {
     if (!sel || rangeRef.current?.id !== sel.id) return;
-    rangeRef.current = { id: sel.id, ...playRange(sel.start_frame, sel.end_frame, fps, p.doc.video.num_frames) };
-  }, [sel?.id, sel?.start_frame, sel?.end_frame, fps, p.doc.video.num_frames]);
+    rangeRef.current = { id: sel.id, ...playRange(sel.start_frame, sel.end_frame, fps) };
+    movedRef.current = false;
+    freeRef.current = false;
+  }, [sel?.id, sel?.start_frame, sel?.end_frame, fps]);
 
-  // Pause at the padded end (design D13), checked on every presented frame. timeupdate is a coarse backup.
+  // Pause on the segment's last frame, checked on every presented frame. timeupdate is a coarse backup.
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     let handle = 0;
     const atEnd = (t: number) => {
       const r = rangeRef.current;
-      if (!r || freeRef.current || v.paused || t < r.to - 0.5 / fps) return;
+      if (!r || freeRef.current || v.paused || frameAt(t, fps) < frameAt(r.to, fps)) return; // before the last frame
       movedRef.current = false;
       if (loopRef.current) v.currentTime = r.from;
       else v.pause();
@@ -93,6 +121,12 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
       }
     };
     const onSettled = () => {
+      const next = scrubRef.current;
+      if (next !== null && v.paused) {
+        scrubRef.current = null;
+        v.currentTime = timeOf(next, fps);
+        return;
+      }
       setSpinner(false);
       clearTimeout(spinTimer);
       if (v.paused) show(frameAt(v.currentTime, fps));
@@ -128,7 +162,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     };
   }, [fps, p.onPlayhead]);
 
-  // Space, the play button and a click on the video. At the segment's padded end Space replays the segment;
+  // Space, the play button and a click on the video. At the segment's end Space replays the segment;
   // after a step or click-to-seek it plays from the playhead, running on when that is past the end.
   function toggle() {
     const v = videoRef.current;
@@ -152,16 +186,85 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     const target = Math.min(p.doc.video.num_frames - 1, Math.max(0, frame));
     movedRef.current = true;
     shownRef.current = target;
+    scrubRef.current = null;
     v.currentTime = timeOf(target, fps);
   }
+
+  function scrub(frame: number) {
+    const v = videoRef.current;
+    if (!v) return;
+    v.pause();
+    const target = Math.min(p.doc.video.num_frames - 1, Math.max(0, frame));
+    movedRef.current = true;
+    shownRef.current = target;
+    if (v.seeking) scrubRef.current = target;
+    else v.currentTime = timeOf(target, fps);
+  }
+
+  /** Move the playhead from the timeline, keeping the video playing or paused as it was (plan 2026-10-12 #1, gate T1).
+   *  Playing on from past the segment's end runs on, instead of pausing (or looping back) at once; from before its
+   *  end it still pauses on the segment's last frame. The seek is direct, so a scrub seek still running is dropped. */
+  function land(frame: number, resume: boolean) {
+    const v = videoRef.current;
+    if (!v) return;
+    if (!resume) return seek(frame);
+    const target = Math.min(p.doc.video.num_frames - 1, Math.max(0, frame));
+    movedRef.current = true;
+    shownRef.current = target;
+    scrubRef.current = null;
+    v.currentTime = timeOf(target, fps);
+    const r = rangeRef.current;
+    freeRef.current = r !== null && v.currentTime >= r.to - 0.5 / fps;
+    if (v.paused) void v.play().catch(() => {});
+  }
+
+  /** A press on a scrub surface (plan 2026-10-12 #1). Under 3 px of movement it is a click: the playhead moves to the
+   *  press point (a cap stays put). From 3 px it is a drag: the video shows the frame under the pointer, paused, and
+   *  on release goes on playing or stays paused as before the press. Right-clicks and Ctrl+clicks (a right-click on a
+   *  Mac) are left to the timeline menus. */
+  const startScrub = (lanes: boolean): ScrubStart => (e, frameAtX, [lo, hi], cap) => {
+    const v = videoRef.current;
+    if (!v || e.button !== 0 || e.ctrlKey) return;
+    const el = e.currentTarget, x0 = e.clientX, playing = !v.paused;
+    const at = (x: number) => Math.min(hi, Math.max(lo, cap === null ? frameAtX(x) : cap + frameAtX(x) - frameAtX(x0)));
+    let dragging = false;
+    const move = (ev: globalThis.PointerEvent) => {
+      if (!dragging && Math.abs(ev.clientX - x0) < 3) return;
+      if (!dragging) el.setPointerCapture(e.pointerId);
+      dragging = true;
+      const f = at(ev.clientX);
+      setScrubFrame(f);
+      scrub(f);
+    };
+    const up = (ev: globalThis.PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (!dragging && cap !== null) return;
+      const f = at(dragging ? ev.clientX : x0);
+      if (dragging) {
+        p.onPlayhead(f); // in the same render as the scrub frame goes, so the caps do not jump back
+        setScrubFrame(null);
+      }
+      if (lanes) setJump({ frame: f });
+      land(f, playing);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
 
   useImperativeHandle(ref, () => ({
     playSegment(seg) {
       const v = videoRef.current;
       if (!v) return;
-      rangeRef.current = { id: seg.id, ...playRange(seg.start_frame, seg.end_frame, fps, p.doc.video.num_frames) };
+      rangeRef.current = { id: seg.id, ...playRange(seg.start_frame, seg.end_frame, fps) };
       movedRef.current = false;
       freeRef.current = false;
+      // The frame being sought is the one on screen from now on: a pause before it is presented must not snap
+      // back to the previous segment's frame (plan 2026-10-11 #2, F2).
+      shownRef.current = seg.start_frame;
+      scrubRef.current = null;
       v.currentTime = rangeRef.current.from;
       void v.play().catch(() => {});
     },
@@ -171,9 +274,17 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
       if (v) seek((shownRef.current ?? frameAt(v.currentTime, fps)) + frames);
     },
     frame: () => shownRef.current,
+    setRange(span) {
+      rangeRef.current = span && { id: span.id, ...playRange(span.start, span.end, fps) };
+      movedRef.current = false;
+      freeRef.current = false;
+    },
+    seek,
+    scrub,
   }), [fps, p.doc.video.num_frames]);
 
-  const tc = timecode(p.playhead, fps);
+  const playhead = scrubFrame ?? p.playhead;
+  const tc = timecode(playhead, fps);
   return (
     <main className="stage" aria-label="Video">
       {p.banner}
@@ -194,46 +305,87 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
           {paused ? "Play" : "Pause"} <kbd>Space</kbd>
         </button>
         <span className="tc"><span className="lead">{tc.lead}</span>{tc.rest}</span>
-        <span className="fr">frame <b>{formatFrame(p.playhead)}</b> / {formatFrame(p.doc.video.num_frames)}</span>
+        <span className="fr">frame <b>{formatFrame(playhead)}</b> / {formatFrame(p.doc.video.num_frames)}</span>
         {p.loop && <span className="loop-on">Loop on</span>}
-        <span className="hint"><kbd>L</kbd> loop · <kbd>←</kbd><kbd>→</kbd> step · <kbd>+</kbd> insert · <kbd>I</kbd> idle</span>
+        <span className="hint"><kbd>L</kbd> loop · <kbd>←</kbd><kbd>→</kbd> step · <kbd>+</kbd> new step · <kbd>I</kbd> idle</span>
       </div>
-      <Lanes doc={p.doc} selected={p.selected} covered={covered} playhead={p.playhead} onSelect={p.onSelect} onSeek={seek} />
-      <ZoomStrip doc={p.doc} view={p.view} selected={p.selected} covered={covered} playhead={p.playhead} fps={fps}
-        lastFrameTime={lastFrameTime} onSelect={p.onSelect} onBounds={p.onBounds} onSeek={seek} />
+      {p.panel ?? (
+        <>
+          <Lanes doc={p.doc} view={p.view} selected={p.selected} covered={covered} playhead={playhead} onSelect={p.onSelect}
+            onScrubStart={startScrub(true)} onBlockMenu={p.onBlockMenu} onGap={p.onGap} />
+          <ZoomStrip doc={p.doc} view={p.view} selected={p.selected} covered={covered} playhead={playhead} fps={fps}
+            pending={p.pending} onSelect={p.onSelect} onBounds={p.onBounds} onScrub={scrub}
+            onScrubStart={startScrub(false)} scrubbing={scrubFrame !== null} jump={jump}
+            onBlockMenu={p.onBlockMenu} onGap={p.onGap} />
+        </>
+      )}
     </main>
   );
 });
 
-function Lanes({ doc, selected, covered, playhead, onSelect, onSeek }: {
-  doc: ReviewFile; selected: Segment | null; covered: ReadonlySet<string>; playhead: number;
-  onSelect: (id: string) => void; onSeek: (frame: number) => void;
+/** The id of the timeline block under a press, if any. */
+const blockAt = (e: { target: EventTarget }) => (e.target as HTMLElement).closest<HTMLElement>("[data-seg]")?.dataset.seg;
+
+/** A right-click on a block opens its row menu; a right-click or double-click between blocks opens the gap menu
+ *  (plan 2026-10-11 #3). A two-finger click on a Mac trackpad is a right-click. */
+function timelineMenus(level: Segment["level"], toFrame: (share: number) => number,
+  onBlockMenu: (id: string, x: number, y: number) => void, onGap: (point: TimelinePoint) => void) {
+  const gap = (e: MouseEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    onGap({ level, frame: toFrame((e.clientX - rect.left) / rect.width), x: e.clientX, y: e.clientY });
+  };
+  return {
+    onContextMenu: (e: MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      const id = blockAt(e);
+      if (id) onBlockMenu(id, e.clientX, e.clientY);
+      else gap(e);
+    },
+    onDoubleClick: (e: MouseEvent<HTMLElement>) => {
+      if (!blockAt(e)) gap(e);
+    },
+  };
+}
+
+function Lanes({ doc, view, selected, covered, playhead, onSelect, onScrubStart, onBlockMenu, onGap }: {
+  doc: ReviewFile; view: View; selected: Segment | null; covered: ReadonlySet<string>; playhead: number;
+  onSelect: (id: string) => void; onScrubStart: ScrubStart;
+  onBlockMenu: (id: string, x: number, y: number) => void; onGap: (point: TimelinePoint) => void;
 }) {
   const n = doc.video.num_frames;
   const pct = (f: number) => `${(f / n) * 100}%`;
-  const lanes: [string, Segment[]][] = [
-    ["Cycle + other", doc.segments.filter((s) => s.level === "cycle" || s.level === "other")],
-    ["Episode", doc.segments.filter((s) => s.level === "episode")],
-    ["Subtask", doc.segments.filter((s) => s.level === "subtask")],
+  const selectedId = selected?.id ?? null;
+  // A press between blocks, inside the selected block or on the cap scrubs the playhead over the whole video
+  // (plan 2026-10-12 #1); a press on another block leaves its click to select it.
+  const press = (e: PointerEvent<HTMLDivElement>) => {
+    const hit = blockAt(e);
+    if (hit && hit !== selectedId) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const onCap = (e.target as HTMLElement).classList.contains("phcap");
+    onScrubStart(e, (x) => Math.round(((x - rect.left) / rect.width) * n), [0, n - 1], onCap ? playhead : null);
+  };
+  // A gap in the first lane is outside every cycle, where a cycle or an other segment goes.
+  const lanes: [string, Segment["level"], Segment[]][] = [
+    ["Cycle + other", "cycle", doc.segments.filter((s) => s.level === "cycle" || s.level === "other")],
+    ["Episode", "episode", doc.segments.filter((s) => s.level === "episode")],
+    ["Subtask", "subtask", doc.segments.filter((s) => s.level === "subtask")],
   ];
   return (
     <>
       <div className="lanes">
-        {lanes.map(([name, segs]) => (
+        {lanes.map(([name, level, segs], i) => (
           <div className="lane" key={name}>
             <span className="lname">{name}</span>
-            {/* A click between blocks moves the playhead there; a click on a block selects it. */}
-            <div className="track" onClick={(e) => {
-              if ((e.target as HTMLElement).closest(".blk")) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              onSeek(Math.round(((e.clientX - rect.left) / rect.width) * n));
-            }}>
-              {paintOrder(segs, selected?.id ?? null, covered).map((s) => (
-                <button key={s.id} className={`blk ${blockClass(s, selected?.id ?? null)}`} tabIndex={-1}
+            {/* A click on another block selects it and plays it; a click on the selected one only moves the playhead. */}
+            <div className="track" onPointerDown={press}
+              {...timelineMenus(level, (share) => Math.floor(share * n), onBlockMenu, onGap)}>
+              {paintOrder(segs, selectedId, covered).map((s) => (
+                <button key={s.id} className={`blk ${blockClass(s, selectedId)}`} tabIndex={-1} data-seg={s.id}
                   style={{ left: pct(s.start_frame), width: pct(s.end_frame - s.start_frame) }}
-                  title={blockTitle(s)} aria-label={blockTitle(s)} onClick={() => onSelect(s.id)} />
+                  title={hoverTitle(view, s)} aria-label={blockTitle(s)} onClick={() => s.id !== selectedId && onSelect(s.id)} />
               ))}
               <div className="ph" style={{ left: pct(playhead) }} />
+              {i === 0 && <span className="phcap" style={{ left: pct(playhead) }} title="Drag to move the playhead" />}
             </div>
           </div>
         ))}
@@ -247,21 +399,64 @@ function Lanes({ doc, selected, covered, playhead, onSelect, onSeek }: {
   );
 }
 
-function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime, onSelect, onBounds, onSeek }: {
+function ZoomStrip({ doc, view, selected, covered, playhead, fps, pending, onSelect, onBounds, onScrub, onScrubStart, scrubbing,
+  jump, onBlockMenu, onGap }: {
   doc: ReviewFile; view: View; selected: Segment | null; covered: ReadonlySet<string>; playhead: number; fps: number;
-  lastFrameTime: number;
-  onSelect: (id: string) => void; onBounds: (id: string, start: number, end: number) => void; onSeek: (frame: number) => void;
+  pending: { id: string; start: number; end: number } | null;
+  onSelect: (id: string) => void; onBounds: (id: string, start: number, end: number) => void;
+  onScrub: (frame: number) => void; onScrubStart: ScrubStart; scrubbing: boolean; jump: { frame: number } | null;
+  onBlockMenu: (id: string, x: number, y: number) => void; onGap: (point: TimelinePoint) => void;
 }) {
-  const { from, to, level, anchor } = zoomWindow(doc, selected);
-  const span = Math.max(1, to - from);
-  const pct = (f: number) => `${((f - from) / span) * 100}%`;
+  const n = doc.video.num_frames;
+  const base = zoomWindow(doc, selected);
+  const { level, anchor } = base;
   const stripRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const prevFrom = useRef(from);
   const [drag, setDrag] = useState<{ id: string; start: number; end: number; pushed: { id: string; start: number; end: number }[] } | null>(null);
-
+  // The strip shows the selection's window until the playhead leaves it or the reviewer scrolls (plan 2026-10-12 #4,
+  // #5). Nothing moves it while a drag holds it, so the frame under the pointer stays put.
+  const [follow, setFollow] = useState<Follow>(() => followReset(base, playhead));
+  const frozen = scrubbing || drag !== null;
+  useLayoutEffect(() => setFollow(followReset(base, playhead)), [selected?.id, base.from, base.to]);
   useLayoutEffect(() => {
-    if (contentRef.current && from !== prevFrom.current) slide(contentRef.current, Math.sign(from - prevFrom.current));
+    if (!frozen) setFollow((f) => followPlayhead(f, base, playhead, n));
+  }, [playhead, frozen]);
+  useLayoutEffect(() => {
+    if (jump) setFollow((f) => followPlayhead({ ...f, armed: true }, base, jump.frame, n));
+  }, [jump]);
+  const { from, to } = follow.page ?? base;
+  const span = Math.max(1, to - from);
+  const pct = (f: number) => `${((f - from) / span) * 100}%`;
+
+  // A wheel or a sideways trackpad swipe scrolls the strip along the video, one pixel of travel per pixel of strip.
+  // The listener is not passive, so a swipe never goes back a page in the browser.
+  const scrolled = useRef(false);
+  const onWheel = useRef<(e: WheelEvent) => void>(() => {});
+  onWheel.current = (e) => {
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const width = stripRef.current?.clientWidth;
+    if (!d || !width) return;
+    e.preventDefault();
+    if (frozen) return;
+    const px = e.deltaMode === 1 ? d * 16 : e.deltaMode === 2 ? d * width : d;
+    const next = scrollWindow(follow, base, Math.round((px / width) * span), playhead, n);
+    if (next === follow) return;
+    scrolled.current = true;
+    setFollow(next);
+  };
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => onWheel.current(e);
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+
+  // A new window slides in from the side it moved toward; a scroll moves with the fingers, so it does not slide.
+  const prevFrom = useRef(from);
+  useLayoutEffect(() => {
+    if (contentRef.current && from !== prevFrom.current && !scrolled.current) slide(contentRef.current, Math.sign(from - prevFrom.current));
+    scrolled.current = false;
     prevFrom.current = from;
   }, [from]);
 
@@ -273,9 +468,10 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime,
   const edge = span * 0.04; // a tick label centred closer than this to an edge would be cut off
   for (let f = Math.ceil(from / tickStep) * tickStep; f < to; f += tickStep) if (f - from > edge && to - f > edge) ticks.push(f);
 
+  // Every drag in the strip stays inside its window, so the strip never pages away under the pointer.
   const frameAtX = (clientX: number) => {
     const rect = stripRef.current!.getBoundingClientRect();
-    return Math.round(from + ((clientX - rect.left) / rect.width) * span);
+    return Math.min(to, Math.max(from, Math.round(from + ((clientX - rect.left) / rect.width) * span)));
   };
 
   // Drag an edge of the selected segment; the edit is sent on release and may be blocked (design D14).
@@ -285,7 +481,7 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime,
     // The dragged edge pushes a touching neighbour, previewed live and stopped one frame short of swallowing it
     // (plan 2026-10-11 H5a); the server applies the same push on release.
     const shape = (clientX: number) => {
-      const f = Math.min(doc.video.num_frames, Math.max(0, frameAtX(clientX)));
+      const f = frameAtX(clientX);
       const [start, end] = edge === "start" ? [Math.min(f, seg.end_frame - 1), seg.end_frame]
         : [seg.start_frame, Math.max(f, seg.start_frame + 1)];
       return pushPreview(doc, seg, start, end);
@@ -293,17 +489,27 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime,
     const move = (ev: globalThis.PointerEvent) => {
       const p = shape(ev.clientX);
       setDrag({ id: seg.id, start: p.start, end: p.end, pushed: p.neighbours });
+      onScrub(edge === "start" ? p.start : p.end - 1); // the video shows the frame at the dragged edge (F5)
     };
     const up = (ev: globalThis.PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       const { start, end } = shape(ev.clientX);
-      setDrag(null);
+      setDrag(null); // the click that follows lands on the selected block, which ignores it (no replay, F1)
       if (start !== seg.start_frame || end !== seg.end_frame) onBounds(seg.id, start, end);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
+
+  // A press on the ruler, between blocks, inside the selected block or on the cap scrubs the playhead inside the
+  // window (plan 2026-10-12 #1); a press on another block leaves its click to select it.
+  const press = (e: PointerEvent<HTMLDivElement>) => {
+    const hit = blockAt(e);
+    if (hit && hit !== selectedId) return;
+    const onCap = (e.target as HTMLElement).classList.contains("phcap");
+    onScrubStart(e, frameAtX, [from, to - 1], onCap ? playhead : null);
+  };
 
   const handles = (seg: Segment) => (
     <>
@@ -313,15 +519,19 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime,
         onPointerDown={(e) => startDrag(e, seg, "end")} />
     </>
   );
-  const range = selected ? playRange(selected.start_frame, selected.end_frame, fps, doc.video.num_frames) : null;
+  // Until the server answers a bounds edit, draw it as it was dropped, pushed neighbours included (F3).
+  const sent = pending && doc.segments.find((s) => s.id === pending.id);
+  const shown = drag ?? (sent && pending
+    ? { id: pending.id, start: pending.start, end: pending.end, pushed: pushPreview(doc, sent, pending.start, pending.end).neighbours }
+    : null);
   const anchorSelected = anchor && selected && anchor.id === selected.id && anchor.level !== level;
   // Crop guide (design DS-4): where a selected rejected block still overlaps live ones, following a drag.
-  const shaped = selected && drag?.id === selected.id ? { ...selected, start_frame: drag.start, end_frame: drag.end } : selected;
+  const shaped = selected && shown?.id === selected.id ? { ...selected, start_frame: shown.start, end_frame: shown.end } : selected;
   const guides = shaped?.level === level ? cropGuides(doc, shaped) : [];
 
   return (
-    <div className="zoom" ref={stripRef} aria-label="Zoomed timeline"
-      onClick={(e) => { if (!(e.target as HTMLElement).closest(".zblk, .anchor")) onSeek(frameAtX(e.clientX)); }}>
+    <div className="zoom" ref={stripRef} aria-label="Zoomed timeline" onPointerDown={press}
+      {...timelineMenus(level, (share) => Math.floor(from + share * span), onBlockMenu, onGap)}>
       <div ref={contentRef} className="zcontent">
         <div className="zruler">
           {ticks.map((f) => {
@@ -329,20 +539,21 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime,
             return <span key={f} className="tick" style={{ left: pct(f) }}><span className="lead">{t.lead}</span>{t.rest.replace(/\.\d+$/, "")}</span>;
           })}
           {anchor && (
-            <div className={`anchor${anchorSelected ? " sel" : ""}`} onClick={() => onSelect(anchor.id)}
-              style={{ left: pct(drag?.id === anchor.id ? drag.start : anchor.start_frame),
-                       width: pct(from + (drag?.id === anchor.id ? drag.end - drag.start : anchor.end_frame - anchor.start_frame)) }}>
+            <div className={`anchor${anchorSelected ? " sel" : ""}`} onClick={() => anchor.id !== selectedId && onSelect(anchor.id)}
+              data-seg={anchor.id} title={hoverTitle(view, anchor)}
+              style={{ left: pct(shown?.id === anchor.id ? shown.start : anchor.start_frame),
+                       width: pct(from + (shown?.id === anchor.id ? shown.end - shown.start : anchor.end_frame - anchor.start_frame)) }}>
               {anchorSelected && handles(anchor)}
             </div>
           )}
         </div>
         {blocks.map((s) => {
-          const d = drag?.id === s.id ? drag : drag?.pushed.find((n) => n.id === s.id) ?? null;
+          const d = shown?.id === s.id ? shown : shown?.pushed.find((n) => n.id === s.id) ?? null;
           const start = d ? d.start : s.start_frame;
           const end = d ? d.end : s.end_frame;
           return (
             <div key={s.id} className={`zblk ${blockClass(s, selectedId)} ${zoomBlockKind(s, selectedId, covered)}`}
-              onClick={() => onSelect(s.id)} title={blockTitle(s)}
+              onClick={() => s.id !== selectedId && onSelect(s.id)} title={hoverTitle(view, s)} data-seg={s.id}
               style={{ left: pct(start), width: pct(from + end - start) }}>
               <span className="zlab"><Glyph name={glyphFor(s.review.status, s.validation_error !== null)} title={STATUS_WORD[glyphFor(s.review.status, s.validation_error !== null)]} /><span className="mono">{view.labels[s.id]}</span>{s.idle && <span className="zidle">Idle</span>}</span>
               {selected?.id === s.id && handles(s)}
@@ -350,13 +561,8 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, lastFrameTime,
           );
         })}
         {guides.map((g) => <div key={g.id} className="zguide" style={{ left: pct(g.start), width: pct(from + g.end - g.start) }} />)}
-        {range && (
-          <>
-            <div className="pad" style={{ left: pct(range.from * fps), width: pct(from + selected!.start_frame - range.from * fps) }} />
-            <div className="pad" style={{ left: pct(selected!.end_frame), width: pct(from + Math.min(range.to, lastFrameTime) * fps - selected!.end_frame) }} />
-          </>
-        )}
         <div className="zph" style={{ left: pct(playhead) }} />
+        <span className="phcap zcap" style={{ left: pct(playhead) }} title="Drag to move the playhead" />
       </div>
     </div>
   );

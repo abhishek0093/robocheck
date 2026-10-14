@@ -39,6 +39,16 @@ export function segmentName(view: View, s: Segment): string {
   return `${LEVEL_NAMES[s.level]} ${view.labels[s.id] ?? ""}`.trim();
 }
 
+const HOVER_CUT = 80;
+
+/** A timeline block's hover text (plan 2026-10-12 #2): "Subtask 1.2.3 · Insert the shirt into the polybag", with a
+ *  rejected one marked like a deleted one and the description, prefix included, cut at 80 characters. */
+export function hoverTitle(view: View, s: Segment): string {
+  const text = blockTitle(s) || "No description";
+  const said = s.review.status === "rejected" && !s.review.deleted ? `Rejected: ${text}` : text;
+  return `${segmentName(view, s)} · ${said.length > HOVER_CUT ? `${said.slice(0, HOVER_CUT - 1)}…` : said}`;
+}
+
 const overlaps = (a: Segment, b: Segment) => a.start_frame < b.end_frame && b.start_frame < a.end_frame;
 const contains = (p: Segment, s: Segment) => p.start_frame <= s.start_frame && s.end_frame <= p.end_frame;
 const live = (s: Segment) => s.review.status !== "rejected";
@@ -78,8 +88,33 @@ export function cropGuides(doc: ReviewFile, seg: Segment | null): { id: string; 
   }));
 }
 
-/** Levels that insert, merge and push; episodes and cycles carry children (plan 2026-10-11 T4). */
+/** Levels that trim, merge and push; episodes and cycles carry children (plan 2026-10-11 T4). */
 export const PUSH_LEVELS: ReadonlySet<Segment["level"]> = new Set(["subtask", "other"]);
+
+/** Deleted segments the outline leaves out while "Hide deleted" is on (investigation 2026-10-11): every deleted one,
+ *  except a deleted parent that still holds a row that stays, whose live children would otherwise vanish with it. */
+export function hiddenDeleted(doc: ReviewFile): Set<string> {
+  const kids = new Map<string, Segment[]>();
+  for (const s of doc.segments) if (s.parent_id) kids.set(s.parent_id, [...(kids.get(s.parent_id) ?? []), s]);
+  // A deleted episode parents nothing, so live subtasks inside it have no parent_id; it stays listed while it holds
+  // one, so it can still be moved and restored (plan 2026-10-12 B).
+  const strays = doc.segments.filter((s) => s.level === "subtask" && s.parent_id === null && live(s));
+  const holds = (s: Segment) => s.level === "episode" && strays.some((x) => contains(s, x));
+  const hide = (s: Segment): boolean => s.review.deleted && !holds(s) && (kids.get(s.id) ?? []).every(hide);
+  return new Set(doc.segments.filter(hide).map((s) => s.id));
+}
+
+/** A live episode with no live subtask inside, which "Add subtask" fills. A deleted episode whose subtasks lost
+ *  their parent is not one (its subtasks are still there). */
+export function emptyEpisode(doc: ReviewFile, s: Segment): boolean {
+  return s.level === "episode" && live(s) && !doc.segments.some((x) => x.level === "subtask" && live(x) && contains(s, x));
+}
+
+/** Segments with a row menu (outline row, right-click on its block): subtasks, others, and an episode with
+ *  something to offer: "Add subtask" when it is empty, "Move into Cycle N" when it can move (plan 2026-10-12 B). */
+export function hasRowMenu(doc: ReviewFile, s: Segment): boolean {
+  return PUSH_LEVELS.has(s.level) || emptyEpisode(doc, s) || moveTargets(doc, s).length > 0;
+}
 
 function siblings(doc: ReviewFile, seg: Segment): Segment[] {
   return doc.segments.filter((s) => s.id !== seg.id && live(s) && s.level === seg.level && s.parent_id === seg.parent_id);
@@ -95,6 +130,25 @@ export function prevSibling(doc: ReviewFile, seg: Segment): Segment | null {
   const earlier = siblings(doc, seg).filter((s) => s.end_frame <= seg.start_frame)
     .sort((a, b) => b.end_frame - a.end_frame || b.start_frame - a.start_frame);
   return earlier[0] ?? null;
+}
+
+/** Where an episode can move (plan 2026-10-12 B): the first episode of its cycle into the cycle just before, the
+ *  last into the cycle just after, taking any gap between the two cycles. One boundary edit on the receiving cycle,
+ *  which the server pushes into the cycle the episode leaves. Offered only where it works: a live cycle holding the
+ *  episode, a live neighbouring cycle, and frames left in the cycle it leaves. */
+export function moveTargets(doc: ReviewFile, s: Segment): { into: Segment; start: number; end: number }[] {
+  const cycle = s.level === "episode" && s.parent_id ? doc.segments.find((c) => c.id === s.parent_id) : undefined;
+  if (!cycle || cycle.level !== "cycle" || !live(cycle) || !contains(cycle, s)) return [];
+  // First and last as the outline lists them: rejected and deleted episodes count, so the episode after a rejected
+  // one is not offered a move that would carry the rejected one along.
+  const others = doc.segments.filter((e) => e.id !== s.id && e.level === "episode" && e.parent_id === cycle.id);
+  const before = prevSibling(doc, cycle), after = nextSibling(doc, cycle);
+  const out: { into: Segment; start: number; end: number }[] = [];
+  if (before && s.end_frame < cycle.end_frame && others.every((e) => e.start_frame > s.start_frame))
+    out.push({ into: before, start: before.start_frame, end: s.end_frame });
+  if (after && s.start_frame > cycle.start_frame && others.every((e) => e.end_frame < s.end_frame))
+    out.push({ into: after, start: s.start_frame, end: after.end_frame });
+  return out;
 }
 
 export interface PushPreview { start: number; end: number; neighbours: { id: string; start: number; end: number }[] }
@@ -128,7 +182,8 @@ export function editNotes(before: Snapshot, after: Snapshot, actedOn: ReadonlySe
   for (const s of after.doc.segments) {
     const old = was.get(s.id);
     if (!old || actedOn.has(s.id)) continue;
-    const label = after.view.labels[s.id] || segmentName(after.view, s);
+    // A subtask by its number ("1.2.5"); a cycle, episode or other by its name ("Cycle 2"), since "2" alone is ambiguous.
+    const label = s.level === "subtask" ? after.view.labels[s.id] || segmentName(after.view, s) : segmentName(after.view, s);
     const pending = old.review.status === "approved" && s.review.status === "pending" ? " and is pending again" : "";
     if (old.start_frame !== s.start_frame) notes.push(`${label} now starts at ${frame(s.start_frame)}${pending}`);
     else if (old.end_frame !== s.end_frame) notes.push(`${label} now ends at ${frame(s.end_frame)}${pending}`);

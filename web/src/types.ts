@@ -59,9 +59,8 @@ export type Edit =
   | { op: "comment"; id: string; text: string }
   | { op: "set_bounds"; id: string; start_frame: number; end_frame: number; push?: boolean }
   | { op: "add"; level: Level; start_frame: number; end_frame: number; text: string; idle?: boolean;
-      status?: "pending" | "approved" }
+      status?: "pending" | "approved"; trim?: boolean } // trim: take only the frames it covers from its live siblings
   | { op: "split"; id: string; at_frame: number }
-  | { op: "insert"; id: string; at_frame: number; side: "after" | "before" }
   | { op: "merge"; id: string; with_id: string }
   | { op: "delete"; id: string };
 

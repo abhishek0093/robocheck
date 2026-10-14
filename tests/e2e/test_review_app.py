@@ -1,5 +1,6 @@
 """Browser flows from the eng review test plan (2026-10-09), against the real server and web app."""
 import json
+import re
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -55,10 +56,20 @@ def test_sign_in_review_an_episode_and_save(page: Page, server):
     assert statuses[("subtask", 300)] == "pending"
 
 
-def test_selecting_a_segment_plays_only_its_padded_range(page: Page, server):
+def test_selecting_a_segment_plays_exactly_the_segment(page: Page, server):
+    """Regression (founder, 2026-10-11): a 1 s lead-in and 0.5 s run-on, dimmed in the zoom strip, made a new step
+    look like it began inside the previous one. Playback now starts on the first frame and pauses on the last."""
     open_video(page, server)
-    select_row(page, "Subtask 1.1.2")  # frames 90-180: plays 2.0 s to 6.5 s, then pauses
-    assert abs(wait_paused(page) - 6.5) <= 1 / 30 + 0.02
+    wait_paused(page)
+    page.evaluate("""() => { const v = document.querySelector('video'); window.__starts = [];
+      v.addEventListener('playing', () => window.__starts.push(v.currentTime)); }""")
+    select_row(page, "Subtask 1.1.2")  # frames 90-180
+    page.wait_for_function("() => window.__starts.length > 0")
+    paused_at = wait_paused(page)
+    assert abs(page.evaluate("window.__starts[0]") - 90.5 / 30) <= 1 / 30  # its first frame, not 1 s before
+    expect(page.locator(".fbar .fr b")).to_have_text("179")  # its last frame, not 0.5 s after
+    assert abs(paused_at - 179.5 / 30) <= 1 / 30
+    expect(page.locator(".zoom .pad")).to_have_count(0)  # no dimmed padding
 
 
 def test_second_save_on_a_stale_revision_asks_before_overwriting(browser, server):
@@ -110,8 +121,9 @@ def test_letter_keys_type_instead_of_acting_in_text_fields(page: Page, server):
 
 def test_boundary_edit_past_the_episode_is_blocked_with_the_fix(page: Page, server):
     open_video(page, server)
-    select_row(page, "Subtask 1.1.3")  # frames 180-300 end with the episode; playback stops at frame 315
+    select_row(page, "Subtask 1.1.3")  # frames 180-300 end with the episode; playback stops on frame 299
     wait_paused(page)
+    page.keyboard.press("Shift+ArrowRight")  # frame 309, past the episode's end
     page.keyboard.press("]")
     expect(page.locator(".editor .msg.err")).to_have_text("Extend Episode 1.1 first")
     expect(page.locator(".field").nth(1)).to_contain_text("300")
@@ -174,3 +186,94 @@ def test_wrong_password_keeps_the_username_and_sign_out_returns_to_sign_in(page:
     expect(page.get_by_label("Password")).to_be_visible()
     page.reload()
     expect(page.get_by_label("Password")).to_be_visible()  # the session really ended
+
+
+def test_a_key_pressed_as_the_video_appears_is_not_lost(page: Page, server):
+    """Regression (investigation 2026-10-11): the key listener was re-attached after each render, so a key pressed
+    between React showing the video and that effect running went to the old handler, which had no video yet. The
+    suite's "open, then press A" tests failed now and then because of it."""
+    sign_in(page, server)
+    page.evaluate("""() => new MutationObserver((_, obs) => {
+        const h = document.querySelector('.ehead');
+        if (h && h.textContent === 'Subtask 1.1.1') {
+          obs.disconnect();
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })); // in the same task as the render
+        }
+      }).observe(document.body, { childList: true, subtree: true, characterData: true })""")
+    page.locator(".video-item", has_text="Not started").first.click()
+    expect(page.locator(".statusline .word")).to_have_text("Approved")
+
+
+def hold_saves(page: Page) -> list:
+    """Hold every save (PUT) until the test calls .continue_() on it; other requests pass straight through."""
+    held = []
+    page.route("**/api/videos/*", lambda route: held.append(route) if route.request.method == "PUT" else route.continue_())
+    return held
+
+
+def wait_until(page: Page, ready, timeout_ms=5000):
+    for _ in range(timeout_ms // 50):
+        if ready():
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError("timed out")
+
+
+def saved_subtask(server, start: int) -> dict:
+    saved = json.loads(server.reviews.read_text())
+    return next(s for s in saved["segments"] if s["level"] == "subtask" and s["start_frame"] == start)
+
+
+def test_a_change_made_while_a_save_is_on_its_way_is_kept(page: Page, server):
+    """Regression (pre-publish review C2): the save's answer replaced the newer change in the undo history, so an
+    approval made during a slow save went back to pending and the page claimed 0 unsaved changes."""
+    open_video(page, server)
+    page.keyboard.press("a")  # approve 1.1.1
+    expect(page.get_by_text("1 unsaved change")).to_be_visible()
+    held = hold_saves(page)
+    page.keyboard.press("Control+s")
+    wait_until(page, lambda: held)
+    page.keyboard.press("j")
+    page.keyboard.press("a")  # approve 1.1.2 while the save is held
+    expect(page.locator(".ehead")).to_have_text("Subtask 1.1.2")
+    expect(page.locator(".statusline .word")).to_have_text("Approved")
+    held[0].continue_()
+    expect(page.locator(".save-status")).to_have_text("Saved")
+    expect(page.locator(".statusline .word")).to_have_text("Approved")  # 1.1.2 is still approved
+    expect(page.get_by_text("1 unsaved change")).to_be_visible()
+    assert saved_subtask(server, 0)["review"]["status"] == "approved"
+    assert saved_subtask(server, 90)["review"]["status"] == "pending"  # not in the save it was made during
+    page.keyboard.press("Control+z")
+    expect(page.locator(".statusline .word")).to_have_text("Pending")
+    expect(page.get_by_text(re.compile("unsaved change"))).to_have_count(0)  # back to the saved state
+
+
+def test_saving_again_while_a_save_is_on_its_way_sends_nothing_more(page: Page, server):
+    """Regression (pre-publish review C1): a held or repeated ⌘S sent a second save from the same revision, which
+    the server answers with a conflict against the reviewer's own first save."""
+    open_video(page, server)
+    page.keyboard.press("a")
+    expect(page.get_by_text("1 unsaved change")).to_be_visible()
+    held = hold_saves(page)
+    page.keyboard.press("Control+s")
+    wait_until(page, lambda: held)
+    page.keyboard.press("Control+s")
+    page.wait_for_timeout(300)  # time for a second request to be sent, if it is
+    assert len(held) == 1
+    held[0].continue_()
+    expect(page.locator(".save-status")).to_have_text("Saved")
+    expect(page.get_by_role("dialog")).to_have_count(0)  # no conflict dialog
+
+
+def test_cmd_s_while_typing_a_description_saves_the_typed_text(page: Page, server):
+    """Regression (pre-publish review C3): ⌘S in the description saved the text from before the typing, said
+    Saved with 0 unsaved changes, and the tab could then close without a warning."""
+    open_video(page, server)
+    page.locator("#desc").click()
+    page.keyboard.press("End")
+    page.keyboard.type(" quickly")
+    page.keyboard.press("Control+s")
+    expect(page.locator(".save-status")).to_have_text("Saved")
+    assert saved_subtask(server, 0)["text"] == "Pick up a polybag quickly"
+    expect(page.get_by_text(re.compile("unsaved change"))).to_have_count(0)
+    expect(page.locator("#desc")).to_be_focused()

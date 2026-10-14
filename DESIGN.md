@@ -142,7 +142,7 @@ components:
 - The blue selection, the blue playhead and the selected segment line up.
 - Hollow outlines show what's left, like a 5S shadow board.
 
-Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and this consultation (2026-10-09), with one independent Claude-subagent proposal. Preview: `~/.gstack/projects/egoreview/designs/design-system-20261009/preview.html`.
+Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and this consultation (2026-10-09), with one independent Claude-subagent proposal.
 
 ## Colors
 
@@ -210,10 +210,13 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - The episode close-out row reads `2.3 · 6/6 decided` with an `A` key hint. The full "Approve episode?" prompt shows in the editor when that row is selected.
 - **Stage, top to bottom:**
   - video
-  - a 32px frame bar (play/pause button, counter, frame number, key hints); a click on the video also plays or pauses, and a click on the zoom-strip ruler or a lane gap moves the playhead
+  - a 32px frame bar (play/pause button, counter, frame number, key hints); a click on the video also plays or pauses
+  - a click on the zoom-strip ruler, a lane gap or inside the selected block moves the playhead, and a drag there or on the playhead's cap scrubs it; either keeps the video playing or paused as it was; while dragging, the caps, line and counter follow the pointer
   - three 24px lanes with 4px gaps
   - a one-line lane legend
-  - a 64px zoom strip, with a 20px timecode ruler and the selected episode ±5 s
+  - a 64px zoom strip, with a 20px timecode ruler and the selected episode ±5 s; when the playhead leaves it, it turns to the next stretch with the playhead 2% in from the edge it crossed; a sideways swipe or the mouse wheel scrolls it along the video (no slide), and selecting a segment brings back its window
+  - hovering a block in the lanes or the zoom strip shows "Subtask 1.2.3 · description", the description cut at 80 characters, "Rejected:" or "Deleted:" in front when it is
+  - while the New subtask panel is open, it takes the place of the lanes, the legend and the zoom strip
 - **Header:** wordmark, video picker, progress counts, then the error count ("⚠ Errors n", amber, jumps to the next flagged segment), then unsaved count and Save on the right.
 - **Spacing:** a 4px base. Use 16px panel padding, 24px between editor sections and 8px between related controls.
 
@@ -222,7 +225,6 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 - Panels are flat tone planes separated by 1px `chrome-rule` edges (`stage-rule` on the stage).
 - Only floating things have a shadow: toasts, menus and dialogs, `0 4px 12px rgba(23, 32, 27, .16)`.
 - No glows, gradients or nested cards.
-- Dimmed zoom-strip padding is a 55% `stage-well` overlay.
 
 ## Shapes
 
@@ -239,6 +241,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - **Idle** (a label, not a status): a centred dot grid over the status shape, dots 0.9px solid fading to 1.2px on a 4px pitch; `stage-well` dots on approved blocks, `stage-ink-2` dots on pending, rejected and error blocks. No status colour, hatch or height change, so it combines with every status, with selection and with "other". Zoom-strip label "✓ 2.3.5 Idle" with the word in `stage-ink-2`; legend swatch the dots alone on `stage-lane`. Outline: a chip with a 1px dotted `ink-3` border, 2px radius, 14px `ink-2` text, and the description hidden when it is just "Idle". Editor: heading "Idle subtask 2.3.5", the chip in the status line, and "A pause, not a step: export skips it." in `ink-2`. Names: "Idle" or "Idle: <text>" on blocks, "Idle subtask 2.3.5, Approved" on outline rows.
   - **Error:** a hollow `lane-error` outline.
   - **Selected:** a 2px `accent-on-dark` outline outside the block.
+  - **Playhead cap:** a 10×8px downward pentagon in `accent-on-dark`, square-cornered, on top of the playhead line: above the first lane (the lanes' top padding is 12px for it) and in the lower 8px of the zoom ruler. Its hit box is 16×12px with a grab cursor.
   - **"Other" segments** in the cycle lane are drawn at half height.
 - **Status is never color alone.** The editor shows glyph plus word. Outline rows and zoom-strip labels show the glyph, a distinct shape per status, with the word in the row's accessible name and as a hover tooltip; the 240px outline has no room for the word (approved preview, 2026-10-09).
 
@@ -257,8 +260,32 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - **Keyboard focus:** a 2px `accent` outline.
   - **Approved and rejected rows** use `ink-2` text; a rejected row is struck through only once it is out of the way (replaced, merged, split or deleted): then it is `ink-3`, with no number and no status colour, and its accessible name ends "Deleted" when it was deleted. An uncovered rejected row can still be restored with A.
   - **Row slot:** a fixed 24px slot at the right of every row shows ✎ when edited and "⋯" on hover, on the selected row and on the focused row, so the text never reflows.
-  - **Row menu:** "⋯", a right-click, Shift+F10 or the ContextMenu key opens it on a subtask or other row (on an episode only while it has no subtasks: "Add subtask"). It floats like the video picker (`chrome-field`, 6px radius, the floating shadow), 28px items in 14px text with their key hints, Delete in `rejected` text below a rule; it flips up near the bottom. ↑/↓ move, Enter activates, Esc closes and returns focus to the row. Unavailable items stay with `aria-disabled` and a reason ("Last in Episode 1.2").
+  - **Row menu:** "⋯", a right-click, Shift+F10 or the ContextMenu key opens it on a subtask or other row, and on an episode with something to offer: "Move into Cycle 1" on the first episode of a cycle (the cycle just before) or "Move into Cycle 3" on the last (the cycle just after), and "Add subtask" on a live episode with no subtasks. Items that only apply to some rows (Restore, Move into …) appear only there; the standing items (Merge with next) stay visible but disabled, with their reason. It floats like the video picker (`chrome-field`, 6px radius, the floating shadow), 28px items in 14px text with their key hints, Delete in `rejected` text below a rule; it flips up near the bottom. ↑/↓ move, Enter activates, Esc closes and returns focus to the row. Unavailable items stay with `aria-disabled` and a reason ("Last in Episode 1.2").
   - **Error rows** show the amber ⚠ glyph.
+  - **Hide deleted:** while any deleted segment can be hidden, a 13px `ink-2` link under the chips, right-aligned,
+    reads "Hide deleted (n)" or "Show deleted (n)". Hidden deleted rows leave the outline only (the zoom strip and
+    lanes keep their thin bars); a deleted parent that still holds a visible row stays. Remembered per browser.
+- **Timeline menus:** a right-click on a block in the lanes or the zoom strip opens that segment's row menu (selected,
+  not played). A right-click or double-click between blocks opens the gap menu at the pointer, in the row menu's
+  style: "Add subtask · f1,690–f1,733 (1.43 s)" over exactly the gap (from the block before to the block after,
+  blocks of any status that are drawn full height, inside the parent) and "Mark it idle". Where the level has no
+  parent there, it offers the missing parent instead: "Add episode · f3,971–f5,558 (52.90 s)" inside a cycle with
+  no episode, "Add cycle · f…–f…" outside every cycle (the "Cycle + other" lane lists Add cycle, then Add other
+  segment and Mark it idle). Only when nothing can be added (a rejected block still drawn there) does one disabled
+  item give the reason ("No episode here; subtasks live inside episodes").
+- **New subtask panel** (plan 2026-10-11 #1): opened by Add above / below and `+`; nothing changes until Add.
+  - A chrome surface (`chrome-field`, 1px `chrome-rule` top edge, radius 0, no shadow), role="dialog", docked under
+    the frame bar. Rows: the title ("New subtask in Episode 1.2", 16/24 600) with Cancel Esc; a stage strip (the
+    zoom strip's 64px, ruler and colours) spanning the step before to the step after; the facts line ("Start
+    f1,992 · End f2,083 · 3.03 s · Cuts 1.03 s from 1.2.3"); the description input with "Add subtask ⏎"
+    (primary); a 13px key hint.
+  - In the strip, each neighbour is drawn at the span it keeps, labelled there; the part the new step takes is the
+    same block under a 55% `stage-well` dim (never a hatch: hatch means rejected). The new step is drawn as the
+    pending block it becomes plus the selection outline, labelled "New", with drag handles. Before anything is
+    marked: an `accent-on-dark` tick at a single mark and the line "Mark the new step: [ on its first frame, ]
+    after its last, or drag across the strip"; Add stays rendered with `aria-disabled` and the reason.
+  - Refusals (a neighbour would lose its last frame, an empty span) show as the amber blocked message inside the
+    panel; it stays open. While it is open, the outline and the editor are inert at 50% opacity.
   - The tree is `role=tree` / `treeitem`.
 - **Inputs:** `chrome-field` with a `chrome-edge` border, 32px high (36px on sign-in), 16px text in the editor. Frame fields are Mono with an `f` prefix in `ink-2`.
 - **Messages:** a tinted background (`error-tint`, `rejected-tint`, `approved-tint`) with the glyph and text in the status color, and the action button at the end.
@@ -295,7 +322,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 
 - **Approach:** minimal-functional. Only three motions exist (design review D9):
   - The outline scrolls the selection into view: 150ms.
-  - The zoom strip slides to the new episode's window: 180ms.
+  - The zoom strip slides to the new episode's window, or to the next stretch when the playhead leaves it: 180ms. A scroll moves it with the fingers, without the slide.
   - Toasts fade in and out: 120ms.
 - **Easing:** ease-out, `cubic-bezier(.2, .7, .3, 1)`.
 - **Reduced motion:** every motion becomes instant under `prefers-reduced-motion: reduce`.
@@ -313,6 +340,10 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 | 2026-10-09 | "Other" drawn at half height, not hatched | The hatch now means rejected |
 | 2026-10-10 | Rejected segments that nothing replaced stay full height and walkable; idle gets a dotted texture | Rejection is reversible, so a rejected segment must stay findable; idle is a label that combines with any status |
 | 2026-10-10 | Idle treatment final: centred dots, dark on approved, light elsewhere; outline chip; editor heading | Design review of the editable-decisions plan (DS-1, DS-8, DS-9), approved at its gate |
+| 2026-10-12 | An episode moves into the neighbouring cycle from its row menu ("Move into Cycle 1", only where it works); cycle and episode edges share boundaries like subtasks | The founder had to move two cycle edges in the right order to fix an episode in the wrong cycle; "don't clutter the UI" (founder, autoplan 2026-10-12) |
+| 2026-10-12 | Timeline clicks and drags move the playhead (ruler, gaps, inside the selected block, a playhead cap) and keep the play state; the zoom strip follows the playhead and scrolls sideways; hover titles carry the number | Reviewers could not reach an instant inside a long segment without replaying it, and the playhead left the zoom strip during playback (founder, autoplan 2026-10-12, keep-play-state chosen at the gate) |
+| 2026-10-11 | New steps are marked in the New subtask panel under the video; right-click or double-click a gap to fill it | The automatic 2 s cut from (approved) neighbours confused reviewers; the panel shows both neighbours and what each loses before anything changes, and uses the main video (one decoder) (founder, plan 2026-10-11, gate approved as-is) |
+| 2026-10-11 | Selecting a segment plays exactly the segment; no dimmed padding in the zoom strip | The 1 s lead-in and 0.5 s run-on (D13) made a new step look like it began inside the previous one and left the playhead in the next one (founder, 2026-10-11) |
 | 2026-10-11 | Insert, merge and delete live in a row menu and the editor's ghost grid; covered rows lose their number | Steps added from the side panels; numbers match the steps a reviewer sees; an inline row strip would shift the tree on every J/K (plan 2026-10-11 O2, T2) |
 | 2026-10-10 | Strike through only replaced rejected rows | An uncovered rejected row is still a live choice (A restores it); striking it read as gone (gate choice T-6) |
 | 2026-10-09 | Errors count in the header, not an outline chip | It doesn't fit the 240px outline |

@@ -63,7 +63,7 @@ const STATUS_RULES: [string, string][] = [
   ["Wrong as given", "R rejects it; it stays in the walk so you can fix it later."],
   ["Not a real step", "Delete (⌘⌫). It leaves the walk; A restores it."],
   ["Two steps in one", "S cuts it at the playhead. One step in two: M merges with the next."],
-  ["A step is missing", "+ at the playhead, or Add above / below."],
+  ["A step is missing", "Add above / below or + (mark it in the panel), or right-click a gap."],
   ["Nothing useful happens", "I at the playhead, or Shift+I on a rejected span. Idle is a label, not a status."],
 ];
 

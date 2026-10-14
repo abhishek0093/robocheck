@@ -8,6 +8,7 @@ import { LEVEL_NAMES, type ReviewFile, type Segment, type View } from "./types";
 export interface EditorHandle {
   focusText: () => void;
   focusComment: () => void;
+  commitText: () => void;
 }
 
 interface Props {
@@ -36,9 +37,16 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
   useEffect(() => setDraft(p.seg?.text ?? ""), [p.seg?.id, p.seg?.text]);
   useEffect(() => setComment(""), [p.seg?.id]);
 
+  /** Send the description as typed, if it changed: on blur, on Enter, and before a save (⌘S while typing). */
+  function commitText() {
+    if (p.seg && draft !== p.seg.text) p.onText(draft);
+  }
+
+  // No dependency list: the handle is rebuilt every render, so commitText always sees the current draft.
   useImperativeHandle(ref, () => ({
     focusText: () => textRef.current?.focus(),
     focusComment: () => commentRef.current?.focus(),
+    commitText,
   }));
 
   if (!p.seg) {
@@ -66,10 +74,6 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
     : s.level === "subtask" ? (parent?.review.status === "approved" ? `Exported with ${parentName}.` : `Exported once ${parentName} is approved.`)
     : s.level === "episode" ? "Its approved subtasks are exported."
     : "Checked; only subtasks are exported.";
-
-  function commitText() {
-    if (draft !== s.text) p.onText(draft);
-  }
 
   return (
     <aside className="editor" aria-label="Selected segment">
@@ -142,7 +146,8 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
           onClick={() => p.onAdd("before")} disabled={p.disabled} />
         <Ghost label="Add below" name="Add a step below" off={!structural} why="Only live subtasks and other segments"
           onClick={() => p.onAdd("after")} disabled={p.disabled} />
-        <Ghost label="Delete" keys="⌘⌫" name="Delete" off={s.review.deleted} why="Already deleted"
+        <Ghost label="Delete" keys="⌘⌫" name={s.level === "episode" ? "Delete the episode and its subtasks" : "Delete"}
+          off={s.review.deleted} why="Already deleted"
           onClick={p.onDelete} disabled={p.disabled} />
         <Ghost label="Merge next" keys="M" name="Merge with next" off={!next}
           why={structural ? `Last in ${parentName}` : "Only live subtasks and other segments"}

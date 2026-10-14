@@ -40,48 +40,124 @@ def menu(page: Page):
     return page.get_by_role("menu")
 
 
-def test_the_founders_story_add_a_missed_step_below_name_it_and_push_its_end(page: Page, server):
+def panel(page: Page):
+    return page.get_by_role("dialog")
+
+
+def facts(page: Page):
+    return panel(page).locator(".ip-facts")
+
+
+def test_the_founders_story_mark_the_missed_step_in_the_panel_and_add_it(page: Page, server):
+    """Plan 2026-10-11 #1: Add below opens the New subtask panel; nothing is cut until the reviewer marks the span,
+    and one Add (one undo step) adds the step and trims only what it covers."""
     open_video(page, server)  # Subtask 1.1.1 selected
-    wait_paused(page)
+    wait_paused(page)  # on its last frame, 89
     page.keyboard.press("Shift+F10")
-    expect(menu(page)).to_be_visible()
     expect(menu(page).get_by_role("menuitem")).to_have_text(
         ["Add subtask above", "Add subtask below", "Merge with next · 1.1.2M", "Delete⌘⌫"])
-    page.keyboard.press("ArrowDown")
-    page.keyboard.press("Enter")  # Add subtask below: 1.1.1 is 3 s long, so the new step takes its second half
-    expect(head(page)).to_have_text("Subtask 1.1.2")
-    expect(toast(page)).to_have_text(
-        "Inserted Subtask 1.1.2 · 1.1.1 now ends at f45 · 'Insert the shirt' is now 1.1.3 · ⌘Z to undo")
-    expect(page.locator("#desc")).to_be_focused()  # from the mouse/menu: name it straight away
-    page.keyboard.type("Fold the sealing and pack the bag opening")
+    menu(page).get_by_role("menuitem", name="Add subtask below").click()
+    expect(panel(page)).to_have_attribute("aria-label", "New subtask in Episode 1.1")
+    expect(facts(page)).to_have_text(re.compile("^Mark the new step"))  # 1.1.1 and 1.1.2 touch: nothing is marked
+    add = panel(page).get_by_role("button", name=re.compile("^Add subtask"))
+    expect(add).to_have_attribute("aria-disabled", "true")
+    expect(page.locator("nav.outline")).to_have_js_property("inert", True)
+    for _ in range(3):
+        page.keyboard.press("Shift+ArrowLeft")  # frame 59
+    page.keyboard.press("[")
+    for _ in range(5):
+        page.keyboard.press("Shift+ArrowRight")  # frame 109
+    page.keyboard.press("]")
+    expect(facts(page)).to_have_text(re.compile(r"Start f59\s*End f110\s*1\.70 s\s*Cuts 1\.03 s from 1\.1\.1 · 0\.67 s from 1\.1\.2"))
+    page.keyboard.press("e")
+    page.keyboard.type("Fold the sealing")
     page.keyboard.press("Enter")
-    expect(toast(page)).to_contain_text("Edited the text of Subtask 1.1.2")
-    assert frames(page) == (45, 90)
-    wait_paused(page)  # the new step played to its padded end, near frame 105, inside 1.1.3
-    page.keyboard.press("]")  # pushes "Insert the shirt" instead of refusing the overlap
-    expect(toast(page)).to_have_text(re.compile(r"^Moved Subtask 1\.1\.2 · 1\.1\.3 now starts at f\d+ · ⌘Z to undo$"))
-    start, end = frames(page)
-    assert start == 45 and 95 <= end <= 115
-    page.keyboard.press("a")
-    expect(word(page)).to_have_text("Approved")
+    expect(panel(page)).to_have_count(0)
+    expect(toast(page)).to_have_text(
+        "Added Subtask 1.1.2 · 1.1.1 now ends at f59 · 1.1.3 now starts at f110 · 'Insert the shirt' is now 1.1.3 · ⌘Z to undo")
+    expect(head(page)).to_have_text("Subtask 1.1.2")
+    expect(page.locator("#desc")).to_have_value("Fold the sealing")
+    assert frames(page) == (59, 110)
+    page.keyboard.press("Control+z")  # one undo takes back the step and both trims
+    expect(row_of(page, "Fold the sealing")).to_have_count(0)
+    select_row(page, "Subtask 1.1.1")
+    assert frames(page) == (0, 90)
 
 
-def test_plus_inserts_inside_the_selection_and_never_cuts_the_next_subtask(page: Page, server):
+def test_a_mark_that_leaves_a_neighbour_no_frame_is_refused_in_the_panel_and_esc_changes_nothing(page: Page, server):
     open_video(page, server)
-    select_row(page, "Subtask 1.1.2")  # 90-180, pauses near 195, inside 1.1.3
     wait_paused(page)
+    page.get_by_role("button", name="Add a step below").click()
+    expect(panel(page)).to_be_visible()
+    for _ in range(9):
+        page.keyboard.press("Shift+ArrowLeft")  # frame 0, 1.1.1's first frame
+    page.keyboard.press("[")
+    expect(panel(page).locator(".msg")).to_have_text("Subtask 1.1.1 must keep at least one frame; merge them instead (M)")
+    page.keyboard.press("Enter")  # nothing marked: Add says so instead of sending anything
+    expect(panel(page).locator(".msg")).to_have_text("Mark the new step first: [ on its first frame, ] after its last")
+    page.keyboard.press("Escape")
+    expect(panel(page)).to_have_count(0)
+    expect(page.get_by_text(re.compile("unsaved change"))).to_have_count(0)
+    expect(head(page)).to_have_text("Subtask 1.1.1")
+    assert frames(page) == (0, 90)
+
+
+def test_enter_on_the_panels_cancel_cancels_and_focus_returns_to_the_row(page: Page, server):
+    """Regression (pre-publish review C4): the window's Enter shortcut ran before the focused button, so Enter on
+    Cancel added the marked step. Closing the panel also left focus on nothing; it now returns to the row."""
+    open_video(page, server)
+    wait_paused(page)
+    page.get_by_role("button", name="Add a step below").click()
+    expect(panel(page)).to_be_visible()
+    for _ in range(3):
+        page.keyboard.press("Shift+ArrowLeft")
+    page.keyboard.press("[")
+    for _ in range(5):
+        page.keyboard.press("Shift+ArrowRight")
+    page.keyboard.press("]")
+    expect(facts(page)).to_have_text(re.compile(r"^Start f59"))
+    cancel = panel(page).get_by_role("button", name=re.compile("^Cancel"))
+    for _ in range(6):  # real Tab presses, so the button has :focus-visible as it would for a person
+        if cancel.evaluate("b => b === document.activeElement"):
+            break
+        page.keyboard.press("Tab")
+    expect(cancel).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(panel(page)).to_have_count(0)
+    expect(page.get_by_text(re.compile("unsaved change"))).to_have_count(0)
+    expect(page.locator(".row.selected:not(.closeout)")).to_be_focused()
+
+
+def test_space_after_clicking_a_button_with_the_mouse_still_plays(page: Page, server):
+    """Enter and Space go to a button only when it was reached with the keyboard: after a mouse click on a
+    tabbable button (here the Subtasks chip), Space keeps playing and pausing the video."""
+    open_video(page, server)
+    wait_paused(page)
+    page.get_by_role("button", name="Subtasks", exact=True).click()
+    page.keyboard.press(" ")
+    page.wait_for_function("() => !document.querySelector('video').paused")
+
+
+def test_plus_opens_the_panel_from_the_playhead_and_never_cuts_the_next_subtask(page: Page, server):
+    open_video(page, server)
+    select_row(page, "Subtask 1.1.2")  # 90-180, pauses on frame 179
+    wait_paused(page)
+    page.keyboard.press("Shift+ArrowRight")  # frame 189, inside 1.1.3
     page.keyboard.press("+")
     expect(toast(page)).to_have_text("The playhead is in Subtask 1.1.3; select it to insert there")
+    expect(panel(page)).to_have_count(0)
     for _ in range(3):
-        page.keyboard.press("Shift+ArrowLeft")  # back inside the selection, near frame 165
+        page.keyboard.press("Shift+ArrowLeft")  # back inside the selection, frame 159
     page.keyboard.press("+")
-    expect(toast(page)).to_have_text(re.compile(
-        r"^Inserted Subtask 1\.1\.3 · 1\.1\.2 now ends at f\d+ · 'Seal the bag' is now 1\.1\.4 · ⌘Z to undo$"))
-    expect(head(page)).to_have_text("Subtask 1.1.3")
-    expect(page.locator("#desc")).not_to_be_focused()  # from the keyboard: keys stay on the timeline
+    expect(facts(page)).to_have_text(re.compile(r"Start f159\s*End f180"))  # from the playhead to the end of 1.1.2
+    page.keyboard.press("Enter")
+    expect(toast(page)).to_have_text(
+        "Added Subtask 1.1.3 · 1.1.2 now ends at f159 · 'Seal the bag' is now 1.1.4 · ⌘Z to undo")
+    expect(page.locator("#desc")).to_be_focused()  # unnamed: name it next
+    page.keyboard.press("Escape")
+    expect(page.locator("#desc")).not_to_be_focused()
     page.keyboard.press("a")  # an unnamed step can't be approved
     expect(page.locator(".editor .msg.err")).to_have_text("Describe it first (E)")
-    expect(word(page)).to_have_text("Pending")
 
 
 def test_merge_with_next_and_export_one_row(page: Page, server):
@@ -172,3 +248,24 @@ def test_shift_f10_opens_no_menu_on_rows_without_one(page: Page, server):
         page.wait_for_timeout(200)
         expect(menu(page)).to_have_count(0)
 
+
+
+def test_hide_deleted_leaves_deleted_rows_out_of_the_outline_and_is_remembered(page: Page, server):
+    """Investigation 2026-10-11: deleted rows cluttered the outline; Hide deleted takes them out of the list only."""
+    open_video(page, server)
+    expect(page.get_by_role("button", name=re.compile("deleted"))).to_have_count(0)  # nothing deleted, no toggle
+    select_row(page, "Subtask 1.1.2")
+    page.keyboard.press(f"{MOD}+Backspace")
+    gone = page.locator(".row[aria-label='Subtask, Insert the shirt, Deleted']")  # 1.2.2 has the same text
+    expect(gone).to_have_count(1)
+    page.get_by_role("button", name="Hide deleted (1)").click()
+    expect(gone).to_have_count(0)
+    page.keyboard.press("Control+s")
+    expect(page.locator(".save-status")).to_have_text("Saved")
+    page.reload()
+    page.locator(".video-item", has_text="00000").click()
+    expect(head(page)).to_have_text(re.compile("^Subtask"))
+    expect(gone).to_have_count(0)  # still hidden after a reload
+    page.get_by_role("button", name="Show deleted (1)").click()
+    expect(gone).to_have_count(1)
+    assert any(s.review.deleted for s in reviews.load(server.reviews).segments)  # it never left the file

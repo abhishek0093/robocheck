@@ -1,8 +1,11 @@
 # Regressions from the 2026-10-10 investigation: collapsing the selection's episode did nothing, play/pause had
 # no button, and the playhead could only move by frame steps or by selecting a segment.
+import re
+
 import pytest
 from playwright.sync_api import Page, expect
 
+from .test_decisions import open_clip
 from .test_review_app import open_video, wait_paused
 
 pytestmark = pytest.mark.e2e
@@ -88,3 +91,16 @@ def test_space_after_stepping_past_the_end_plays_on_but_replays_at_the_end(page:
     page.keyboard.press(" ")  # at the padded end, not moved: replay from the start
     page.wait_for_timeout(200)
     assert frame_shown(page) < 30
+
+
+def test_a_segment_ending_at_frame_50_pauses_on_its_last_frame_49(page: Page, server):
+    """Regression (pre-publish review C5): the player reports frame times rounded to microseconds, which the end
+    check read as the frame before, so about one segment in three (here vid_00002's Subtask 1.1.1, [0, 50)) played
+    on and paused on the next segment's first frame; ] there then moved the end one frame late."""
+    open_clip(page, server, "00002")
+    expect(page.locator(".ehead")).to_have_text("Subtask 1.1.1")
+    wait_paused(page)
+    expect(page.locator(".fbar .fr b")).to_have_text("49")
+    page.keyboard.press("]")  # its end is already after frame 49: nothing changes
+    page.wait_for_timeout(300)
+    expect(page.get_by_text(re.compile("unsaved change"))).to_have_count(0)

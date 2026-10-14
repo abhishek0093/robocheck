@@ -14,6 +14,8 @@ pending or approved, which brings it back under the rules, so a restore that wou
 the fix. Idle marks a subtask or other segment where nothing useful happens; it is a label, not a rejection.
 """
 import json
+import os
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -111,10 +113,18 @@ def _validation_reason(err: ValidationError, data) -> str:
 
 
 def save_atomic(doc: ReviewFile, path: Path) -> None:
+    """Write the whole file or nothing: each writer has its own temp file next to path, renamed over it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(doc.model_dump_json(indent=1))
-    tmp.replace(path)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        with open(tmp, "x", encoding="utf-8") as f:  # "x": a new file with the usual permissions
+            f.write(doc.model_dump_json(indent=1))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 # ---------------------------------------------------------------- rules
@@ -323,6 +333,9 @@ def _blocked_message(code, other, seg_id, target_id, before_doc, names):
     """Turn the first new violation into a message that names the fix (design review D14)."""
     before = {s.id: s for s in before_doc.segments}
     seg = before.get(seg_id)
+    if code == "other_overlap" and seg_id != target_id and seg is not None:
+        # A cycle or episode pushed over an other segment: the other one is what is in the way (plan 2026-10-12 B).
+        return f"{names[seg_id]} ({_frames(seg)}) sits between the cycles; delete it first (⌘⌫)"
     if code in ("no_parent", "partial_parent") and seg_id != target_id and seg is not None:
         return f"{names[seg_id]} would fall outside; move it first"
     if code == "no_parent" and seg is not None and seg.parent_id:
@@ -414,7 +427,7 @@ def _restore_message(added, target_id: str, before_doc: ReviewFile, after_doc: R
     return f"{names.get(i, 'This segment')}: {describe(code, other, names, after_doc)}"
 
 
-PUSH_LEVELS = ("subtask", "other")  # levels that insert, merge and push; episodes and cycles carry children
+PUSH_LEVELS = ("subtask", "other")  # levels that trim and merge; every level pushes (plan 2026-10-12 B)
 
 
 def _sibling(doc: ReviewFile, seg: Segment, after: bool) -> Segment | None:
@@ -429,18 +442,45 @@ def _sibling(doc: ReviewFile, seg: Segment, after: bool) -> Segment | None:
 
 def _push_neighbours(doc: ReviewFile, target: Segment, start: int, end: int, names: dict, shrunk) -> None:
     """Shared boundaries: moving an edge into the next (or previous) sibling moves that sibling's touching edge,
-    as long as it keeps a frame. Moving an edge away never pulls a sibling along."""
+    as long as it keeps a frame. Moving an edge away never pulls a sibling along. Cycles and episodes share their
+    boundaries too (plan 2026-10-12 B): their children follow by containment, and one left straddling the new
+    boundary blocks the edit through the rule check."""
     nxt, prv = _sibling(doc, target, after=True), _sibling(doc, target, after=False)
+    merges = target.level in PUSH_LEVELS
+
+    def cover(n: Segment, select: str) -> str:
+        if merges:
+            return f"Would cover {names[n.id]}; {select}press M to merge them"
+        return f"Would cover {names[n.id]} completely; it must keep a frame"
+
     if nxt is not None and end > nxt.start_frame:
         if end >= nxt.end_frame:
-            raise BlockedEdit(f"Would cover {names[nxt.id]}; press M to merge them")
+            raise BlockedEdit(cover(nxt, ""))
         nxt.start_frame = end
         shrunk(nxt)
     if prv is not None and start < prv.end_frame:
         if start <= prv.start_frame:
-            raise BlockedEdit(f"Would cover {names[prv.id]}; select it and press M to merge them")
+            raise BlockedEdit(cover(prv, "select it and "))
         prv.end_frame = start
         shrunk(prv)
+
+
+def _trim_siblings(doc: ReviewFile, level: str, start: int, end: int, names: dict, user: str) -> None:
+    """Make room for a new segment over [start, end): each live segment of its level that overlaps loses only the
+    frames the new one covers (its tail, or its head). One the new segment would cover completely is refused."""
+    if level not in PUSH_LEVELS:
+        raise BlockedEdit("Only subtasks and other segments can be placed between others")
+    for s in live(doc.segments):
+        if s.level != level or not (s.start_frame < end and start < s.end_frame):
+            continue
+        if start <= s.start_frame and s.end_frame <= end:
+            raise BlockedEdit(f"Would cover {names[s.id]} completely; leave it at least one frame")
+        if s.start_frame < start:
+            s.end_frame = start
+        else:
+            s.start_frame = end
+        if s.review.status != "pending":
+            s.review.reviewer, s.review.reviewed_at = user, now()
 
 
 def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
@@ -448,12 +488,14 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
     segment already has, unchanged text or bounds) returns an unchanged copy, which the server reports as
     changed: false.
 
-    Boundary changes, adds, inserts, splits, merges and restores (rejected -> pending or approved) that would
-    add a rule violation raise BlockedEdit (D14, parent D8). Rejecting, deleting, approving a live segment, text
-    and comment edits are never blocked: rejecting an episode may leave its subtasks flagged, which is the
-    visible signal that they need a new episode. A bounds or text edit on a decided segment records the editor
-    as its reviewer, since they are the last to see its decided shape (CEO F8). An approved segment that an
-    insert or a push shortens goes back to pending: the reviewer did not look at its new shape (plan 2026-10-11 T1).
+    Boundary changes, adds, splits, merges and restores (rejected -> pending or approved) that would add a rule
+    violation raise BlockedEdit (D14, parent D8). Rejecting, deleting, approving a live segment, text and comment
+    edits are never blocked: rejecting an episode may leave its subtasks flagged, which is the visible signal that
+    they need a new episode, while deleting one deletes its subtasks too (plan 2026-10-12 #3). A bounds or text edit on a decided segment records the editor as its reviewer, since
+    they are the last to see its decided shape (CEO F8). An approved segment that a push shortens goes back to
+    pending: the reviewer did not look at its new shape (plan 2026-10-11 T1). An add with trim (the New subtask
+    panel) takes only the frames it covers from its live siblings, which keep their status: the reviewer set those
+    boundaries while looking at them (plan 2026-10-11 #1, gate choice T-A).
     """
     new = doc.model_copy(deep=True)
     segs = {s.id: s for s in new.segments}
@@ -491,8 +533,18 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
     if op == "delete":
         if target.review.status == "rejected" and target.review.deleted:
             return new
-        target.review.status, target.review.reviewer, target.review.reviewed_at = "rejected", user, now()
-        target.review.deleted = True
+        # An episode that is not real takes its steps with it (plan 2026-10-12 #3): its subtasks, as the rules see
+        # them now, plus the live subtasks it holds that have no episode (a rejected episode parents none). A
+        # subtask another live episode also holds has no parent_id either (several parents); it stays with that one.
+        assign_parents(new)
+        other_episodes = [e for e in live(new.segments) if e.level == "episode" and e.id != target.id]
+        steps = [s for s in new.segments if target.level == "episode" and s.level == "subtask" and not s.review.deleted
+                 and (s.parent_id == target.id
+                      or (s.review.status != "rejected" and s.parent_id is None and contains(target, s)
+                          and not any(contains(e, s) for e in other_episodes)))]
+        for s in [target, *steps]:
+            s.review.status, s.review.reviewer, s.review.reviewed_at = "rejected", user, now()
+            s.review.deleted = True
         refresh(new)
         return new
     if op == "set_text":
@@ -513,8 +565,8 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
     # Geometry edits and restores: compare violations before and after; block any new one.
     before = {(i, issue) for i, lst in find_issues(doc.model_copy(deep=True)).items() for issue in lst}
     names = display_names(doc)
-    # New segments that stand in for others (split pieces, a merged segment, an inserted piece) inherit their
-    # violations, so those are not new.
+    # New segments that stand in for others (split pieces, a merged segment) inherit their violations, so those
+    # are not new.
     renamed: dict[str, set[str]] = {}
     if op == "set_status":
         pass  # a restore: the status change above is the whole edit
@@ -527,7 +579,7 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
             raise BlockedEdit(f"Frames must stay between 0 and {doc.video.num_frames:,}")
         if (start, end) == (target.start_frame, target.end_frame):
             return new
-        if push and target.review.status != "rejected" and target.level in PUSH_LEVELS:
+        if push and target.review.status != "rejected":
             _push_neighbours(new, target, start, end, names, shrunk_by_editor)
         target.start_frame, target.end_frame = start, end
         decided_by_editor()
@@ -537,6 +589,7 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         idle = _field(edit, "idle", bool, False)
         status = _field(edit, "status", str, "pending")
         text = _field(edit, "text", str, "")
+        trim = _field(edit, "trim", bool, False)
         if level not in LEVEL_NAMES:
             raise BlockedEdit(f"Unknown level {level!r}")
         if idle and level not in IDLE_LEVELS:  # checked here so the model validator never answers first
@@ -545,6 +598,8 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
             raise BlockedEdit(f"Unknown status {status!r}; use pending or approved")
         if start < 0 or end <= start:
             raise BlockedEdit("The new segment needs a start before its end, inside the video")
+        if trim:
+            _trim_siblings(new, level, start, end, names, user)
         target = _human(new, level, start, end, text or ("Idle" if idle else ""), idle=idle)
         if status == "approved":
             target.review.status, target.review.reviewer, target.review.reviewed_at = status, user, now()
@@ -562,31 +617,6 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         new.segments.append(right)
         target.review.status, target.review.reviewer, target.review.reviewed_at = "rejected", user, now()
         renamed = {left.id: {target.id}, right.id: {target.id}}
-    elif op == "insert":
-        at = _field(edit, "at_frame", int)
-        side = _field(edit, "side", str, "after")
-        name = names[target.id]
-        if side not in ("after", "before"):
-            raise BlockedEdit(f"Unknown side {side!r}; use after or before")
-        if target.review.status == "rejected":
-            raise BlockedEdit("Restore it first")
-        if target.level not in PUSH_LEVELS:
-            raise BlockedEdit("Steps can only be added inside subtasks and other segments")
-        if target.end_frame - target.start_frame < 2:
-            raise BlockedEdit(f"{name} is too short to share")
-        if at == target.start_frame:
-            raise BlockedEdit(f"Move the playhead past the first frame of {name} to insert there")
-        if not target.start_frame < at < target.end_frame:
-            raise BlockedEdit(f"Move the playhead inside {name} to insert there")
-        if side == "after":
-            piece = _human(new, target.level, at, target.end_frame, "")
-            target.end_frame = at
-        else:
-            piece = _human(new, target.level, target.start_frame, at, "")
-            target.start_frame = at
-        shrunk_by_editor(target)
-        new.segments.append(piece)
-        renamed = {piece.id: {target.id}}
     elif op == "merge":
         other = segs.get(_field(edit, "with_id", str))
         if other is None:
@@ -618,7 +648,10 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
     if added:
         if op == "set_status":
             raise BlockedEdit(_restore_message(added, target.id, doc, new, names))
-        seg_id, (code, other) = sorted(added, key=lambda a: a[0] != target.id)[0]
+        # The edited segment's own issue first, and a missing or partial parent before an overlap: an episode
+        # pushed into the next cycle needs its cycle extended, which no overlap message would say.
+        parent_first = ("no_parent", "partial_parent")
+        seg_id, (code, other) = sorted(added, key=lambda a: (a[0] != target.id, a[1][0] not in parent_first))[0]
         raise BlockedEdit(_blocked_message(code, other, seg_id, target.id, doc, names))
     return new
 

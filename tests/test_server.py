@@ -1,11 +1,13 @@
 """Review server API on a temporary data folder (no real videos)."""
 import json
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from egoreview import cli
+from egoreview import cli, reviews
 from egoreview.accounts import SESSION_SECONDS, Accounts
 from egoreview.server import create_app
 
@@ -242,7 +244,7 @@ def test_save_writes_the_next_revision_atomically(env):
     assert r.status_code == 200 and r.json()["doc"]["revision"] == 1
     saved = json.loads((env.root / "reviews" / "v1.json").read_text())
     assert saved["revision"] == 1 and saved["saved_by"] == "ann" and saved["saved_at"]
-    assert not (env.root / "reviews" / "v1.json.tmp").exists()
+    assert [p.name for p in (env.root / "reviews").iterdir()] == ["v1.json"]  # no temp file left
     assert opened(client)["doc"]["revision"] == 1  # reopening loads the latest revision
     listed = signed_in(env).get("/api/videos").json()[0]
     assert listed["revision"] == 1 and listed["counts"] == opened(client)["view"]["counts"]  # counts only, same numbers
@@ -258,6 +260,46 @@ def test_second_save_on_a_stale_revision_conflicts_until_overwrite(env):
     assert r.json()["detail"]["conflict"]["revision"] == 1 and r.json()["detail"]["conflict"]["saved_by"] == "ann"
     r = bo.put("/api/videos/v1", json={"doc": doc_bo, "base_revision": 0, "overwrite": True})
     assert r.status_code == 200 and r.json()["doc"]["revision"] == 2 and r.json()["doc"]["saved_by"] == "bo"
+
+
+def test_saves_that_overlap_give_one_save_and_one_conflict_never_a_broken_file(env, monkeypatch):
+    """Regression (pre-publish review C1): two saves from the same revision at the same moment both passed the
+    revision check and wrote one shared temp file, so one got a 500 and reviews/v1.json could end up unparseable,
+    which blocks the video. Now the second waits for the first and gets the conflict naming it."""
+    real_save = reviews.save_atomic
+
+    def slow_save(doc, path):  # widen the window between the revision check and the write
+        time.sleep(0.2)
+        real_save(doc, path)
+
+    monkeypatch.setattr(reviews, "save_atomic", slow_save)
+    clients = {user: signed_in(env, user) for user in ("ann", "bo")}
+    docs = {user: opened(client)["doc"] for user, client in clients.items()}
+    for user, doc in docs.items():
+        doc["segments"][0]["text"] = f"{user}'s text"
+    results, start = {}, threading.Barrier(2)
+
+    def save(user):
+        start.wait()
+        try:
+            results[user] = clients[user].put("/api/videos/v1", json={"doc": docs[user], "base_revision": 0})
+        except Exception as err:  # a 500 surfaces here as the server's exception
+            results[user] = err
+
+    threads = [threading.Thread(target=save, args=(user,)) for user in clients]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    codes = sorted(getattr(r, "status_code", -1) for r in results.values())  # -1: the request raised
+    assert codes == [200, 409], results
+    winner = next(user for user, r in results.items() if r.status_code == 200)
+    loser = next(user for user in results if user != winner)
+    conflict = results[loser].json()["detail"]["conflict"]
+    assert conflict["revision"] == 1 and conflict["saved_by"] == winner
+    saved = json.loads((env.root / "reviews" / "v1.json").read_text())
+    assert saved["revision"] == 1 and saved["saved_by"] == winner
+    assert saved["segments"][0]["text"] == f"{winner}'s text"
 
 
 # ---------------------------------------------------------------- startup

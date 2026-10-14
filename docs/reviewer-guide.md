@@ -24,12 +24,19 @@ Every decision is reversible, and nothing is saved until you press ⌘S.
   through. Each episode ends with a close-out row ("1.2 · 3/6 decided") where you approve the episode.
 - **Middle: the video.** Under it, the frame bar (Play, timecode, frame number), three lanes (cycle and other,
   episode, subtask) for the whole video, and the zoom strip: the selected episode with 5 s either side, where you
-  can drag a segment's edges.
+  can drag a segment's edges. Hover a block in either to see its number and description ("Subtask 1.2.3 · Insert
+  the shirt into the polybag", cut at 80 characters).
+- **The zoom strip follows the playhead.** When playback (or a step) takes the playhead past the strip's edge, the
+  strip turns to the next stretch with the playhead near its left edge. Scroll it sideways (a two-finger swipe, or
+  the mouse wheel) to look anywhere in the video; while the playhead is out of view, playback leaves it where you
+  scrolled. Selecting a segment brings back that segment's stretch.
 - **Right: the editor.** The selected segment: its status, frames, description, the Approve and Reject buttons,
   six smaller buttons (Add above, Add below, Delete, Merge next, Pending, Span idle) and comments.
 
-Selecting a segment plays it from 1 s before its start to 0.5 s after its end, then pauses. Space plays or
-pauses; at the end it replays the segment.
+Selecting a segment plays exactly that segment: it starts on the segment's first frame and pauses on its last
+frame. Space plays or pauses; at the end it replays the segment. To see what comes after the end, press → (one
+frame) or move the playhead past the end and press Space to play on. After you change the segment's start or end,
+the next Space replays it with the new start and end.
 
 ## Statuses and what they mean
 
@@ -57,7 +64,7 @@ breaks a rule, for example a subtask that sits outside every episode; the editor
 | The step does not exist | Delete, ⌘⌫ |
 | One predicted step is really two | S at the boundary, or Add above / below |
 | Two predicted steps are really one | M (merge with next) |
-| A step is missing | Add above / below, or `+` at the playhead |
+| A step is missing | Add above / below (the New subtask panel), `+` at the playhead, or right-click a gap |
 | Nothing useful happens | I at the playhead (or Shift+I on a rejected span) |
 
 ## The basic loop
@@ -71,18 +78,43 @@ breaks a rule, for example a subtask that sits outside every episode; the editor
 
 ## Fixing a span
 
-- Move the playhead: ← and → step one frame, Shift+← and Shift+→ ten. Click the zoom strip's time ruler, or a
-  lane between blocks, to jump.
+- Move the playhead: ← and → step one frame, Shift+← and Shift+→ ten. To jump, click the zoom strip's time ruler,
+  a lane between blocks, or inside the selected block (lanes or zoom strip); drag on any of them, or drag the
+  playhead's cap (the small triangle above the lanes and in the zoom ruler), to scrub while the video shows the
+  frame under the pointer. A jump keeps the video playing if it was playing and paused if it was paused. A click on
+  another block selects it and plays it from its start. With an episode or a cycle selected, the zoom strip shows its
+  children, so use its ruler for precise jumps.
 - `[` sets the start to the frame on screen. `]` sets the end to just after the frame on screen, so the frame you
   see is the last frame of the segment.
-- Or drag a segment's edge in the zoom strip.
-- **Neighbours move with you.** Subtasks share boundaries: moving an edge into the next (or previous) subtask
-  pushes that subtask's edge along, and the zoom strip shows it while you drag. A neighbour always keeps at least
+- Or drag a segment's edge in the zoom strip. While you drag, the video shows the frame at that edge: the first
+  frame of the segment for its start, the last frame for its end.
+- **Neighbours move with you.** Segments share boundaries: moving an edge into the next (or previous) subtask,
+  episode or cycle pushes that one's edge along. For subtasks the zoom strip shows it while you drag; for episodes
+  and cycles the toast names the edge that moved ("Cycle 2 now starts at f7,206").
+  Episodes and subtasks inside follow the boundary; one that would end up split across it stops the edit and is
+  named ("Episode 2.1 would fall outside; move it first"). A neighbour always keeps at least
   one frame; if you would cover it completely, you are asked to merge instead. Moving an edge away never pulls the
   neighbour along; it leaves a gap.
 - If a pushed neighbour was approved, it goes back to pending (you have not seen its new span); the toast says so.
+  For an episode that means its approved subtasks leave the export until you approve the episode again.
 - A subtask cannot leave its episode. "Extend Episode 1.2 first" means: select the episode, move its edge, then
   try again.
+
+## An episode in the wrong cycle
+
+The first episode of a cycle can move into the cycle just before it, and the last one into the cycle just after:
+right-click the episode's row (or its block, or select it and press Shift+F10) and choose **Move into Cycle 1**.
+The receiving cycle's edge moves to the episode's edge, taking any gap between the two cycles, and the other cycle
+starts (or ends) there instead. The item only appears on an episode that can move.
+
+Example: Cycle 2's first episode (f5,708–f7,206) belongs to Cycle 1, and you had deleted it. Right-click its struck
+row, choose Move into Cycle 1 ("Moved the deleted episode into Cycle 1 · Cycle 2 now starts at f7,206 · A restores
+it"), then press A: it is restored as Episode 1.6 and its subtasks become 1.6.1, 1.6.2 and so on. Press Enter to go
+into its subtasks and approve them with J and A. ⌘Z undoes each step.
+
+If something sits between the two cycles, the move stops and says so ("Other 2 (frames 5,600 to 5,649) sits
+between the cycles; delete it first (⌘⌫)"). You can also do it by hand: select Cycle 1 and move its end into
+Cycle 2 with `]` or its edge; Cycle 2's start moves along.
 
 ## Fixing a description
 
@@ -96,25 +128,48 @@ dispenser", the worker folds the sealing and packs the bag opening. The model mi
 
 **With the mouse:**
 1. Click Subtask 1.2.3 (the step the missing one follows).
-2. In the editor, click **Add below** (or open the row's menu with "⋯" or a right-click and choose
-   **Add subtask below**). A new subtask takes the last 2 s of 1.2.3 (half of it, if 1.2.3 is shorter than 4 s).
-   It becomes 1.2.4, and the steps after it are renumbered (the toast names the first one).
-3. The description box is ready: type "Fold the sealing and pack the bag opening" and press Enter.
-4. Watch it, then fix its edges: `[` on its first frame (this pushes 1.2.3's end back) and `]` on its last frame
-   (this pushes the next step's start).
-5. Check 1.2.3 again (it is pending again if it was approved and got shorter), then approve both.
+2. In the editor, click **Add below** (or open the row's menu with "⋯", a right-click on the row or on its block in
+   the timeline, and choose **Add subtask below**). The **New subtask panel** opens under the video, in place of
+   the lanes and the zoom strip. Its strip shows 1.2.3 and 1.2.4. Nothing has changed yet: if the two touch,
+   nothing is marked; if there is a gap between them, the gap is marked.
+3. Mark the new step. Move the playhead (← → step, Space plays) to where the missing step starts and press `[`;
+   move to its last frame and press `]`. Or drag across the panel's strip, and drag the new block's edges to
+   adjust it; the video shows the frame under the pointer. The panel says what will change: "Start f1,992 · End
+   f2,083 · 3.03 s · Cuts 1.03 s from 1.2.3 · 1.80 s from 1.2.4", with those parts dimmed. Space plays the marked
+   step.
+4. Press E (or click the box), type "Fold the sealing and pack the bag opening", and press Enter (or click
+   **Add subtask**).
+5. The new step becomes 1.2.4 and plays; 1.2.3 now ends where it starts and the old 1.2.4 (now 1.2.5) starts
+   where it ends. Both keep their status: you set those boundaries while looking at them. The toast names every
+   change, and one ⌘Z takes it all back.
 
-Use **Add above** when the missing step comes before the selected one.
+Use **Add above** when the missing step comes before the selected one. Esc closes the panel without changing
+anything. A mark that would leave a neighbour without a frame is refused in the panel ("Subtask 1.2.3 must keep
+at least one frame; merge them instead (M)"). If the new step sits inside one neighbour, the rest of that
+neighbour after it is left without a step, and the panel says so before you add it.
 
 **With the keyboard:** select 1.2.3, move the playhead to where the missing step starts (inside 1.2.3), press
-`+`. The new step runs from the playhead to the end of 1.2.3, and 1.2.3 now ends at the playhead. Your keys stay
-on the timeline, so you can step to the missing step's end and press `]` right away; press E to name it.
+`+`. The panel opens with the step marked from the playhead to the end of 1.2.3. Step to the missing step's last
+frame and press `]`, E to name it, then Enter.
 
-`+` only cuts the selected segment. If the playhead is inside a different subtask (playback stops 0.5 s past the
-end, which is usually inside the next one), it tells you to select that one first. In a gap between segments, `+`
-adds a 2 s segment there.
+`+` only starts inside the selected segment. If the playhead is inside a different subtask (say you stepped past
+the end), it tells you to select that one first. In a gap between segments, `+` opens the panel with the whole gap
+marked.
 
-An episode with no subtasks: open its row menu and choose **Add subtask**.
+**An empty stretch of the timeline:** right-click (two-finger click on a trackpad) or double-click the gap in the
+zoom strip or the subtask lane. The menu offers **Add subtask · f1,690–f1,733 (1.43 s)**, which covers the gap
+exactly, from the end of the block before it (approved or not) to the start of the next one, inside that episode;
+and **Mark it idle**.
+
+**A stretch with no episode (or no cycle):** the same click offers what is missing. Inside a cycle where no
+episode covers that time, it offers **Add episode · f3,971–f5,558 (52.90 s)**, from the episode before to the
+next one (or the cycle's edge). Add it, type the task name (the description box is ready), press Enter, then
+right-click inside it: **Add subtask** now covers the whole new episode, and `+` or Add below split it further.
+Outside every cycle it offers **Add cycle**; the "Cycle + other" lane also offers **Add other segment** and
+**Mark it idle** there. With the keyboard: press 2 (Episodes) or 1 (Cycles), put the playhead in the empty stretch
+and press `+`.
+
+An episode with no subtasks: open its row menu and choose **Add subtask**; it covers the whole episode.
 
 ## Two steps predicted as one: split
 
@@ -139,8 +194,15 @@ The segment stays in the file, marked deleted: it is struck through in the outli
 bar, skipped by J and K, and never exported. The selection moves on to the next item. ⌘Z undoes it; or select the
 deleted row later and press A to restore it.
 
-Deleting an episode leaves its subtasks without an episode (the toast says how many); they are flagged until you
-move them into one or delete them too.
+To free up the outline, click **Hide deleted (n)** under the Cycles / Episodes / Subtasks chips: deleted rows leave
+the list (they stay in the file, for model scoring, and ⌘Z still works). **Show deleted (n)** brings them back, for
+example to restore one. The choice is remembered in this browser. A deleted episode that still holds subtasks stays
+listed, so its subtasks don't disappear with it.
+
+Deleting an episode deletes its subtasks with it, in one step: "Deleted Episode 1.2 and its 3 subtasks". ⌘Z
+brings them all back. Pressing A on the deleted episode later restores the episode alone: its subtasks stay deleted,
+and U on each one restores it as pending. To redraw an episode's boundaries rather than remove it, reject it (R)
+instead: its subtasks stay, ready to move into the neighbouring episode. Deleting a cycle keeps its episodes.
 
 **Delete or reject?** Reject (R) means "wrong as given": the segment stays in the walk so you can fix it later,
 and the editor reminds you that ⌘⌫ deletes it. Delete means "not a real step". If you rejected a segment you
@@ -188,10 +250,11 @@ Press C, type, Enter. Comments are kept with the segment and saved with the file
 | E / C | Edit description / add a comment |
 | `[` / `]` | Start / end to the playhead (pushes a touching neighbour) |
 | ← / → | One frame (Shift: ten) |
-| `+` | New step at the playhead inside the selection |
+| `+` | New step from the playhead: opens the New subtask panel |
+| `[` `]` Enter Esc | In the panel: mark the start / end, add, cancel |
 | S | Split the selection at the playhead |
 | M | Merge with the next segment |
-| ⌘⌫ | Delete |
+| ⌘⌫ | Delete (an episode goes with its subtasks) |
 | I / Shift+I | Idle at the playhead / over a rejected span |
 | Shift+F10 | The selected row's menu |
 | Enter / Esc | Into the first child / up to the parent |

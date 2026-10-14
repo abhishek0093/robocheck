@@ -1,9 +1,10 @@
 // Frame and time math. Videos are constant frame rate from 0 (checked by make frames, eng D10/D12),
 // so frame i covers [i/fps, (i+1)/fps).
 
-/** The frame shown at media time t (seconds). The epsilon absorbs float error such as 0.1 * 30. */
+/** The frame shown at media time t (seconds). The tolerance absorbs float error such as 0.1 * 30 and the player's
+ *  frame times, which requestVideoFrameCallback rounds to whole microseconds (up to 1.5e-5 of a frame at 30 fps). */
 export function frameAt(t: number, fps: number): number {
-  return Math.max(0, Math.floor(t * fps + 1e-6));
+  return Math.max(0, Math.floor(t * fps + 1e-3));
 }
 
 /** Seek target for a frame: its middle, so rounding in the player never shows the previous frame. */
@@ -11,12 +12,11 @@ export function timeOf(frame: number, fps: number): number {
   return (frame + 0.5) / fps;
 }
 
-/** Segment playback range in seconds: 1.0 s before to 0.5 s after, clamped to the video (design D13). */
-export function playRange(startFrame: number, endFrame: number, fps: number, numFrames: number) {
-  return {
-    from: Math.max(0, startFrame / fps - 1),
-    to: Math.min(numFrames / fps, endFrame / fps + 0.5),
-  };
+/** Segment playback in seconds: exactly the segment, from its first frame to its last (the end is exclusive), so
+ *  playback starts the moment the step starts and pauses on the step's own last frame (2026-10-11, replacing the
+ *  1 s lead-in and 0.5 s run-on of design D13, which made a new step look like it began inside the previous one). */
+export function playRange(startFrame: number, endFrame: number, fps: number) {
+  return { from: timeOf(startFrame, fps), to: timeOf(endFrame - 1, fps) };
 }
 
 /** "00:04:56.03" split into the dimmed leading zeros and the rest (DESIGN.md: dim, never remove). */

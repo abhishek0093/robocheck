@@ -78,6 +78,18 @@
 **Priority:** P3
 **Depends on:** None
 
+### Restore a deleted episode with its subtasks
+
+**What:** A on a deleted episode also restores the subtasks that were deleted with it, but not ones deleted one by one before.
+
+**Why:** Deleting an episode now deletes its subtasks in the same edit (plan 2026-10-12 #3). ⌘Z undoes it within the session, but after a save and reload, restoring the episode leaves its subtasks deleted, and the reviewer restores each one with U.
+
+**Context:** The reviews file does not record which subtasks went with the episode. It needs a field such as `review.deleted_with: <episode id>`, set by the cascade in `reviews.apply_edit` and read by the restore. Decide alongside "Per-segment status history", which would record the same thing. Trigger: reviewers restore deleted episodes after reloading.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Prediction ghost layer with copy-to-labels
 
 **What:** Show the model's original segments as a read-only ghost layer under the reviewed ones, with a "copy to labels" action, instead of restoring a rejected prediction in place.
@@ -138,13 +150,35 @@
 **Priority:** P3
 **Depends on:** `egoreview report` and one real model run
 
+## Known issues (pre-publish review, 2026-10-14)
+
+- `egoreview/server.py:106`: save trusts the page's `video.fps` (0 crashes export); take fps from the metadata, reject non-finite numbers.
+- `egoreview/models.py:110`: duplicate segment ids are accepted; reject them in a `ReviewFile` validator.
+- `egoreview/reviews.py:312`: an id like `h²` makes every add 500; validate ids as `^[a-z][0-9]+$`.
+- `egoreview/server.py:94`: a prediction's `video_id` is not checked against the video opened; refuse a mismatch.
+- `egoreview/server.py:133`: one bad metadata JSON makes `/api/videos` 500 and the list silently empty; set that video's `problem`.
+- `egoreview/cli.py:125`: export trusts stored `validation_error`/`parent_id`; call `reviews.refresh(doc)` first.
+- `egoreview/reviews.py:537`: an approved step's text can be emptied (blank training row); block it.
+- `egoreview/server.py:46`: no Host-header check (DNS rebinding); add `TrustedHostMiddleware` for 127.0.0.1 and localhost.
+- `Makefile:32`: `ls-start` listens on 0.0.0.0 and puts the password in argv; add `--internal-host 127.0.0.1`, pass secrets by env.
+- `web/src/editQueue.ts:51`: an edit in flight while switching video lands in the new video; drop answers from an older generation.
+- `web/src/Review.tsx:331`: the New subtask panel sticks on "Adding…" when the queue is stopped; set busy only once queued.
+- `web/src/blocks.ts:160`: the drag preview doesn't push cycle and episode neighbours like the server; preview every level.
+- `web/src/nav.ts:197`: the panel for an other segment can span a cycle; clamp it to `room()`.
+- `egoreview/reviews.py:328`: "sits between the cycles" shows for any other-segment overlap; reword it.
+- `web/src/Review.tsx:237`: undoing an add leaves the selection on a removed id; delete outside the walk (`:141`) jumps to the first item.
+- `web/src/main.tsx:30`: Sign out drops unsaved work without asking; show the leave prompt.
+- `web/src/Editor.tsx:102`: a merged segment says "split from"; the `+` toast (`Review.tsx:525`) reads "Added a episode at frame N".
+- Stale docs and comments: `docs/reviewer-guide.md:96,110`, `README.md:72`, `web/src/Outline.tsx:102`, `web/src/nav.ts:129`, `tests/e2e/test_stage_controls.py` ("padded end").
+- Exact-frame e2e asserts can flake: `tests/e2e/test_timeline_edits.py:116,139`, `tests/e2e/test_scrub.py:96`; allow ±1 frame or poll.
+
 ## Infrastructure
 
 ### Getting started without `.env`
 
-**What:** A conda env create command in the README, and `-include .env` in the Makefile so `make test` runs before `.env` exists.
+**What:** A conda env create command in the README. (`-include .env` in the Makefile is done: `make test` runs before `.env` exists.)
 
-**Why:** A new contributor's first `make test` should not fail on a missing file.
+**Why:** A new contributor should get the `egoreview` env in one step.
 
 **Context:** DX-17 (2026-10-10).
 

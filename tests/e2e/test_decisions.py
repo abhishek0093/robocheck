@@ -34,8 +34,9 @@ def zoom_block(page: Page, label: str):
 
 
 def zoom_block_of(page: Page, text: str):
-    """By description: a covered segment has no number (plan 2026-10-11 T2)."""
-    return page.locator(f".zblk[title='{text}']")
+    """By description, the end of its hover title ("Subtask 1.1.2 · Rejected: Insert the shirt"): a covered segment
+    has no number (plan 2026-10-11 T2)."""
+    return page.locator(f".zblk[title$=': {text}'], .zblk[title$=' · {text}']")
 
 
 def row_of(page: Page, text: str):
@@ -72,8 +73,9 @@ def test_a_rejected_subtask_can_be_found_cropped_and_restored_and_then_exports(p
     row = row_of(page, "Insert the shirt")
     expect(row).not_to_have_class(re.compile(r"\bcovered\b"))  # not struck through: it can still come back
 
-    select_row(page, "Subtask 1.1.1")  # plays 0-90, pauses near frame 105
+    select_row(page, "Subtask 1.1.1")  # plays 0-90, pauses on frame 89
     wait_paused(page)
+    page.keyboard.press("Shift+ArrowRight")  # frame 99, inside the rejected 1.1.2
     expect(zoom_block_of(page, "Insert the shirt")).to_have_class(re.compile(r"\bfull\b"))  # nothing replaced it
     assert zoom_block_of(page, "Insert the shirt").bounding_box()["height"] >= 30
     page.keyboard.press("]")  # 1.1.1 now runs over the rejected one, which becomes a thin bar
@@ -83,7 +85,7 @@ def test_a_rejected_subtask_can_be_found_cropped_and_restored_and_then_exports(p
     expect(row).to_have_attribute("aria-label", re.compile(r"^Subtask, Insert the shirt, Rejected"))  # no number
 
     row.click()
-    wait_paused(page)  # its padded end, near frame 195
+    wait_paused(page)  # its last frame, 179
     expect(page.locator(".statusline")).to_contain_text("overlaps Subtask 1.1.1")
     expect(page.locator(".zguide")).to_have_count(1)  # the crop guide over the shared frames
     page.keyboard.press("a")
@@ -91,8 +93,8 @@ def test_a_rejected_subtask_can_be_found_cropped_and_restored_and_then_exports(p
         r"^Would overlap Subtask 1\.1\.1, whose last frame is \d+; start this one at frame \d+ or later "
         r"\(\[ on frame \d+\)$"))
     expect(word(page)).to_have_text("Rejected")
-    for _ in range(7):
-        page.keyboard.press("Shift+ArrowLeft")  # near frame 125, past 1.1.1's new end
+    for _ in range(6):
+        page.keyboard.press("Shift+ArrowLeft")  # frame 119, past 1.1.1's new end (frame 99)
     page.keyboard.press("[")
     expect(toast(page)).to_contain_text("Moved Subtask 1.1.2")
     expect(page.locator(".zguide")).to_have_count(0)  # cropped clear
@@ -162,7 +164,8 @@ def test_a_double_a_on_a_rejected_segment_is_one_change(page: Page, server):
 def test_idle_goes_in_the_episode_at_the_playhead_or_outside_cycles_but_not_in_a_cycle_gap(page: Page, server):
     open_clip(page, server, "00002")
     expect(head(page)).to_have_text("Subtask 1.1.1")
-    wait_paused(page)  # 0-50 played to its padded end, frame 65: the gap inside Episode 1.1
+    wait_paused(page)  # 0-50 played to its last frame, 49
+    page.keyboard.press("Shift+ArrowRight")  # frame 59: the gap inside Episode 1.1
     page.keyboard.press("i")
     expect(head(page)).to_have_text("Idle subtask 1.1.2")  # the new idle subtask
     expect(word(page)).to_have_text("Approved")
@@ -183,14 +186,16 @@ def test_idle_goes_in_the_episode_at_the_playhead_or_outside_cycles_but_not_in_a
         assert rgb in block.evaluate("el => getComputedStyle(el, '::after').backgroundImage")
     expect(page.locator(".legend")).to_contain_text("Idle")
 
-    select_row(page, "Subtask 1.1.3")  # 80-120, pauses at frame 135: inside the cycle, between its episodes
+    select_row(page, "Subtask 1.1.3")  # 80-120, pauses on frame 119
     wait_paused(page)
+    page.keyboard.press("Shift+ArrowRight")  # frame 129: inside the cycle, between its episodes
     page.keyboard.press("i")
     expect(toast(page)).to_have_text("Nothing to mark: time between episodes already counts as no task")
     expect(page.locator(".editor .msg.err")).to_have_count(0)  # a playhead refusal is not about the selection
 
-    select_row(page, "Subtask 1.2.1")  # 180-300, pauses at frame 315: after every cycle
+    select_row(page, "Subtask 1.2.1")  # 180-300, pauses on frame 299
     wait_paused(page)
+    page.keyboard.press("Shift+ArrowRight")  # frame 309: after every cycle
     page.keyboard.press("i")
     expect(head(page)).to_have_text("Idle other 1")
     expect(page.locator(".statusline .idle-tag")).to_have_text("Idle")
@@ -203,6 +208,8 @@ def test_mark_this_span_idle_takes_a_rejected_predictions_frames_while_i_stays_a
     page.keyboard.press("Shift+I")  # only a rejected span converts
     expect(page.locator(".editor .msg.err")).to_have_text("Reject it first; then Shift+I marks its span idle")
     page.keyboard.press("r")
+    page.keyboard.press("ArrowRight")  # off its last frame (49) into the gap, so the idle step leaves 1.1.1 alone
+    expect(page.locator(".fbar .fr b")).to_have_text("50")
     at = shown_frame(page)
     page.keyboard.press("i")  # a rejected selection doesn't change what I does (ENG-7)
     expect(head(page)).to_have_text(re.compile("^Idle subtask"))
@@ -237,8 +244,9 @@ def test_the_empty_outline_marks_idle_at_the_playhead(page: Page, server):
 
 def test_a_refused_add_at_the_playhead_shows_in_the_toast(page: Page, server):
     open_video(page, server)
-    wait_paused(page)  # Subtask 1.1.1 (0-90) paused near frame 105, inside Subtask 1.1.2
-    page.keyboard.press("+")  # never cuts the next subtask the padded playback left the playhead in (plan C1)
+    wait_paused(page)  # Subtask 1.1.1 (0-90) paused on frame 89
+    page.keyboard.press("Shift+ArrowRight")  # frame 99, inside Subtask 1.1.2
+    page.keyboard.press("+")  # never cuts a subtask other than the selection (plan C1)
     expect(toast(page)).to_have_text("The playhead is in Subtask 1.1.2; select it to insert there")
     expect(page.locator(".editor .msg.err")).to_have_count(0)
 

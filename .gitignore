@@ -4,12 +4,14 @@ egocentric_sample/
 *.mp4.part
 # Local runtime state and secrets
 .env
+.env.*
+!.env.example
 ls-data/
 .gstack/
 __pycache__/
 .pytest_cache/
 # Review app: accounts database, built web app, dependencies, exports, interrupted saves
-app.db
+app.db*
 web/node_modules/
 web/dist/
 exports/

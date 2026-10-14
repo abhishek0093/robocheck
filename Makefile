@@ -1,6 +1,6 @@
 # All commands run in the egoreview conda env. Settings come from .env (copy .env.example).
 ENV := conda run --no-capture-output -n egoreview
-include .env
+-include .env
 export
 
 .PHONY: install test test-e2e frames review export ls-start ls-setup

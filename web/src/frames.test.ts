@@ -14,14 +14,27 @@ describe("frame math", () => {
     expect(frameAt(1.1, 30)).toBe(33);
   });
 
+  it("reads each frame's start time as the player reports it, in whole microseconds", () => {
+    // Regression (pre-publish review C5): requestVideoFrameCallback's mediaTime is rounded to microseconds, so
+    // frame 49 arrives as 1.633333 s, just under 49/30; reading it as frame 48 let a [0, 50) segment play on to 50.
+    const wrong: number[] = [];
+    for (let i = 0; i <= 20000; i++) {
+      if (frameAt(Math.round((i / 30) * 1e6) / 1e6, 30) !== i || frameAt(timeOf(i, 30), 30) !== i) wrong.push(i);
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it("seeks to the middle of a frame so the round trip is exact", () => {
     for (const i of [0, 7, 8881, 35998]) expect(frameAt(timeOf(i, 30), 30)).toBe(i);
   });
 
-  it("pads playback 1 s before and 0.5 s after, clamped to the video", () => {
-    expect(playRange(300, 600, 30, 35999)).toEqual({ from: 9, to: 20.5 });
-    expect(playRange(0, 15, 30, 35999)).toEqual({ from: 0, to: 1 });
-    expect(playRange(35900, 35999, 30, 35999).to).toBeCloseTo(35999 / 30);
+  it("plays exactly the segment, from its first frame to its last", () => {
+    // Exactly the segment: it starts on its first frame and pauses on its last (the end is exclusive).
+    for (const [start, end] of [[300, 600], [0, 15], [35900, 35999], [42, 43]]) {
+      const r = playRange(start, end, 30);
+      expect(frameAt(r.from, 30)).toBe(start);
+      expect(frameAt(r.to, 30)).toBe(end - 1);
+    }
   });
 
   it("dims leading zeros but always keeps the last seconds digit", () => {

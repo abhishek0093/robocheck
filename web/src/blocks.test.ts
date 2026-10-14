@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { blockClass, blockTitle, cropGuides, editNotes, nextSibling, paintOrder, prevSibling, pushPreview, restoreHint,
-  segmentName, zoomBlockKind } from "./blocks";
+import { blockClass, blockTitle, cropGuides, editNotes, hiddenDeleted, hoverTitle, moveTargets, nextSibling, paintOrder,
+  prevSibling, pushPreview, restoreHint, segmentName, zoomBlockKind } from "./blocks";
 import type { ReviewFile, Segment, Status, View } from "./types";
 
 function seg(id: string, start: number, status: Status = "pending", extra: Partial<Segment> = {}): Segment {
@@ -24,6 +24,30 @@ describe("block classes", () => {
     expect(blockTitle(seg("x", 0, "approved", { idle: true, text: "Idle" }))).toBe("Idle");
     expect(blockTitle(seg("x", 0, "approved", { idle: true, text: "waiting for tape" }))).toBe("Idle: waiting for tape");
     expect(blockTitle(seg("x", 0))).toBe("x");
+  });
+});
+
+describe("hover text (plan 2026-10-12 #2)", () => {
+  const view = { labels: { a: "1.2.3", o: "2", g: "" }, covered: ["g"] } as unknown as View;
+
+  it("names the segment by its number, then its description", () => {
+    expect(hoverTitle(view, seg("a", 0, "pending", { text: "Insert the shirt into the polybag" })))
+      .toBe("Subtask 1.2.3 · Insert the shirt into the polybag");
+    expect(hoverTitle(view, seg("o", 0, "approved", { level: "other", idle: true, text: "Idle" }))).toBe("Other 2 · Idle");
+    expect(hoverTitle(view, seg("a", 0, "pending", { text: "" }))).toBe("Subtask 1.2.3 · No description");
+  });
+
+  it("cuts the description, prefix included, at 80 characters", () => {
+    const exact = "x".repeat(80);
+    expect(hoverTitle(view, seg("a", 0, "pending", { text: exact }))).toBe(`Subtask 1.2.3 · ${exact}`);
+    expect(hoverTitle(view, seg("a", 0, "pending", { text: `${exact}y` }))).toBe(`Subtask 1.2.3 · ${"x".repeat(79)}…`);
+    expect(hoverTitle(view, seg("a", 0, "rejected", { text: exact }))).toBe(`Subtask 1.2.3 · Rejected: ${"x".repeat(69)}…`);
+  });
+
+  it("marks rejected and deleted blocks; a covered one has no number", () => {
+    expect(hoverTitle(view, seg("a", 0, "rejected", { text: "Insert the shirt" }))).toBe("Subtask 1.2.3 · Rejected: Insert the shirt");
+    const gone = seg("g", 0, "rejected", { text: "Insert the shirt", review: { ...seg("g", 0).review, status: "rejected", deleted: true } });
+    expect(hoverTitle(view, gone)).toBe("Subtask · Deleted: Insert the shirt");
   });
 });
 
@@ -70,7 +94,6 @@ describe("names, restore hints and the crop guide", () => {
 
   // Regression: ISSUE-001 — a rejected subtask outside every live episode said "A restores it", and A was refused
   // Found by /qa on 2026-10-11
-  // Report: .gstack/qa-reports/run-20261011T053759Z/qa-report-127.0.0.1-2026-10-11.md
   it("names the episode a subtask needs before A can restore it", () => {
     const old = seg("old", 0, "rejected");
     const named = viewOf({ old: "–.1", e: "1.1" });
@@ -137,5 +160,76 @@ describe("siblings, push preview and edit notes", () => {
     const merged = seg("m", 0, "pending", { review: { ...old.review, status: "pending", derived_from: ["old", "x"] } });
     expect(restoreHint(docOf(old, merged), { labels: { m: "1.2.3" }, covered: [] } as unknown as View, old))
       .toBe("Rejected · merged into 1.2.3");
+  });
+});
+
+describe("hiding deleted rows (investigation 2026-10-11)", () => {
+  const deleted = (id: string, start: number, extra: Partial<Segment> = {}) => {
+    const s = seg(id, start, "rejected", extra);
+    return { ...s, review: { ...s.review, deleted: true } };
+  };
+  const doc = (segments: Segment[]): ReviewFile => ({
+    video: { video_id: "v", fps: 30, num_frames: 3000 }, prediction_set: null, revision: 0, saved_at: null, saved_by: null, segments,
+  });
+
+  it("hides deleted segments, but never a deleted parent that still holds a row someone can see", () => {
+    const segs = [
+      seg("ep", 0, "pending", { level: "episode", end_frame: 900 }),
+      deleted("gone", 0, { parent_id: "ep" }),
+      seg("kept", 100, "rejected", { parent_id: "ep" }), // rejected, not deleted: still a live choice
+      deleted("old-ep", 1000, { level: "episode", end_frame: 1500 }),
+      seg("orphan", 1000, "pending", { parent_id: "old-ep" }),
+      deleted("empty-ep", 2000, { level: "episode", end_frame: 2500 }),
+      deleted("inside", 2000, { parent_id: "empty-ep" }),
+    ];
+    expect([...hiddenDeleted(doc(segs))].sort()).toEqual(["empty-ep", "gone", "inside"]);
+  });
+
+  it("keeps a deleted episode that still holds live subtasks with no episode (plan 2026-10-12 B)", () => {
+    // A deleted episode parents nothing, so the live subtasks inside it have no parent_id.
+    const segs = [deleted("held", 0, { level: "episode", end_frame: 500 }), seg("stray", 100)];
+    expect([...hiddenDeleted(doc(segs))]).toEqual([]);
+    expect([...hiddenDeleted(doc([segs[0], deleted("stray", 100)]))].sort()).toEqual(["held", "stray"]);
+  });
+});
+
+describe("moving an episode into the neighbouring cycle (plan 2026-10-12 B)", () => {
+  const cyc = (id: string, start: number, end: number, status: Status = "pending") =>
+    seg(id, start, status, { level: "cycle", end_frame: end });
+  const ep = (id: string, start: number, end: number, parent: string | null, status: Status = "pending") =>
+    seg(id, start, status, { level: "episode", end_frame: end, parent_id: parent });
+  const doc = (...segments: Segment[]): ReviewFile => ({
+    video: { video_id: "v", fps: 30, num_frames: 3000 }, prediction_set: null, revision: 0, saved_at: null, saved_by: null, segments,
+  });
+  // The founder's shape: Cycle 1 [0, 300), a gap, Cycle 2 [350, 900) whose first episode [360, 500) is rejected.
+  const c1 = cyc("c1", 0, 300), c2 = cyc("c2", 350, 900), c3 = cyc("c3", 900, 1500);
+  const head = ep("head", 360, 500, "c2", "rejected"), mid = ep("mid", 520, 700, "c2"), tail = ep("tail", 720, 880, "c2");
+
+  it("moves the first episode into the cycle before, taking the gap, and the last into the cycle after", () => {
+    const d = doc(c1, c2, c3, head, mid, tail);
+    expect(moveTargets(d, head)).toEqual([{ into: c1, start: 0, end: 500 }]);
+    expect(moveTargets(d, tail)).toEqual([{ into: c3, start: 720, end: 1500 }]);
+    expect(moveTargets(d, mid)).toEqual([]); // in the middle: nothing to offer
+    // A deleted sliver inside the last episode does not stop it moving; the episode after a rejected one is not first.
+    const sliver = ep("sliver", 800, 801, "c2", "rejected");
+    expect(moveTargets(doc(c1, c2, c3, head, mid, tail, sliver), tail)).toEqual([{ into: c3, start: 720, end: 1500 }]);
+    expect(moveTargets(doc(c1, c2, head, mid), mid)).toEqual([]);
+  });
+
+  it("offers nothing where the move cannot work", () => {
+    expect(moveTargets(doc(c2, c3, head, mid), head)).toEqual([]); // no cycle before
+    expect(moveTargets(doc(cyc("c1", 0, 300, "rejected"), c2, head, mid), head)).toEqual([]); // the cycle before is rejected
+    expect(moveTargets(doc(c1, c2, ep("all", 360, 900, "c2")), ep("all", 360, 900, "c2"))).toEqual([]); // nothing left of Cycle 2
+    expect(moveTargets(doc(c1, c2, ep("free", 360, 500, null)), ep("free", 360, 500, null))).toEqual([]); // no cycle
+    const stale = ep("stale", 360, 500, "c2");
+    expect(moveTargets(doc(c1, cyc("c2", 350, 900, "rejected"), stale), stale)).toEqual([]); // its cycle is rejected
+    expect(moveTargets(doc(c1, c2, seg("s", 360, "pending", { parent_id: "c2" })), seg("s", 360, "pending", { parent_id: "c2" })))
+      .toEqual([]); // only episodes move between cycles
+  });
+
+  it("names a pushed cycle by its level in the toast notes", () => {
+    const before = { doc: doc(c1, c2), view: { labels: { c1: "1", c2: "2" } } as unknown as View };
+    const after = { doc: doc({ ...c1, end_frame: 500 }, { ...c2, start_frame: 500 }), view: before.view };
+    expect(editNotes(before, after, new Set(["c1"]))).toEqual(["Cycle 2 now starts at f500"]);
   });
 });
