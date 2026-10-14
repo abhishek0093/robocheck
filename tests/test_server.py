@@ -313,12 +313,30 @@ def test_review_command_binds_localhost_and_bootstraps_the_first_account(env, mo
     monkeypatch.delenv("REVIEW_USERNAME", raising=False)
     monkeypatch.delenv("REVIEW_PASSWORD", raising=False)
     with pytest.raises(SystemExit, match="REVIEW_USERNAME and REVIEW_PASSWORD"):
-        cli.cmd_review(SimpleNamespace(port=8000))
+        cli.cmd_review(SimpleNamespace(port=8000, root=root))
     monkeypatch.setenv("REVIEW_USERNAME", "lead")
     monkeypatch.setenv("REVIEW_PASSWORD", "secret")
-    cli.cmd_review(SimpleNamespace(port=8123))
+    cli.cmd_review(SimpleNamespace(port=8123, root=root))
     assert calls == [{"host": "127.0.0.1", "port": 8123, "log_level": "warning"}]
     assert Accounts(root / "app.db").verify("lead", "secret")
+
+
+def test_review_command_root_serves_another_data_folder_with_the_repo_web_app(env, monkeypatch, tmp_path):
+    # make demo: --root examples reads videos and reviews there; accounts and the built page stay in the repo
+    repo = tmp_path / "repo"
+    (repo / "web" / "dist" / "assets").mkdir(parents=True)
+    (repo / "web" / "dist" / "index.html").write_text("<!doctype html><title>egoreview</title>")
+    apps = []
+    monkeypatch.setattr(cli, "ROOT", repo)
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: apps.append(app))
+    monkeypatch.setenv("REVIEW_USERNAME", "lead")
+    monkeypatch.setenv("REVIEW_PASSWORD", "secret")
+    cli.cmd_review(SimpleNamespace(port=8000, root=env.root))
+    assert Accounts(repo / "app.db").verify("lead", "secret")
+    client = TestClient(apps[0])
+    assert client.post("/api/login", json={"username": "lead", "password": "secret"}).status_code == 200
+    assert [v["video_id"] for v in client.get("/api/videos").json()] == ["v1"]
+    assert "egoreview" in client.get("/videos/v1").text
 
 
 def test_review_command_syncs_the_env_account_when_other_accounts_exist(env, monkeypatch, tmp_path, capsys):
@@ -330,15 +348,15 @@ def test_review_command_syncs_the_env_account_when_other_accounts_exist(env, mon
     monkeypatch.setattr("uvicorn.run", lambda app, **kw: None)
     monkeypatch.delenv("REVIEW_USERNAME", raising=False)
     monkeypatch.delenv("REVIEW_PASSWORD", raising=False)
-    cli.cmd_review(SimpleNamespace(port=8000))  # accounts exist, so no .env account is needed
+    cli.cmd_review(SimpleNamespace(port=8000, root=root))  # accounts exist, so no .env account is needed
     monkeypatch.setenv("REVIEW_USERNAME", "lead")
     monkeypatch.setenv("REVIEW_PASSWORD", "secret")
-    cli.cmd_review(SimpleNamespace(port=8000))
+    cli.cmd_review(SimpleNamespace(port=8000, root=root))
     assert "reviewer account 'lead' from .env: created" in capsys.readouterr().out
     monkeypatch.setenv("REVIEW_PASSWORD", "changed")
-    cli.cmd_review(SimpleNamespace(port=8000))
+    cli.cmd_review(SimpleNamespace(port=8000, root=root))
     assert "reviewer account 'lead' from .env: password updated" in capsys.readouterr().out
-    cli.cmd_review(SimpleNamespace(port=8000))
+    cli.cmd_review(SimpleNamespace(port=8000, root=root))
     assert "from .env" not in capsys.readouterr().out
     accounts = Accounts(root / "app.db")
     assert accounts.verify("lead", "changed") and not accounts.verify("lead", "secret")

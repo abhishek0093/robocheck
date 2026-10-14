@@ -586,9 +586,8 @@ def test_export_counts_approved_idle_subtasks_as_idle_before_any_other_reason(tm
     assert skipped["flagged"] == [] and skipped["skipped_parent"] == []
     reviews_dir = tmp_path / "reviews"
     save_atomic(doc, reviews_dir / "v.json")
-    monkeypatch.setattr(cli, "REVIEWS", reviews_dir)
     monkeypatch.setattr(cli, "ROOT", tmp_path)
-    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False)) == 0
+    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 0
     assert "0 with validation errors, 3 idle" in capsys.readouterr().out
 
 
@@ -596,15 +595,23 @@ def test_export_reports_a_bad_file_writes_the_others_and_fails(tmp_path, monkeyp
     reviews_dir = tmp_path / "reviews"
     save_atomic(doc_of(*BASE), reviews_dir / "v.json")
     (reviews_dir / "w.json").write_text("{")
-    monkeypatch.setattr(cli, "REVIEWS", reviews_dir)
     monkeypatch.setattr(cli, "ROOT", tmp_path)
-    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False)) == 1
+    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 1
     out = capsys.readouterr().out
     assert "w.json: FAILED, can't be read: not valid JSON at line 1, column 2" in out
     assert (tmp_path / "exports" / "v.jsonl").exists()
-    assert cli.cmd_export(SimpleNamespace(video_ids=["gone", "v"], verbose=False)) == 1
+    assert cli.cmd_export(SimpleNamespace(video_ids=["gone", "v"], verbose=False, root=tmp_path)) == 1
     out = capsys.readouterr().out
     assert "gone.json: FAILED, not found; review and save that video first" in out and "v: " in out
+
+
+def test_export_root_reads_and_writes_inside_that_data_folder(tmp_path, monkeypatch, capsys):
+    data = tmp_path / "examples"
+    save_atomic(doc_of(*BASE), data / "reviews" / "v.json")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=data)) == 0
+    assert (data / "exports" / "v.jsonl").exists() and not (tmp_path / "exports").exists()
+    assert "-> examples/exports/v.jsonl" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------- files

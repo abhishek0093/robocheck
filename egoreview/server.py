@@ -40,9 +40,10 @@ class Unavailable(Exception):
     """A video that can't be reviewed right now; the stage shows the message and the fix (design D5, eng D8)."""
 
 
-def create_app(root: Path = library.ROOT, accounts: Accounts | None = None) -> FastAPI:
+def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_dir: Path | None = None) -> FastAPI:
     videos_dir = root / "egocentric_sample"
-    predictions_dir, reviews_dir, web_dir = root / "predictions", root / "reviews", root / "web" / "dist"
+    predictions_dir, reviews_dir = root / "predictions", root / "reviews"
+    web_dir = web_dir or root / "web" / "dist"
     accounts = accounts or Accounts(root / "app.db")
     app = FastAPI(title="egoreview", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.accounts = accounts

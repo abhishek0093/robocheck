@@ -3,7 +3,7 @@ ENV := conda run --no-capture-output -n egoreview
 -include .env
 export
 
-.PHONY: install test test-e2e frames review export ls-start ls-setup
+.PHONY: install test test-e2e download frames review demo export ls-start ls-setup
 
 install:
 	$(ENV) python -m pip install -r requirements.txt
@@ -17,11 +17,17 @@ test-e2e:
 	$(ENV) python -m playwright install chromium
 	$(ENV) python -m pytest -q -m e2e
 
+download:
+	$(ENV) python -m egoreview.cli download
+
 frames:
 	$(ENV) python -m egoreview.cli frames
 
 review:
 	$(ENV) python -m egoreview.cli review
+
+demo:
+	$(ENV) python -m egoreview.cli review --root examples
 
 export:
 	$(ENV) python -m egoreview.cli export

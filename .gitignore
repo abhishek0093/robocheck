@@ -1,6 +1,7 @@
-# Videos and generated media never go in git
-egocentric_sample/
+# Videos and generated media never go in git, except the small example clip in examples/
+/egocentric_sample/
 *.mp4
+!/examples/egocentric_sample/*.mp4
 *.mp4.part
 # Local runtime state and secrets
 .env
@@ -17,4 +18,5 @@ web/dist/
 exports/
 reviews/*.json
 reviews/*.tmp
+examples/reviews/*.tmp
 self_notes.txt
