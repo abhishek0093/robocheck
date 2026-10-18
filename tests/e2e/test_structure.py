@@ -6,7 +6,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from egoreview import reviews
+from roboreview import reviews
 
 from .test_review_app import open_video, select_row, wait_paused
 

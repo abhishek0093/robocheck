@@ -1,27 +1,27 @@
-# egoreview
+# roboreview
 
-> egoreview is an open-source tool for reviewing AI-labeled egocentric video and turning it into robot training data. A model labels every step of a first-person (head-mounted camera) video; a person approves, rejects or fixes each step in a web app; approved steps export as JSONL training rows. It works on Egocentric-10K, 10,000 hours of factory video on Hugging Face.
+> roboreview is an open-source tool for reviewing AI-labeled egocentric video and turning it into robot training data. A model labels every step of a first-person (head-mounted camera) video; a person approves, rejects or fixes each step in a web app; approved steps export as JSONL training rows. It works on Egocentric-10K, 10,000 hours of factory video on Hugging Face.
 
 Labels form a hierarchy: cycle (one full round of work) > episode (one unit of work, such as packing one shirt) > subtask (one step, such as inserting the shirt into a polybag), plus "other". Every label has a start frame, an end frame (0-based, half-open) and a plain-language description. Any model can supply predictions by writing one JSON file per video. Reviewer fixes are stored next to the model's original prediction, so a review also measures the model. The app runs locally (Python 3.13, FastAPI, React) and is licensed AGPL-3.0.
 
 The roadmap: an ML model labels factory_002 worker_007 videos on its own and reviewers only monitor; a per-model correction report; the rest of Egocentric-10K; then raw video of any task.
 
-Source code: https://github.com/abhishek0093/egoreview
+Source code: https://github.com/abhishek0093/roboreview
 
 ## Docs
 
-- [README](https://raw.githubusercontent.com/abhishek0093/egoreview/main/README.md): why it exists, how it works, setup, review keys, file formats (prediction files, reviews files, export rows)
-- [Reviewer guide](https://raw.githubusercontent.com/abhishek0093/egoreview/main/docs/reviewer-guide.md): every review task step by step
-- [Example](https://raw.githubusercontent.com/abhishek0093/egoreview/main/examples/README.md): a reviewed 4-minute clip with its predictions and review, served by `make demo`
-- [AGENTS.md](https://raw.githubusercontent.com/abhishek0093/egoreview/main/AGENTS.md): code layout, commands and conventions for coding agents
+- [README](https://raw.githubusercontent.com/abhishek0093/roboreview/main/README.md): why it exists, how it works, setup, review keys, file formats (prediction files, reviews files, export rows)
+- [Reviewer guide](https://raw.githubusercontent.com/abhishek0093/roboreview/main/docs/reviewer-guide.md): every review task step by step
+- [Example](https://raw.githubusercontent.com/abhishek0093/roboreview/main/examples/README.md): a reviewed 4-minute clip with its predictions and review, served by `make demo`
+- [AGENTS.md](https://raw.githubusercontent.com/abhishek0093/roboreview/main/AGENTS.md): code layout, commands and conventions for coding agents
 
 ## Data
 
 - [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K): the source dataset (Build AI, Apache-2.0)
-- [Prediction file example](https://raw.githubusercontent.com/abhishek0093/egoreview/main/examples/predictions/factory002_worker007_00000.seed-v0.json): the label format a model writes
-- [Reviews file example](https://raw.githubusercontent.com/abhishek0093/egoreview/main/examples/reviews/factory002_worker007_00000.json): a saved review with approved, rejected and pending labels
+- [Prediction file example](https://raw.githubusercontent.com/abhishek0093/roboreview/main/examples/predictions/factory002_worker007_00000.seed-v0.json): the label format a model writes
+- [Reviews file example](https://raw.githubusercontent.com/abhishek0093/roboreview/main/examples/reviews/factory002_worker007_00000.json): a saved review with approved, rejected and pending labels
 
 ## Optional
 
-- [TODOS](https://raw.githubusercontent.com/abhishek0093/egoreview/main/TODOS.md): planned work and known issues
-- [DESIGN.md](https://raw.githubusercontent.com/abhishek0093/egoreview/main/DESIGN.md): the review app's design system
+- [TODOS](https://raw.githubusercontent.com/abhishek0093/roboreview/main/TODOS.md): planned work and known issues
+- [DESIGN.md](https://raw.githubusercontent.com/abhishek0093/roboreview/main/DESIGN.md): the review app's design system

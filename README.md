@@ -1,4 +1,4 @@
-# egoreview
+# roboreview
 
 **Review AI-labeled egocentric video and turn it into robot training data.** A model labels every step of a first-person video, a person checks it, and the checked steps become training data for robots.
 
@@ -6,9 +6,9 @@
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](requirements.txt)
 [![Data: Egocentric-10K](https://img.shields.io/badge/data-Egocentric--10K-yellow.svg)](https://huggingface.co/datasets/builddotai/Egocentric-10K)
 
-![A reviewer steps through a factory worker's video in egoreview: each step plays on its own, J moves to the next step, and A approves the episode](docs/images/review-demo.webp)
+![A reviewer steps through a factory worker's video in roboreview: each step plays on its own, J moves to the next step, and A approves the episode](docs/images/review-demo.webp)
 
-egoreview is an open-source review tool for egocentric video: video from a camera worn on a worker's head, showing the task the way they see it. It starts with [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) on Hugging Face, 10,000 hours of real factory work. Each video is split into cycles, episodes and subtasks (steps), and each step has a start frame, an end frame and a plain description. It is for robotics teams training robots from human video (imitation learning, vision-language-action models), researchers working on action segmentation, and anyone labeling video who wants people to check a model's work instead of doing it all by hand.
+roboreview is an open-source review tool for egocentric video: video from a camera worn on a worker's head, showing the task the way they see it. It starts with [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) on Hugging Face, 10,000 hours of real factory work. Each video is split into cycles, episodes and subtasks (steps), and each step has a start frame, an end frame and a plain description. It is for robotics teams training robots from human video (imitation learning, vision-language-action models), researchers working on action segmentation, and anyone labeling video who wants people to check a model's work instead of doing it all by hand.
 
 ## Why this exists
 
@@ -18,7 +18,7 @@ Raw video is no longer the hard part. Egocentric-10K alone has 10,000 hours of i
 
 People can't label it all by hand. One 20-minute clip has 36,000 frames and over a hundred steps. So the work has to be split: an AI model labels everything first, and a person checks it. The person approves what is right, rejects what is wrong, and fixes small details, like the exact frame where a step starts. That is much faster than labeling from scratch, and every label that comes out has been checked by a person. Robots get better data, sooner.
 
-I built egoreview to be that checking step. Today it works on one video type from Egocentric-10K: factory_002, worker_007, a worker packing shirts into polybags. The same setup works for any video in the dataset, and later for video from anywhere: give it raw footage of a task, a model labels it, a person reviews a few episodes to find where the model is wrong, and robots train on the better data.
+I built roboreview to be that checking step. Today it works on one video type from Egocentric-10K: factory_002, worker_007, a worker packing shirts into polybags. The same setup works for any video in the dataset, and later for video from anywhere: give it raw footage of a task, a model labels it, a person reviews a few episodes to find where the model is wrong, and robots train on the better data.
 
 It is open source because good robot training data should not be locked inside a few companies.
 
@@ -27,7 +27,7 @@ It is open source because good robot training data should not be locked inside a
 ```mermaid
 flowchart LR
     A[Raw egocentric video] --> B[AI model labels every step]
-    B --> C[A person approves, rejects or fixes each step in egoreview]
+    B --> C[A person approves, rejects or fixes each step in roboreview]
     C --> D[Checked training data]
     D --> E[Robot training]
     C -. corrections show where the model is wrong .-> B
@@ -44,11 +44,11 @@ Every fix is kept next to what the model predicted, so the same review also show
 
 **A step under review.** The outline on the left lists every cycle, episode and step. The video plays the selected step, and the zoom strip under it shows each step's span and status. The editor on the right shows the model's original frames, struck through where the reviewer moved them.
 
-![egoreview with subtask "Pick up a polybag" selected: the worker's hands reach for a polybag, the outline lists approved steps, and the editor shows start and end frames with the model's original frames struck through](docs/images/review-overview.webp)
+![roboreview with subtask "Pick up a polybag" selected: the worker's hands reach for a polybag, the outline lists approved steps, and the editor shows start and end frames with the model's original frames struck through](docs/images/review-overview.webp)
 
 **A rejected prediction.** A step the model invented is deleted, not erased: it stays in the file, struck through and hatched red, so the model can be scored later. A restores it.
 
-![egoreview with a deleted prediction selected: the editor says it is not a real step and is kept for model scoring, and the zoom strip shows it hatched red over the approved steps](docs/images/review-rejected.webp)
+![roboreview with a deleted prediction selected: the editor says it is not a real step and is kept for model scoring, and the zoom strip shows it hatched red over the approved steps](docs/images/review-rejected.webp)
 
 **Adding a step the model missed.** The New subtask panel shows the steps before and after. Mark the new step's first and last frame, name it and press Add.
 
@@ -59,8 +59,8 @@ Every fix is kept next to what the model predicted, so the same review also show
 The repo includes a reviewed example: the first 4 minutes of a factory worker packing shirts, with its predicted labels and a review in progress ([examples/](examples/)).
 
 ```bash
-git clone https://github.com/abhishek0093/egoreview.git && cd egoreview
-conda create -n egoreview -c conda-forge python=3.13 nodejs   # once
+git clone https://github.com/abhishek0093/roboreview.git && cd roboreview
+conda create -n roboreview -c conda-forge python=3.13 nodejs   # once
 cp .env.example .env    # set REVIEW_USERNAME and REVIEW_PASSWORD (letters and digits)
 make install            # Python dependencies, then builds the web app (web/dist)
 make demo               # open http://127.0.0.1:8000 and sign in with the .env account
@@ -76,11 +76,11 @@ make frames             # checks each video's timing and adds num_frames to its 
 make review             # open http://127.0.0.1:8000 and sign in with the .env account
 ```
 
-Before the first download, open [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) on Hugging Face, accept its access conditions, and log in once with `huggingface-cli login` (or set `HF_TOKEN`). For another worker: `conda run -n egoreview python -m egoreview.cli download --factory factory_002 --worker worker_008 --count 5`. The notebook `get_ego_data.ipynb` does the same. Videos go in `egocentric_sample/`, and the app plays these files directly. They are H.265, so use Chrome, Edge or Safari.
+Before the first download, open [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) on Hugging Face, accept its access conditions, and log in once with `huggingface-cli login` (or set `HF_TOKEN`). For another worker: `conda run -n roboreview python -m roboreview.cli download --factory factory_002 --worker worker_008 --count 5`. The notebook `get_ego_data.ipynb` does the same. Videos go in `egocentric_sample/`, and the app plays these files directly. They are H.265, so use Chrome, Edge or Safari.
 
 The labels in `predictions/factory002_worker007_00000.seed-v0.json` are **hand-written demo data**: their timings are assumed from the video. For the other videos, `make prelabel` writes a model's predictions ([below](#prelabel-with-a-model)).
 
-The server listens on 127.0.0.1 only, so it is reachable from this machine and nowhere else. Every start makes the `.env` reviewer account match `.env`: it creates the account if it is missing, or sets its password to the `.env` value (ending that account's open sessions). To add more reviewers, run `conda run -n egoreview python -m egoreview.cli add-user NAME`, which asks for a password.
+The server listens on 127.0.0.1 only, so it is reachable from this machine and nowhere else. Every start makes the `.env` reviewer account match `.env`: it creates the account if it is missing, or sets its password to the `.env` value (ending that account's open sessions). To add more reviewers, run `conda run -n roboreview python -m roboreview.cli add-user NAME`, which asks for a password.
 
 ## Prelabel with a model
 
@@ -102,7 +102,7 @@ make review             # the predictions open like any others, each segment wit
 ## Roadmap
 
 - **Now: a model labels factory_002 worker_007 on its own.** `make train` and `make prelabel` ([above](#prelabel-with-a-model)) replace the hand-written labels for worker_007's videos, and get better with each reviewed video. The reviewer's job becomes monitoring: spot-check episodes, fix what the model gets wrong, and approve the rest.
-- **A report card per model.** `egoreview report` counts how often each model's steps were approved as they were, fixed or rejected, so you know when a model is good enough to trust.
+- **A report card per model.** `roboreview report` counts how often each model's steps were approved as they were, fixed or rejected, so you know when a model is good enough to trust.
 - **More of Egocentric-10K.** The same flow for other factories and workers; `make download` already fetches any of them.
 - **Any raw video.** Video of any task from anywhere: a model labels it, people review a few episodes, and the checked labels go into robot training.
 
@@ -125,7 +125,7 @@ make review             # the predictions open like any others, each segment wit
 - **Editing boundaries.** Drag a segment's edge on the zoom strip. Neighbouring segments share boundaries: an edge moved into the neighbour pushes the neighbour's edge (shown live while you drag for subtasks), as long as the neighbour keeps a frame; for cycles and episodes, what is inside follows the boundary. An episode in the wrong cycle: right-click it and choose "Move into Cycle 1" (first episode of a cycle) or "Move into Cycle 3" (last). An edit that breaks the hierarchy is blocked with the fix, for example "Extend Episode 1.1 first".
 - **Adding, merging and deleting steps.** Click a subtask: the editor shows Add above, Add below, Delete, Merge next, Pending and Span idle. The same actions are in the row menu ("⋯", a right-click on the row or on its block in the timeline, or Shift+F10). Add above / below opens the **New subtask panel** under the video: it shows the step before and the step after, and nothing changes until you mark the new step (`[` on its first frame, `]` after its last, or a drag across the panel's strip), name it and press Add. The parts it takes from its neighbours are dimmed and named first ("Cuts 1.03 s from 1.2.3"); they keep their status. Esc cancels. `+` opens the same panel from the playhead. A right-click or double-click on an empty part of the timeline offers "Add subtask" over exactly that gap (from the block before to the block after, inside the episode) or "Mark it idle"; where no episode covers that time it offers "Add episode" over the cycle's empty stretch, and outside every cycle "Add cycle". `+` with the Episodes or Cycles chip fills the empty stretch at the playhead the same way. Merge with next (M) replaces two neighbouring subtasks with one. Delete (⌘⌫) marks a segment as not a real step: it stays in the file, struck through and out of the walk, and A restores it. Deleting an episode deletes its subtasks too, in one undoable step; restoring the episode later leaves them deleted (U restores each as pending). "Hide deleted (n)" under the outline's chips takes deleted rows out of the list (remembered in this browser); "Show deleted (n)" brings them back. An approved subtask that a pushed edge shortens goes back to pending, and the toast says so. The [reviewer guide](docs/reviewer-guide.md) walks through each task.
 - **Rejected segments.** Rejecting keeps the segment, hatched red, and A restores it, as approved (U restores it as pending). Until a live segment replaces it, it stays full height in the zoom strip, J/K still visit it, and the editor says what a restore needs: "A restores it", "overlaps Subtask 1.1.4 · crop this one, then A", "split into 1.1.4, 1.1.5", "in rejected Episode 1.1 · restore that first", or "outside every episode · move it into one, then A". Reshape it with `[` `]` or its edges, which the hierarchy rules never block; while it is selected, the zoom strip outlines where it still overlaps live segments. A restore that would break a rule is blocked with the fix in frames you can follow with `[` and `]`, for example "Would overlap Subtask 1.1.4, which starts at frame 611; this one's last frame must be 610 or earlier (] on frame 610)". A rejected segment that a live one replaced, a split original, or one you added yourself is out of the way: a thin bar in the zoom strip, struck through in the outline, skipped by J/K. To keep part of a rejected span, crop it, then approve it; to keep two parts, approve one and add the other with `+`.
-- **Idle.** Reject means "the prediction is wrong"; once an `egoreview report` command exists it will count rejections per model, using only segments that came from a prediction and keeping split originals apart from outright rejections. For footage where nothing useful happens, press I (or "Mark idle at playhead" in an empty outline): inside an episode it adds an approved idle subtask, and outside every cycle an idle other segment; stretch it with `[` `]`. Between two episodes of a cycle there is nothing to mark: that time already counts as no task. To turn a wrongly predicted span into idle: select it, R, then Shift+I (or "Mark this span idle" in the editor); the idle segment takes its exact frames. An idle subtask marks a pause inside an episode, not a step: export skips it, and it counts as a decided child in the episode's close-out count. A new other segment (from the panel, the gap menu or I) stays outside every cycle and episode.
+- **Idle.** Reject means "the prediction is wrong"; once an `roboreview report` command exists it will count rejections per model, using only segments that came from a prediction and keeping split originals apart from outright rejections. For footage where nothing useful happens, press I (or "Mark idle at playhead" in an empty outline): inside an episode it adds an approved idle subtask, and outside every cycle an idle other segment; stretch it with `[` `]`. Between two episodes of a cycle there is nothing to mark: that time already counts as no task. To turn a wrongly predicted span into idle: select it, R, then Shift+I (or "Mark this span idle" in the editor); the idle segment takes its exact frames. An idle subtask marks a pause inside an episode, not a step: export skips it, and it counts as a decided child in the episode's close-out count. A new other segment (from the panel, the gap menu or I) stays outside every cycle and episode.
 - **Saving.** Each save writes the next revision of `reviews/<video_id>.json`, with who saved it and when. If someone else saved since you opened the video, you choose Overwrite or Reload. Nothing is overwritten silently.
 - **Exporting.** `make export` writes approved subtasks under approved episodes to `exports/<video_id>.jsonl`. It also prints how many approved subtasks it skipped and why, including idle ones. A reviews file that can't be read prints its reason (file, segment, field); the other files still export, and the command exits 1.
 
@@ -186,10 +186,10 @@ The Label Studio setup from the first version still works for comparison. Set th
 
 ## License
 
-egoreview is free and open-source software under the [GNU Affero General Public License v3.0](LICENSE). You can use, study, change and share it. If you share it, or let people use a changed version over a network, you must make the source of your version available to them under the same license. For a commercial license without these terms, contact the author.
+roboreview is free and open-source software under the [GNU Affero General Public License v3.0](LICENSE). You can use, study, change and share it. If you share it, or let people use a changed version over a network, you must make the source of your version available to them under the same license. For a commercial license without these terms, contact the author.
 
 The example video in `examples/` comes from Egocentric-10K by Build AI, under the Apache License 2.0; see [examples/README.md](examples/README.md).
 
 ## Citation
 
-If you use egoreview in research, please cite it with GitHub's "Cite this repository" button ([CITATION.cff](CITATION.cff)), and cite [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) for the data.
+If you use roboreview in research, please cite it with GitHub's "Cite this repository" button ([CITATION.cff](CITATION.cff)), and cite [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) for the data.

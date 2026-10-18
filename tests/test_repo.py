@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from egoreview import reviews
+from roboreview import reviews
 
 ROOT = Path(__file__).resolve().parent.parent
 USERNAMES = {"LABEL_STUDIO_USERNAME": "you@example.com", "REVIEW_USERNAME": "reviewer"}

@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from egoreview import cli, features, reviews, segmenter
-from egoreview.models import PredictionFile, Taxonomy
-from egoreview.segmenter import BACKGROUND, IGNORE, OTHER
+from roboreview import cli, features, reviews, segmenter
+from roboreview.models import PredictionFile, Taxonomy
+from roboreview.segmenter import BACKGROUND, IGNORE, OTHER
 
 ROOT = Path(__file__).resolve().parent.parent
 STEP = features.FRAMES_PER_STEP
@@ -294,7 +294,7 @@ def synthetic_features(path, dim=8, seed=0):
 
 def test_the_head_learns_classes_from_features():
     pytest.importorskip("torch")
-    from egoreview import head
+    from roboreview import head
 
     truth = path_of((BACKGROUND, 20), (TAKE, 20), (INSERT, 20), (SEAL, 20)).repeat(2)
     model = head.fit([(synthetic_features(truth), truth)], n_classes=N, steps=150)
@@ -305,7 +305,7 @@ def test_the_head_learns_classes_from_features():
 
 def test_train_then_prelabel_writes_a_prediction_the_app_opens(tmp_path, monkeypatch, capsys):
     pytest.importorskip("torch")
-    from egoreview import head
+    from roboreview import head
 
     monkeypatch.setattr(head, "fit", lambda seqs, n, steps=500, seed=0, fit=head.fit: fit(seqs, n, steps=100))
     one_shirt = [(BACKGROUND, 5), (TAKE, 10), (INSERT, 10), (SEAL, 10)]
@@ -330,11 +330,11 @@ def test_train_then_prelabel_writes_a_prediction_the_app_opens(tmp_path, monkeyp
     taxonomy = tmp_path / "t.json"
     taxonomy.write_text(TAX.model_dump_json())
 
-    monkeypatch.setattr("sys.argv", ["egoreview", "train", "--root", str(tmp_path), "--taxonomy", str(taxonomy)])
+    monkeypatch.setattr("sys.argv", ["roboreview", "train", "--root", str(tmp_path), "--taxonomy", str(taxonomy)])
     assert cli.main() == 0
     out = capsys.readouterr().out
     assert "viterbi" in out and "x: not a t video ([vw]), not used" in out
-    monkeypatch.setattr("sys.argv", ["egoreview", "prelabel", "--root", str(tmp_path)])
+    monkeypatch.setattr("sys.argv", ["roboreview", "prelabel", "--root", str(tmp_path)])
     assert cli.main() == 0
     out = capsys.readouterr().out
     assert "v: skipped, reviews/v.json exists" in out and f"predictions/w.{segmenter.MODEL}.json" in out

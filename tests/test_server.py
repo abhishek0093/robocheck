@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from egoreview import cli, reviews
-from egoreview.accounts import SESSION_SECONDS, Accounts
-from egoreview.server import create_app
+from roboreview import cli, reviews
+from roboreview.accounts import SESSION_SECONDS, Accounts
+from roboreview.server import create_app
 
 NUM_FRAMES = 900
 PRED = {"video_id": "v1", "model": "m", "version": "1", "segments": [
@@ -218,7 +218,7 @@ def test_an_internal_error_is_a_500_not_a_malformed_edit(env, monkeypatch):
 
     def broken(doc, edit, user):
         raise KeyError("a bug")
-    monkeypatch.setattr("egoreview.reviews.apply_edit", broken)
+    monkeypatch.setattr("roboreview.reviews.apply_edit", broken)
     r = client.post("/api/videos/v1/apply", json={"doc": body["doc"], "edit": {"op": "comment"}})
     assert r.status_code == 500 and "Malformed" not in r.text
 
@@ -337,7 +337,7 @@ def test_review_command_root_serves_another_data_folder_with_the_repo_web_app(en
     # make demo: --root examples reads videos and reviews there; accounts and the built page stay in the repo
     repo = tmp_path / "repo"
     (repo / "web" / "dist" / "assets").mkdir(parents=True)
-    (repo / "web" / "dist" / "index.html").write_text("<!doctype html><title>egoreview</title>")
+    (repo / "web" / "dist" / "index.html").write_text("<!doctype html><title>roboreview</title>")
     apps = []
     monkeypatch.setattr(cli, "ROOT", repo)
     monkeypatch.setattr("uvicorn.run", lambda app, **kw: apps.append(app))
@@ -348,7 +348,7 @@ def test_review_command_root_serves_another_data_folder_with_the_repo_web_app(en
     client = TestClient(apps[0])
     assert client.post("/api/login", json={"username": "lead", "password": "secret"}).status_code == 200
     assert [v["video_id"] for v in client.get("/api/videos").json()] == ["v1"]
-    assert "egoreview" in client.get("/videos/v1").text
+    assert "roboreview" in client.get("/videos/v1").text
 
 
 def test_review_command_syncs_the_env_account_when_other_accounts_exist(env, monkeypatch, tmp_path, capsys):
@@ -386,7 +386,7 @@ def test_password_update_ends_that_users_sessions_only(env):
 
 def test_unknown_api_paths_are_404_even_with_the_web_app_built(env):
     (env.root / "web" / "dist" / "assets").mkdir(parents=True)
-    (env.root / "web" / "dist" / "index.html").write_text("<!doctype html><title>egoreview</title>")
+    (env.root / "web" / "dist" / "index.html").write_text("<!doctype html><title>roboreview</title>")
     client = TestClient(create_app(env.root, env.app.state.accounts))
     assert client.get("/api/nope").status_code == 404
-    assert "egoreview" in client.get("/videos/v1").text
+    assert "roboreview" in client.get("/videos/v1").text

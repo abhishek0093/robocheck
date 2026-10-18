@@ -1,6 +1,6 @@
 import pytest
 
-from egoreview.library import prediction_for
+from roboreview.library import prediction_for
 
 
 def test_no_prediction_file(tmp_path):

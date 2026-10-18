@@ -17,7 +17,7 @@ from . import library, reviews, video
 from .accounts import SESSION_SECONDS, Accounts
 from .models import PredictionFile, ReviewFile
 
-COOKIE = "egoreview_session"
+COOKIE = "roboreview_session"
 
 
 class Login(BaseModel):
@@ -54,7 +54,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     predictions_dir, reviews_dir = root / "predictions", root / "reviews"
     web_dir = web_dir or root / "web" / "dist"
     accounts = accounts or Accounts(root / "app.db")
-    app = FastAPI(title="egoreview", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="roboreview", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.accounts = accounts
     # Save handlers run in a thread pool: the revision check and the write must happen as one step.
     save_lock = threading.Lock()

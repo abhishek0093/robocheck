@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from egoreview.labelstudio import LABEL_CONFIG, LEVEL_LABELS, load_prediction, to_ls_prediction, to_ls_range
-from egoreview.models import PredictionFile
+from roboreview.labelstudio import LABEL_CONFIG, LEVEL_LABELS, load_prediction, to_ls_prediction, to_ls_range
+from roboreview.models import PredictionFile
 
 SEED = Path(__file__).resolve().parent.parent / "predictions" / "factory002_worker007_00000.seed-v0.json"
 

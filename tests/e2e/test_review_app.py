@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from egoreview.accounts import SESSION_SECONDS
+from roboreview.accounts import SESSION_SECONDS
 
 pytestmark = pytest.mark.e2e
 

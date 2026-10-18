@@ -8,9 +8,9 @@ from pydantic import ValidationError
 
 from types import SimpleNamespace
 
-from egoreview import cli, reviews
-from egoreview.models import PredictionFile
-from egoreview.reviews import (BlockedEdit, LoadError, apply_edit, covered, export_rows, from_prediction, load,
+from roboreview import cli, reviews
+from roboreview.models import PredictionFile
+from roboreview.reviews import (BlockedEdit, LoadError, apply_edit, covered, export_rows, from_prediction, load,
                                read_model, save_atomic, view, walk_order)
 
 SEED = Path(__file__).resolve().parent.parent / "predictions" / "factory002_worker007_00000.seed-v0.json"

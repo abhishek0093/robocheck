@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from egoreview import cli
-from egoreview.video import check_timing, read_timing, write_timing
+from roboreview import cli
+from roboreview.video import check_timing, read_timing, write_timing
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 

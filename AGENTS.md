@@ -4,13 +4,13 @@ Guide for coding agents working in this repository. People should start with [RE
 
 ## What this is
 
-egoreview is a review tool for egocentric (head-mounted camera) video used as robot training data. A model's predicted labels come in, a person approves, rejects or fixes each one in a web app, and approved steps export as JSONL training rows. The sample data is [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) (factory_002, worker_007: packing shirts into polybags).
+roboreview is a review tool for egocentric (head-mounted camera) video used as robot training data. A model's predicted labels come in, a person approves, rejects or fixes each one in a web app, and approved steps export as JSONL training rows. The sample data is [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) (factory_002, worker_007: packing shirts into polybags).
 
 Labels form a hierarchy: **cycle** (one full round of work, optional) > **episode** (one unit of work with a task name) > **subtask** (one step, variable length), plus **other** for anything outside cycles. Frames are 0-based integers in the original video, in half-open ranges `[start_frame, end_frame)`, at 30 fps. Never call segments "chunks" (that collides with robot-policy action chunks), and never fix a subtask's length.
 
 ## Layout
 
-- `egoreview/`: Python package (FastAPI server, CLI).
+- `roboreview/`: Python package (FastAPI server, CLI).
   - `models.py`: pydantic schemas for prediction files and reviews files.
   - `reviews.py`: hierarchy rules, edits, review view and export. The one implementation the server, save and export share.
   - `server.py`: the review API and the built web app, on 127.0.0.1 only.
@@ -29,7 +29,7 @@ File formats are documented in README.md under "Label format" (prediction files)
 
 ## Commands
 
-Everything runs in the `egoreview` conda env (Python 3.13 and Node.js); the Makefile wraps each command in `conda run`.
+Everything runs in the `roboreview` conda env (Python 3.13 and Node.js); the Makefile wraps each command in `conda run`.
 
 ```bash
 make install     # pip install -r requirements.txt, then npm ci and build web/dist
@@ -48,7 +48,7 @@ make prelabel    # model predictions for videos with no review -> predictions/<v
 ## Testing
 - `make test`: pytest (`tests/`, excluding `-m e2e`) and Vitest (`web/src/*.test.ts`).
 - `make test-e2e`: Playwright browser tests in `tests/e2e/` against a live server on a temp data folder with a synthetic ffmpeg clip. Needs ffmpeg and a built web app (`make install`).
-- Everything runs in the egoreview conda env. Add a regression test with every bug fix, and cover both branches of new conditions.
+- Everything runs in the roboreview conda env. Add a regression test with every bug fix, and cover both branches of new conditions.
 
 ## Design System
 Read DESIGN.md before visual or UI work: it defines the fonts, colors, spacing, and

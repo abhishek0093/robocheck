@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from egoreview.cli import save_videos
+from roboreview.cli import save_videos
 
 
 def example(key, data=b"video bytes"):

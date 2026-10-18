@@ -1,6 +1,6 @@
 # Reviewer guide
 
-This guide is for people reviewing videos in egoreview. It explains what each status means and how to do every
+This guide is for people reviewing videos in roboreview. It explains what each status means and how to do every
 task, step by step. Press `?` in the app for the key list at any time.
 
 ## What you are doing

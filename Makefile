@@ -1,5 +1,7 @@
-# All commands run in the egoreview conda env. Settings come from .env (copy .env.example).
-ENV := conda run --no-capture-output -n egoreview
+# All commands run in the roboreview conda env (CONDA_ENV=... picks another; ENV= uses the current Python).
+# Settings come from .env (copy .env.example).
+CONDA_ENV ?= roboreview
+ENV := conda run --no-capture-output -n $(CONDA_ENV)
 -include .env
 export
 
@@ -21,25 +23,25 @@ test-e2e:
 	$(ENV) python -m pytest -q -m e2e
 
 download:
-	$(ENV) python -m egoreview.cli download
+	$(ENV) python -m roboreview.cli download
 
 frames:
-	$(ENV) python -m egoreview.cli frames
+	$(ENV) python -m roboreview.cli frames
 
 review:
-	$(ENV) python -m egoreview.cli review
+	$(ENV) python -m roboreview.cli review
 
 demo:
-	$(ENV) python -m egoreview.cli review --root examples
+	$(ENV) python -m roboreview.cli review --root examples
 
 export:
-	$(ENV) python -m egoreview.cli export
+	$(ENV) python -m roboreview.cli export
 
 train:
-	$(ENV) python -m egoreview.cli train
+	$(ENV) python -m roboreview.cli train
 
 prelabel:
-	$(ENV) python -m egoreview.cli prelabel
+	$(ENV) python -m roboreview.cli prelabel
 
 ls-start:
 	@echo "Starting Label Studio at $(LABEL_STUDIO_URL) (login details in .env)"
@@ -49,4 +51,4 @@ ls-start:
 	  --user-token $(LABEL_STUDIO_USER_TOKEN) --enable-legacy-api-token
 
 ls-setup:
-	$(ENV) python -m egoreview.cli ls-setup
+	$(ENV) python -m roboreview.cli ls-setup

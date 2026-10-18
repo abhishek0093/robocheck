@@ -17,7 +17,7 @@ make demo               # open http://127.0.0.1:8000 and sign in with the .env a
 - `predictions/factory002_worker007_00000.seed-v0.json`: the predicted labels (cycles, episodes and subtasks). These are hand-written seed labels standing in for a model's output.
 - `reviews/factory002_worker007_00000.json`: the review, saved at revision 37. 45 segments are approved, 13 rejected and 3 still pending (cycles 1 and 2 and the last episode). The reviewer fixed the boundaries or text of 28 of the 29 approved predictions and added 19 segments of their own (3 later deleted).
 
-`make export` with `--root examples` (`conda run -n egoreview python -m egoreview.cli export --root examples`) turns it into 33 training rows in `examples/exports/`.
+`make export` with `--root examples` (`conda run -n roboreview python -m roboreview.cli export --root examples`) turns it into 33 training rows in `examples/exports/`.
 
 Saving in the demo writes to `examples/reviews/`. `git checkout examples` puts the example back.
 

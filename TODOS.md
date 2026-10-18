@@ -8,7 +8,7 @@
 
 **Why:** v1 has no claims, so two reviewers can work on the same video at once. The save-time revision check (review-screen eng review D3) stops a silent overwrite, but the second reviewer only learns of the collision at Save. They must then choose Overwrite or Reload, and one of them loses that session's work.
 
-**Context:** v1 ships with no claims (eng review D11, 2026-10-08). Each save records `saved_by` and the revision, and each segment records `review.reviewer`. The server listens on 127.0.0.1 only (D4), so this matters once sharing exists (see "Opt-in network sharing") or several reviewers share one machine. Start in the review app's video list and save path (`egoreview/server.py`, `web/src/Review.tsx`). Trigger: a second reviewer starts working in the same instance.
+**Context:** v1 ships with no claims (eng review D11, 2026-10-08). Each save records `saved_by` and the revision, and each segment records `review.reviewer`. The server listens on 127.0.0.1 only (D4), so this matters once sharing exists (see "Opt-in network sharing") or several reviewers share one machine. Start in the review app's video list and save path (`roboreview/server.py`, `web/src/Review.tsx`). Trigger: a second reviewer starts working in the same instance.
 
 **Effort:** S
 **Priority:** P2
@@ -16,7 +16,7 @@
 
 ### Boundary-accuracy scores in the report
 
-**What:** Add boundary-accuracy scores to `egoreview report`: segment F1 at IoU 0.5 and mean start/end frame error, per level, per model.
+**What:** Add boundary-accuracy scores to `roboreview report`: segment F1 at IoU 0.5 and mean start/end frame error, per level, per model.
 
 **Why:** v1 counts how often a model was corrected but not how far off its boundaries were, which is what tells a robot team whether an auto-segmenter is usable.
 
@@ -102,7 +102,7 @@
 **Priority:** P2
 **Depends on:** None
 
-### `egoreview report` and one real model run
+### `roboreview report` and one real model run
 
 **What:** A report command with per-model correction counts (rejected, edited, split, approved as is), plus one real model run on factory002_worker007_00000 to fill it.
 
@@ -136,7 +136,7 @@
 
 **Effort:** S
 **Priority:** P3
-**Depends on:** `egoreview report` and one real model run
+**Depends on:** `roboreview report` and one real model run
 
 ## Prelabeling
 
@@ -178,20 +178,20 @@
 
 ## Known issues (pre-publish review, 2026-10-14)
 
-- `egoreview/server.py:106`: save trusts the page's `video.fps` (0 crashes export); take fps from the metadata, reject non-finite numbers.
-- `egoreview/models.py:110`: duplicate segment ids are accepted; reject them in a `ReviewFile` validator.
-- `egoreview/reviews.py:312`: an id like `h²` makes every add 500; validate ids as `^[a-z][0-9]+$`.
-- `egoreview/server.py:94`: a prediction's `video_id` is not checked against the video opened; refuse a mismatch.
-- `egoreview/server.py:133`: one bad metadata JSON makes `/api/videos` 500 and the list silently empty; set that video's `problem`.
-- `egoreview/cli.py:125`: export trusts stored `validation_error`/`parent_id`; call `reviews.refresh(doc)` first.
-- `egoreview/reviews.py:537`: an approved step's text can be emptied (blank training row); block it.
-- `egoreview/server.py:46`: no Host-header check (DNS rebinding); add `TrustedHostMiddleware` for 127.0.0.1 and localhost.
+- `roboreview/server.py:106`: save trusts the page's `video.fps` (0 crashes export); take fps from the metadata, reject non-finite numbers.
+- `roboreview/models.py:110`: duplicate segment ids are accepted; reject them in a `ReviewFile` validator.
+- `roboreview/reviews.py:312`: an id like `h²` makes every add 500; validate ids as `^[a-z][0-9]+$`.
+- `roboreview/server.py:94`: a prediction's `video_id` is not checked against the video opened; refuse a mismatch.
+- `roboreview/server.py:133`: one bad metadata JSON makes `/api/videos` 500 and the list silently empty; set that video's `problem`.
+- `roboreview/cli.py:125`: export trusts stored `validation_error`/`parent_id`; call `reviews.refresh(doc)` first.
+- `roboreview/reviews.py:537`: an approved step's text can be emptied (blank training row); block it.
+- `roboreview/server.py:46`: no Host-header check (DNS rebinding); add `TrustedHostMiddleware` for 127.0.0.1 and localhost.
 - `Makefile:32`: `ls-start` listens on 0.0.0.0 and puts the password in argv; add `--internal-host 127.0.0.1`, pass secrets by env.
 - `web/src/editQueue.ts:51`: an edit in flight while switching video lands in the new video; drop answers from an older generation.
 - `web/src/Review.tsx:331`: the New subtask panel sticks on "Adding…" when the queue is stopped; set busy only once queued.
 - `web/src/blocks.ts:160`: the drag preview doesn't push cycle and episode neighbours like the server; preview every level.
 - `web/src/nav.ts:197`: the panel for an other segment can span a cycle; clamp it to `room()`.
-- `egoreview/reviews.py:328`: "sits between the cycles" shows for any other-segment overlap; reword it.
+- `roboreview/reviews.py:328`: "sits between the cycles" shows for any other-segment overlap; reword it.
 - `web/src/Review.tsx:237`: undoing an add leaves the selection on a removed id; delete outside the walk (`:141`) jumps to the first item.
 - `web/src/main.tsx:30`: Sign out drops unsaved work without asking; show the leave prompt.
 - `web/src/Editor.tsx:102`: a merged segment says "split from"; the `+` toast (`Review.tsx:525`) reads "Added a episode at frame N".
@@ -232,7 +232,7 @@
 
 **Completed:** 2026-10-11 (plan insert-delete-merge): M merges the selection with the next sibling.
 
-### `egoreview review --root DIR`
+### `roboreview review --root DIR`
 
 **What:** Serve a data folder other than the repo root, for fixture sandboxes such as `tests/fixtures/noisy-predictions.json`.
 
@@ -250,7 +250,7 @@
 
 **What:** A conda env create command in the README. (`-include .env` in the Makefile is done: `make test` runs before `.env` exists.)
 
-**Why:** A new contributor should get the `egoreview` env in one step.
+**Why:** A new contributor should get the `roboreview` env in one step.
 
 **Context:** DX-17 (2026-10-10).
 
@@ -258,4 +258,4 @@
 **Priority:** P3
 **Depends on:** None
 
-**Completed:** 2026-10-14: README "Try it in 5 minutes" starts with `conda create -n egoreview -c conda-forge python=3.13 nodejs`.
+**Completed:** 2026-10-14: README "Try it in 5 minutes" starts with `conda create -n roboreview -c conda-forge python=3.13 nodejs`.

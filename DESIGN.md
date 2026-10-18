@@ -1,6 +1,6 @@
 ---
 # gstack: design-md-format=spec
-name: egoreview
+name: roboreview
 description: Calm machine-body chrome around a true-neutral video stage; contrast goes to the footage and to the work that's left.
 colors:
   chrome-ground: "#E8EDE9"
@@ -124,7 +124,7 @@ components:
     rounded: "{rounded.none}"
 ---
 
-# egoreview
+# roboreview
 
 ## Overview
 

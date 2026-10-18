@@ -1,13 +1,13 @@
-"""egoreview command line.
+"""roboreview command line.
 
-    python -m egoreview.cli download [--count 3]   download sample videos from Hugging Face into egocentric_sample/
-    python -m egoreview.cli frames [VIDEO_ID ...]  check each video's timing; store its frame count in its JSON
-    python -m egoreview.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
-    python -m egoreview.cli add-user NAME          add a reviewer account (asks for the password)
-    python -m egoreview.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
-    python -m egoreview.cli ls-setup [--replace]   create the Label Studio project and import videos
-    python -m egoreview.cli train                  learn the prelabeling model from approved reviews
-    python -m egoreview.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
+    python -m roboreview.cli download [--count 3]   download sample videos from Hugging Face into egocentric_sample/
+    python -m roboreview.cli frames [VIDEO_ID ...]  check each video's timing; store its frame count in its JSON
+    python -m roboreview.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
+    python -m roboreview.cli add-user NAME          add a reviewer account (asks for the password)
+    python -m roboreview.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
+    python -m roboreview.cli ls-setup [--replace]   create the Label Studio project and import videos
+    python -m roboreview.cli train                  learn the prelabeling model from approved reviews
+    python -m roboreview.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
 
 review, export, train and prelabel take --root DIR to use another data folder (make demo: --root examples).
 train and prelabel need the ML dependencies (make install-ml).
@@ -145,8 +145,8 @@ def cmd_review(args) -> int:
             print(f"reviewer account {username!r} from .env: {status}")
     elif not accounts.has_users():
         sys.exit("No reviewer account yet. Set REVIEW_USERNAME and REVIEW_PASSWORD in .env "
-                 "(make loads it), or run: python -m egoreview.cli add-user NAME")
-    print(f"egoreview review app: http://127.0.0.1:{args.port} (this machine only)")
+                 "(make loads it), or run: python -m roboreview.cli add-user NAME")
+    print(f"roboreview review app: http://127.0.0.1:{args.port} (this machine only)")
     app = create_app(args.root, accounts, web_dir=ROOT / "web" / "dist")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
     return 0
@@ -334,7 +334,7 @@ def cmd_prelabel(args) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="egoreview")
+    parser = argparse.ArgumentParser(prog="roboreview")
     sub = parser.add_subparsers(dest="command", required=True)
     data_root = argparse.ArgumentParser(add_help=False)
     data_root.add_argument("--root", type=lambda p: Path(p).resolve(), default=ROOT,

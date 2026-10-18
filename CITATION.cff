@@ -1,16 +1,16 @@
 cff-version: 1.2.0
-message: "If you use egoreview, please cite it as below."
-title: "egoreview: human review for AI-labeled egocentric robot video"
+message: "If you use roboreview, please cite it as below."
+title: "roboreview: human review for AI-labeled egocentric robot video"
 type: software
 authors:
   - given-names: Abhishek
     family-names: Mishra
 version: 0.1.0
-repository-code: "https://github.com/abhishek0093/egoreview"
-url: "https://github.com/abhishek0093/egoreview"
+repository-code: "https://github.com/abhishek0093/roboreview"
+url: "https://github.com/abhishek0093/roboreview"
 license: AGPL-3.0-only
 abstract: >-
-  egoreview is an open-source review tool for egocentric (head-mounted camera)
+  roboreview is an open-source review tool for egocentric (head-mounted camera)
   video used to train robots. A model's predicted labels (cycles, episodes and
   subtasks, each with start and end frames and a description) are reviewed by a
   person, who approves, rejects or fixes each one; approved steps export as JSONL
