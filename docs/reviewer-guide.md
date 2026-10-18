@@ -121,6 +121,13 @@ Cycle 2 with `]` or its edge; Cycle 2's start moves along.
 Press E (or click the box), type, press Enter to keep it or Esc to cancel. Episode descriptions are the task name.
 A step with no description cannot be approved ("Describe it first (E)").
 
+A model's descriptions come from a fixed list of step names (`taxonomies/shirt-packing.json`). When a step has the
+wrong name, change it to the right name from that list, word for word, and keep one step per segment. The model
+learns only from approved steps whose name is on the list, so "Insert the shirt and fold the opening" (two steps in
+one) is not used: split it into "Insert the shirt into the polybag" and "Fold the opening of the polybag".
+An action that is none of the steps (fetching or carrying a stack, anything unrelated) is not a subtask: make it an
+other segment, outside the cycle. Other is never exported, and the model learns to recognise it from yours.
+
 ## Adding a missing step
 
 Example: in Episode 1.2, between Subtask 1.2.3 "Insert the shirt into the polybag" and 1.2.4 "Reach the tape

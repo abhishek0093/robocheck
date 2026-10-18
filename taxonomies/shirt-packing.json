@@ -1,0 +1,46 @@
+{
+ "name": "shirt-packing",
+ "description": "factory_002 worker_007: pack folded shirts into polybags. Packing one shirt is one episode of 6 steps. Anything else the worker does (fetching or carrying stacks, unrelated actions) is other, outside cycles, and is never training data. A cycle ends when the unpacked stack runs out and the packer leaves to fetch a new one.",
+ "videos": "factory002_worker007_0000[01]*",
+ "cycles": [
+  {
+   "text": "Pack a stack of shirts into polybags",
+   "episodes": [
+    {
+     "text": "Pack one shirt into a polybag and seal it",
+     "subtasks": [
+      "Take the top folded shirt from the unpacked stack and place it on the table",
+      "Pick up the polybag",
+      "Insert the shirt into the polybag",
+      "Fold the opening of the polybag",
+      "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+      "Place the packed shirt on the packed stack"
+     ]
+    }
+   ]
+  }
+ ],
+ "aliases": {
+  "Pick up a polybag": "Pick up the polybag",
+  "Pickup the polybag": "Pick up the polybag",
+  "Fold the bag opening": "Fold the opening of the polybag",
+  "Fold the opening of polybag": "Fold the opening of the polybag",
+  "Reach the tape dispenser and cut two strips of tape": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+  "Seal the bag opening with tape": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+  "Reach the tape dispenser and cut out strips of tape , and seal the polybag": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+  "Place the packed shirt on packed stack": "Place the packed shirt on the packed stack",
+  "Take unpacked shirt from stack and put it on the table": "Take the top folded shirt from the unpacked stack and place it on the table",
+  "put the folded shirt in the polybag": "Insert the shirt into the polybag",
+  "Fold the top of the polybag": "Fold the opening of the polybag",
+  "fold and close the the opening of the polybag": "Fold the opening of the polybag",
+  "Reach the tape dispenser and cut a strip of tape": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+  "Reach the tape dispenser, cut out 2 pieces of tapes 1 by 1": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+  "Cutout 2 tape pieces from the machine": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+  "Apply tape on both ends and seal the packing": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+  "Take the packed cloth and put it on the top of ready stack": "Place the packed shirt on the packed stack",
+  "Put the packed cloth on top of packed stack": "Place the packed shirt on the packed stack",
+  "Put packed shirt onto top of the stack of pack shirts": "Place the packed shirt on the packed stack",
+  "Put the packed shirt on top of stack of packed shirts": "Place the packed shirt on the packed stack",
+  "Put the packed shirt on top of stack of packed shirt": "Place the packed shirt on the packed stack"
+ }
+}

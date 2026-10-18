@@ -1,0 +1,5 @@
+# make install-ml: the prelabeling model (make train, make prelabel). The review app does not need these.
+numpy>=2.2,<3
+torch>=2.14,<3
+timm>=1.0,<2
+einops>=0.8,<1

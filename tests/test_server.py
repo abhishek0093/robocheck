@@ -237,6 +237,18 @@ def test_documents_for_another_video_or_frame_count_are_refused(env):
 
 # ---------------------------------------------------------------- saving
 
+def test_a_chunk_is_listed_with_the_video_it_was_cut_from(env):
+    chunk = "factory002_worker007_00000_chunk2"
+    env.add_video(chunk)
+    meta_path = env.root / "egocentric_sample" / f"{chunk}.json"
+    meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()),
+                                     "source_video": "factory002_worker007_00000", "source_first_frame": 7400}))
+    env.add_video("factory002_worker007_00004")
+    listed = {v["video_id"]: v["clip"] for v in signed_in(env).get("/api/videos").json()}
+    assert listed[chunk] == "00000 · chunk2"
+    assert listed["factory002_worker007_00004"] == "00004" and listed["v1"] == "v1"
+
+
 def test_save_writes_the_next_revision_atomically(env):
     client = signed_in(env)
     body = opened(client)

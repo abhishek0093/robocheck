@@ -16,11 +16,13 @@ Labels form a hierarchy: **cycle** (one full round of work, optional) > **episod
   - `server.py`: the review API and the built web app, on 127.0.0.1 only.
   - `cli.py`: `download`, `frames`, `review`, `export`, `add-user`, `ls-setup`.
   - `library.py`: data folder paths. `video.py`: frame timing checks. `accounts.py`: reviewer accounts (SQLite). `labelstudio.py`: the earlier Label Studio path.
+  - Prelabeling (`train`, `prelabel`; needs `make install-ml`): `features.py` (frozen V-JEPA 2.1 features per 4-frame step, cached), `head.py` (the temporal network, torch), `segmenter.py` (labels from reviews, Viterbi decoding, the predicted hierarchy, scores; numpy only).
+- `taxonomies/`: the fixed label list per task (cycles > episodes > subtasks in order, plus aliases) that prelabeling learns and predicts.
 - `web/src/`: the review app (React 19, TypeScript, Vite). Unit tests are `*.test.ts` (Vitest).
 - `tests/`: pytest. `tests/e2e/`: Playwright browser tests on a synthetic ffmpeg clip.
 - `examples/`: a reviewed 4-minute example with its own `egocentric_sample/`, `predictions/` and `reviews/`; `make demo` serves it.
 - `predictions/`: model output, one file per video, never modified by the app.
-- `egocentric_sample/` (downloaded videos), `reviews/` (saved reviews), `exports/`: local data, not in git.
+- `egocentric_sample/` (downloaded videos), `reviews/` (saved reviews), `exports/`, `features/`, `models/`: local data, not in git.
 - `docs/reviewer-guide.md`: task-by-task guide for reviewers. `DESIGN.md`: the design system.
 
 File formats are documented in README.md under "Label format" (prediction files), "Reviews file" and "Files".
@@ -38,6 +40,9 @@ make download    # sample videos from Hugging Face into egocentric_sample/
 make frames      # verify each video's timing, store num_frames in its JSON
 make review      # review app on the repo's own data folders
 make export      # approved subtasks -> exports/<video_id>.jsonl
+make install-ml  # torch, timm, einops for prelabeling (requirements-ml.txt)
+make train       # learn the prelabeling model from approved reviews -> models/vjepa21-tcn.pt
+make prelabel    # model predictions for videos with no review -> predictions/<video_id>.vjepa21-tcn.json
 ```
 
 ## Testing

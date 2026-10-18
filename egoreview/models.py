@@ -113,3 +113,37 @@ class ReviewFile(BaseModel):
 def live(segments: list[Segment]) -> list[Segment]:
     """Segments the hierarchy rules apply to. Rejected segments stay in the file but are ignored (eng review D5)."""
     return [s for s in segments if s.review.status != "rejected"]
+
+
+# Taxonomy file: taxonomies/<task>.json, the fixed label list a model trains on and predicts.
+
+class EpisodeType(BaseModel):
+    text: str
+    subtasks: list[str] = Field(min_length=1)  # in the order they happen
+
+
+class CycleType(BaseModel):
+    text: str
+    episodes: list[EpisodeType] = Field(min_length=1)  # in the order they happen
+
+
+class Taxonomy(BaseModel):
+    name: str
+    description: str = ""
+    videos: str = "*"  # which video ids this list labels, as a glob ("factory002_worker007_*")
+    cycles: list[CycleType] = Field(min_length=1)
+    aliases: dict[str, str] = {}  # reviewer text -> subtask label, for reviews written before this list
+
+    @model_validator(mode="after")
+    def _labels_unique(self):
+        labels = self.subtask_labels()
+        repeated = sorted({label for label in labels if labels.count(label) > 1})
+        if repeated:
+            raise ValueError(f"each subtask label must appear once; repeated: {repeated}")
+        unknown = sorted(set(self.aliases.values()) - set(labels))
+        if unknown:
+            raise ValueError(f"aliases point at labels that are not subtasks: {unknown}")
+        return self
+
+    def subtask_labels(self) -> list[str]:
+        return [s for c in self.cycles for e in c.episodes for s in e.subtasks]

@@ -3,11 +3,14 @@ ENV := conda run --no-capture-output -n egoreview
 -include .env
 export
 
-.PHONY: install test test-e2e download frames review demo export ls-start ls-setup
+.PHONY: install install-ml test test-e2e download frames review demo export train prelabel ls-start ls-setup
 
 install:
 	$(ENV) python -m pip install -r requirements.txt
 	cd web && $(ENV) npm ci --no-fund --no-audit && $(ENV) npm run build
+
+install-ml:
+	$(ENV) python -m pip install -r requirements-ml.txt
 
 test:
 	$(ENV) python -m pytest -q -m "not e2e"
@@ -31,6 +34,12 @@ demo:
 
 export:
 	$(ENV) python -m egoreview.cli export
+
+train:
+	$(ENV) python -m egoreview.cli train
+
+prelabel:
+	$(ENV) python -m egoreview.cli prelabel
 
 ls-start:
 	@echo "Starting Label Studio at $(LABEL_STUDIO_URL) (login details in .env)"

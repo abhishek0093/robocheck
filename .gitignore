@@ -16,6 +16,9 @@ app.db*
 web/node_modules/
 web/dist/
 exports/
+# Prelabeling: cached video features and trained models, rebuilt by make prelabel and make train
+features/
+models/
 reviews/*.json
 reviews/*.tmp
 examples/reviews/*.tmp

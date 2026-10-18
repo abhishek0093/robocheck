@@ -36,6 +36,15 @@ class SaveRequest(BaseModel):
     overwrite: bool = False
 
 
+def clip_label(video_id: str, meta: dict) -> str:
+    """A video's name under its factory and worker in the picker: its number, and for a chunk cut from a longer
+    video (metadata `source_video`), that video's number and the chunk ("00000 · chunk2")."""
+    source = meta.get("source_video")
+    if source and video_id.startswith(f"{source}_"):
+        return f"{source.rsplit('_', 1)[-1]} · {video_id.removeprefix(f'{source}_')}"
+    return video_id.rsplit("_", 1)[-1]
+
+
 class Unavailable(Exception):
     """A video that can't be reviewed right now; the stage shows the message and the fix (design D5, eng D8)."""
 
@@ -136,7 +145,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
         for meta_path in sorted(videos_dir.glob("*.json")):
             meta, video_id = json.loads(meta_path.read_text()), meta_path.stem
             item = {"video_id": video_id, "factory_id": meta.get("factory_id"), "worker_id": meta.get("worker_id"),
-                    "clip": video_id.rsplit("_", 1)[-1], "problem": None, "revision": 0, "counts": None}
+                    "clip": clip_label(video_id, meta), "problem": None, "revision": 0, "counts": None}
             try:
                 timing(video_id)
                 saved = read_saved(video_id)

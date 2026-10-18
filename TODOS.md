@@ -138,6 +138,44 @@
 **Priority:** P3
 **Depends on:** `egoreview report` and one real model run
 
+## Prelabeling
+
+### Step names from the taxonomy in the editor
+
+**What:** Offer the taxonomy's step names as suggestions in the description box, so a fix picks a listed name.
+
+**Why:** `make train` uses only approved texts on the list (or aliases); free text such as "Cut out tape and seal the bag" is skipped and printed, so a reviewer's fix teaches the model nothing.
+
+**Context:** The model writes canonical texts from `taxonomies/<task>.json`; the server would need to know which taxonomy covers a video (its `videos` glob). Start in `web/src/Editor.tsx`.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### Prelabel the unreviewed rest of a reviewed video
+
+**What:** Replace the still-pending, unedited model or seed segments of an existing reviews file with a new model's predictions, keeping every decided segment.
+
+**Why:** `make prelabel` skips any video with a reviews file, so factory002_worker007_00000 keeps its hand-written seed after its first 4 minutes.
+
+**Context:** Pending segments with `review.original` equal to their span and text are untouched predictions. The merge must keep the hierarchy rules (`reviews.refresh`) and record the new `prediction_set`.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None
+
+### Zero-shot first pass for a new task
+
+**What:** For a task with no reviewed episodes, a first prediction from a video model that takes text queries (VideoJev or OneJev, 2026), to be reviewed and then replaced by `make train`.
+
+**Why:** The trained head needs approved examples of each step; a new task has none.
+
+**Context:** Researched 2026-10-15: VideoJev grounds one interval per query at 2 fps and needs CUDA; OneJev's video mode is PyTorch-only and has no video benchmarks. Trigger: the "any raw video" roadmap item.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** A second task's taxonomy
+
 ## Known issues (pre-publish review, 2026-10-14)
 
 - `egoreview/server.py:106`: save trusts the page's `video.fps` (0 crashes export); take fps from the metadata, reject non-finite numbers.

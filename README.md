@@ -78,13 +78,30 @@ make review             # open http://127.0.0.1:8000 and sign in with the .env a
 
 Before the first download, open [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K) on Hugging Face, accept its access conditions, and log in once with `huggingface-cli login` (or set `HF_TOKEN`). For another worker: `conda run -n egoreview python -m egoreview.cli download --factory factory_002 --worker worker_008 --count 5`. The notebook `get_ego_data.ipynb` does the same. Videos go in `egocentric_sample/`, and the app plays these files directly. They are H.265, so use Chrome, Edge or Safari.
 
-The labels in `predictions/factory002_worker007_00000.seed-v0.json` are **hand-written demo data**: their timings are assumed from the video, and ML model predictions will replace them.
+The labels in `predictions/factory002_worker007_00000.seed-v0.json` are **hand-written demo data**: their timings are assumed from the video. For the other videos, `make prelabel` writes a model's predictions ([below](#prelabel-with-a-model)).
 
 The server listens on 127.0.0.1 only, so it is reachable from this machine and nowhere else. Every start makes the `.env` reviewer account match `.env`: it creates the account if it is missing, or sets its password to the `.env` value (ending that account's open sessions). To add more reviewers, run `conda run -n egoreview python -m egoreview.cli add-user NAME`, which asks for a password.
 
+## Prelabel with a model
+
+A model can label new videos for you, so reviewing becomes mostly approving. It learns from the steps you approved: frozen [V-JEPA 2.1](https://github.com/facebookresearch/vjepa2) video features (Meta, ViT-L), a small temporal network trained on your reviews, and decoding that keeps steps from flickering. It runs on this machine. On an M1 Pro, reading a 20-minute video takes about 15 minutes, once; the features are kept in `features/`.
+
+```bash
+make install-ml         # torch, timm and einops; the review app does not need them
+make train              # learns from every reviews/*.json, prints held-out scores, writes models/vjepa21-tcn.pt
+make prelabel           # writes predictions/<video_id>.vjepa21-tcn.json for each video with no review yet
+make review             # the predictions open like any others, each segment with a confidence
+```
+
+- **The labels come from a fixed list,** `taxonomies/shirt-packing.json`: the videos it covers (`factory002_worker007_*`) and the 6 steps of packing one shirt, in order. `make train` learns only from those videos' reviews, and `make prelabel` labels only those videos unless you name others. The model writes these texts and groups steps by their order: going back to the first step starts a new episode.
+- **Anything else the worker does is other:** fetching or carrying a stack, or an unrelated action. The model learns it from approved other segments and predicts it as an other segment ("Not part of the task") outside cycles, so other between shirts ends a cycle, as when the packer leaves to fetch a new stack. Other is never exported. A short other in the middle of one shirt's steps is left as a gap, so that shirt stays one episode.
+- **`make train` uses an approved subtask only if its text is on the list** or in its `aliases` (case, spacing and a final full stop don't matter). Unmarked footage counts as no task up to the last approved step, or to the end of the video once no step is pending. It prints the ones it skipped, such as a segment that merges two steps; split or rename them in the app, then train again. A step with no approved example is never predicted until one exists.
+- **`make prelabel` skips a reviewed video,** one with `reviews/<video_id>.json`, because the app would open that instead. It also skips a video with another prediction file, because the app opens one per video. Move that file aside to prelabel the video. It replaces its own earlier prediction for a video nobody has reviewed yet.
+- **Each review round adds training data:** review a video, `make train`, then `make prelabel` the next ones.
+
 ## Roadmap
 
-- **Next: a model labels factory_002 worker_007 on its own.** An ML model replaces the hand-written labels for worker_007's videos. The reviewer's job becomes monitoring: spot-check episodes, fix what the model gets wrong, and approve the rest.
+- **Now: a model labels factory_002 worker_007 on its own.** `make train` and `make prelabel` ([above](#prelabel-with-a-model)) replace the hand-written labels for worker_007's videos, and get better with each reviewed video. The reviewer's job becomes monitoring: spot-check episodes, fix what the model gets wrong, and approve the rest.
 - **A report card per model.** `egoreview report` counts how often each model's steps were approved as they were, fixed or rejected, so you know when a model is good enough to trust.
 - **More of Egocentric-10K.** The same flow for other factories and workers; `make download` already fetches any of them.
 - **Any raw video.** Video of any task from anywhere: a model labels it, people review a few episodes, and the checked labels go into robot training.
@@ -119,6 +136,8 @@ The design system is in `DESIGN.md`.
 - **`predictions/<video_id>.<model>.json`.** Model output, never modified. A video opens as revision 0 built from its one prediction file.
 - **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
 - **`egocentric_sample/<video_id>.mp4` and `.json`.** The original video and its metadata. `make frames` adds the verified `num_frames` and `fps` to the JSON, and creates the JSON for a video that came without one.
+- **`taxonomies/<task>.json`.** The fixed list of cycle, episode and step names a model learns and predicts, with `aliases` for older free-text names.
+- **`features/` and `models/`.** Cached video features and trained models from `make train` and `make prelabel`; local, not in git.
 - **`examples/`.** A reviewed example with the same three folders. `make demo` serves it; `review` and `export` take `--root DIR` for any folder laid out this way.
 
 ## Statuses and labels
