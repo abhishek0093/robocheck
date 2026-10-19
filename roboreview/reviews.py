@@ -16,6 +16,7 @@ the fix. Idle marks a subtask or other segment where nothing useful happens; it 
 import json
 import os
 import secrets
+import statistics
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -263,6 +264,41 @@ def covered(doc: ReviewFile) -> set[str]:
     return {s.id for s in doc.segments if s.review.status == "rejected"
             and (s.review.deleted or s.review.original is None or s.id in split_from
                  or any(o.level == s.level and overlaps(o, s) for o in alive))}
+
+
+def changes(doc: ReviewFile, label=lambda text: text) -> dict:
+    """What the reviewer did to the predicted subtasks (those with review.original), each counted once:
+    deleted, replaced (rejected and split or merged into others), rejected, pending, approved as predicted, or
+    edited (approved with other frames or text). An edited subtask also counts toward edges_moved and/or
+    renamed; label maps a text to its canonical label, so an alias is not a rename. shift_s: the median
+    |current - original| of the moved edges, in seconds. Live subtasks without an original are added by the
+    reviewer, or pieces of a split or merge (derived_from set); idle marks are neither."""
+    split_from = {d for s in doc.segments for d in s.review.derived_from}
+    out = dict.fromkeys(["predicted", "as_predicted", "edited", "edges_moved", "renamed", "deleted", "replaced",
+                         "rejected", "pending", "added", "pieces"], 0)
+    shifts = []
+    for s in (s for s in doc.segments if s.level == "subtask"):
+        o, status = s.review.original, s.review.status
+        if o is None:
+            if status != "rejected" and not s.idle:
+                out["pieces" if s.review.derived_from else "added"] += 1
+            continue
+        out["predicted"] += 1
+        moved = [abs(a - b) for a, b in ((s.start_frame, o.start_frame), (s.end_frame, o.end_frame)) if a != b]
+        renamed = label(s.text) != label(o.text)
+        if status == "rejected":
+            out["deleted" if s.review.deleted else "replaced" if s.id in split_from else "rejected"] += 1
+        elif status == "pending":
+            out["pending"] += 1
+        elif moved or renamed:
+            out["edited"] += 1
+            out["edges_moved"] += bool(moved)
+            out["renamed"] += renamed
+            shifts += moved
+        else:
+            out["as_predicted"] += 1
+    out["shift_s"] = statistics.median(shifts) / doc.video.fps if shifts else None
+    return out
 
 
 def walk_order(doc: ReviewFile, level: str, hidden: set[str] | None = None) -> list[str]:

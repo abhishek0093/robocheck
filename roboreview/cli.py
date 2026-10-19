@@ -1,6 +1,6 @@
 """roboreview command line.
 
-    python -m roboreview.cli download [--count 3]   download sample videos from Hugging Face into egocentric_sample/
+    python -m roboreview.cli download [--count 2]   download sample videos from Hugging Face into egocentric_sample/
     python -m roboreview.cli frames [VIDEO_ID ...]  check each video's timing; store its frame count in its JSON
     python -m roboreview.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
     python -m roboreview.cli add-user NAME          add a reviewer account (asks for the password)
@@ -8,9 +8,10 @@
     python -m roboreview.cli ls-setup [--replace]   create the Label Studio project and import videos
     python -m roboreview.cli train                  learn the prelabeling model from approved reviews
     python -m roboreview.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
+    python -m roboreview.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
 
-review, export, train and prelabel take --root DIR to use another data folder (make demo: --root examples).
-train and prelabel need the ML dependencies (make install-ml).
+review, export, train, prelabel and report take --root DIR to use another data folder (make demo: --root
+examples). train and prelabel need the ML dependencies (make install-ml); report needs only numpy.
 """
 import argparse
 import getpass
@@ -25,9 +26,10 @@ from pathlib import Path
 from . import reviews, video
 from .labelstudio import build_task, load_prediction, setup_project, to_ls_prediction
 from .library import ROOT, VIDEOS, prediction_for
-from .models import Taxonomy
+from .models import PredictionFile, Taxonomy, live
 
 DATASET = "builddotai/Egocentric-10K"
+RELEASED_MODEL = ROOT / "models" / "shirt-packing-v1.pt"  # the trained model shipped in the repo
 
 
 def save_videos(examples, out_dir: Path) -> list[str]:
@@ -74,8 +76,15 @@ def stream(factory: str, worker: str):
 
 
 def cmd_download(args) -> int:
-    saved = save_videos(stream(args.factory, args.worker).take(args.count), VIDEOS)
-    print(f"{len(saved)} new videos in {VIDEOS.relative_to(ROOT)}/; next: make frames")
+    from datasets.exceptions import DatasetNotFoundError
+    from huggingface_hub.errors import GatedRepoError
+
+    try:  # the stream fails at creation or on the first shard read, so both are inside
+        saved = save_videos(stream(args.factory, args.worker).take(args.count), VIDEOS)
+    except (DatasetNotFoundError, GatedRepoError) as err:
+        sys.exit(f"Egocentric-10K is gated: accept its conditions at https://huggingface.co/datasets/{DATASET}, "
+                 f"then run hf auth login or set HF_TOKEN ({type(err).__name__})")
+    print(f"{len(saved)} new videos in {os.path.relpath(VIDEOS, ROOT)}/; next: make frames")
     return 0
 
 
@@ -284,12 +293,18 @@ def prelabel_blocker(root: Path, video_id: str) -> str | None:
 
 
 def cmd_prelabel(args) -> int:
-    from . import features, head, segmenter
+    from . import segmenter
 
     model_path = args.model or args.root / "models" / f"{segmenter.MODEL}.pt"
     if not model_path.exists():
-        sys.exit(f"no model at {os.path.relpath(model_path, ROOT)}; run make train first")
+        hint = (f'use the released one: make prelabel ARGS="--model {os.path.relpath(RELEASED_MODEL, ROOT)}", '
+                "or train your own with make train" if args.model is None and RELEASED_MODEL.exists()
+                else "run make train first")
+        sys.exit(f"no model at {os.path.relpath(model_path, ROOT)}; {hint}")
+    from . import features, head  # torch
+
     model, meta = head.load(model_path)
+    print(f"model: {os.path.relpath(model_path, ROOT)}")
     taxonomy = Taxonomy.model_validate(meta["taxonomy"])
     videos_dir, out_dir = args.root / "egocentric_sample", args.root / "predictions"
     video_ids = args.video_ids or sorted(p.stem for p in videos_dir.glob("*.mp4") if fnmatch(p.stem, taxonomy.videos))
@@ -333,6 +348,102 @@ def cmd_prelabel(args) -> int:
     return 1 if failed else 0
 
 
+def report_video(doc, args, taxonomy) -> bool:
+    """Print one review's scores and changes; False if its prediction can't be scored."""
+    from . import segmenter
+
+    video_id, made_from = doc.video.video_id, doc.prediction_set
+    label = lambda text: segmenter.class_of(taxonomy).get(segmenter.normalize(text), segmenter.normalize(text))
+    pred_path = args.prediction or (made_from and args.root / "predictions" / made_from.file)
+    shown = os.path.relpath(pred_path, args.root) if pred_path else None
+    if pred_path is None:
+        print(f"{video_id}: review revision {doc.revision}, not made from a prediction file; "
+              "pass --prediction FILE to score one")
+    elif not pred_path.exists():
+        print(f"{video_id}: FAILED, {shown} not found; move it back or pass --prediction FILE")
+        return False
+    else:
+        try:
+            pred = reviews.read_model(pred_path, PredictionFile)
+        except reviews.LoadError as err:
+            print(f"{video_id}: FAILED, {shown} can't be read: {err}")
+            return False
+        if pred.video_id != video_id:
+            print(f"{video_id}: FAILED, {shown} is a prediction for {pred.video_id}")
+            return False
+        if any(s.end_frame > doc.video.num_frames for s in pred.segments):
+            print(f"{video_id}: FAILED, {shown} has segments past frame {doc.video.num_frames}, the video's end")
+            return False
+        origin = f"made from {made_from.file}" if made_from else "not made from a prediction file"
+        source = f"{origin}, scoring {shown}" if args.prediction else "made from this prediction"
+        print(f"{video_id}: review revision {doc.revision}, {source}")
+        print(f"  prediction  {shown} ({pred.model})")
+        print(f"  version     {pred.version}")
+        if made_from and not args.prediction and (pred.model, pred.version) != (made_from.model, made_from.version):
+            print(f"  WARNING: the review was made from {made_from.model} {made_from.version!r}; this file is "
+                  f"{pred.model} {pred.version!r}, so it may have been replaced since")
+        truth, unmapped = segmenter.labels_from_review(doc, taxonomy)
+        predicted, unlisted = segmenter.prediction_labels(pred, taxonomy, doc.video.num_frames)
+        known = truth != segmenter.IGNORE
+        if not known.any():
+            print("  nothing approved yet; not scored")
+        else:
+            s = segmenter.scores(predicted, truth)
+            print(f"  MoF {s['MoF']:5.1f}  Edit {s['Edit']:5.1f}  F1@10/25/50 {s['F1@10']:5.1f} {s['F1@25']:5.1f} "
+                  f"{s['F1@50']:5.1f}  ({int(known.sum())} steps)")
+            pending = sum(1 for x in live(doc.segments) if x.level in ("subtask", "other") and x.review.status == "pending")
+            if pending:
+                print(f"  partial: scored {int(known.sum())} of {len(truth)} steps; {pending} subtasks pending")
+            print("  recall by step:")
+            for c, name in enumerate(segmenter.classes(taxonomy)):
+                n = int((known & (truth == c)).sum())
+                recall = f"{100 * float((predicted[known & (truth == c)] == c).mean()):5.1f}" if n else "    -"
+                print(f"    {recall}  {name}  ({n} steps)")
+        if unmapped:
+            print(f"  not scored: {len(unmapped)} approved subtasks with text not on the list")
+        if unlisted:
+            print(f"  {len(unlisted)} predicted subtasks with text not on the list, scored as wrong")
+    c = reviews.changes(doc, label)
+    if c["predicted"]:
+        shift = f", median {c['shift_s']:.1f} s" if c["shift_s"] is not None else ""
+        print(f"  changes to the {c['predicted']} predicted subtasks"
+              f"{f' of {made_from.file}' if made_from else ''}: approved as predicted {c['as_predicted']}, "
+              f"edited {c['edited']} (edges moved {c['edges_moved']}{shift}; renamed {c['renamed']}), "
+              f"deleted {c['deleted']}, replaced {c['replaced']}, rejected {c['rejected']}, pending {c['pending']}; "
+              f"added {c['added']}, pieces of splits and merges {c['pieces']}")
+    return True
+
+
+def cmd_report(args) -> int:
+    try:
+        taxonomy = reviews.read_model(args.taxonomy, Taxonomy)
+    except (FileNotFoundError, reviews.LoadError) as err:
+        sys.exit(f"{args.taxonomy.name} can't be read: {err}")
+    reviews_dir = args.root / "reviews"
+    paths = [reviews_dir / f"{v}.json" for v in args.video_ids] or sorted(reviews_dir.glob("*.json"))
+    if not paths:
+        shown = reviews_dir.relative_to(ROOT) if reviews_dir.is_relative_to(ROOT) else reviews_dir
+        sys.exit(f"no reviews in {shown}; the published example is under --root examples")
+    failed = 0
+    for path in paths:
+        try:
+            doc = reviews.load(path)
+        except FileNotFoundError:
+            print(f"{path.stem}: FAILED, no review at {os.path.relpath(path, args.root)}")
+            failed += 1
+            continue
+        except reviews.LoadError as err:
+            print(f"{path.name}: FAILED, can't be read: {err}")
+            failed += 1
+            continue
+        if not fnmatch(doc.video.video_id, taxonomy.videos):
+            print(f"{doc.video.video_id}: not a {taxonomy.name} video ({taxonomy.videos}), skipped")
+            failed += bool(args.video_ids)  # a video asked for by name is never skipped quietly
+            continue
+        failed += not report_video(doc, args, taxonomy)
+    return 1 if failed else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="roboreview")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -342,7 +453,7 @@ def main() -> int:
     d = sub.add_parser("download", help=f"download sample videos from {DATASET} into egocentric_sample/")
     d.add_argument("--factory", default="factory_002", help="dataset folder (default: factory_002)")
     d.add_argument("--worker", default="worker_007", help="worker folder in it (default: worker_007)")
-    d.add_argument("--count", type=int, default=3, help="how many videos (about 600 MB each)")
+    d.add_argument("--count", type=int, default=2, help="how many videos (default: 2, about 600 MB each)")
     d.set_defaults(func=cmd_download)
     f = sub.add_parser("frames", help="check each video's timing and store its frame count in its metadata JSON")
     f.add_argument("video_ids", nargs="*", help="default: every video in egocentric_sample/")
@@ -371,7 +482,18 @@ def main() -> int:
                    help="default: every video the model's taxonomy covers (its videos pattern); reviewed ones are skipped")
     p.add_argument("--model", type=lambda p: Path(p).resolve(), help="default: models/vjepa21-tcn.pt in the data folder")
     p.set_defaults(func=cmd_prelabel)
+    rp = sub.add_parser("report", parents=[data_root],
+                        help="score each review's prediction file and count what the reviewer changed")
+    rp.add_argument("video_ids", nargs="*", help="default: every reviews/*.json in the data folder")
+    rp.add_argument("--prediction", type=lambda p: Path(p).resolve(),
+                    help="score this prediction file instead of the one the review was made from (path from the "
+                         "current folder; needs exactly one VIDEO_ID)")
+    rp.add_argument("--taxonomy", type=lambda p: Path(p).resolve(), default=ROOT / "taxonomies" / "shirt-packing.json",
+                    help="the label list (default: taxonomies/shirt-packing.json)")
+    rp.set_defaults(func=cmd_report)
     args = parser.parse_args()
+    if args.command == "report" and args.prediction and len(args.video_ids) != 1:
+        rp.error("--prediction scores one review: name exactly one VIDEO_ID")
     return args.func(args)
 
 

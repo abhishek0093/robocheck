@@ -17,7 +17,14 @@ make demo               # open http://127.0.0.1:8000 and sign in with the .env a
 - `predictions/factory002_worker007_00000.seed-v0.json`: the predicted labels (cycles, episodes and subtasks). These are hand-written seed labels standing in for a model's output.
 - `reviews/factory002_worker007_00000.json`: the review, saved at revision 37. 45 segments are approved, 13 rejected and 3 still pending (cycles 1 and 2 and the last episode). The reviewer fixed the boundaries or text of 28 of the 29 approved predictions and added 19 segments of their own (3 later deleted).
 
-`make export` with `--root examples` (`conda run -n roboreview python -m roboreview.cli export --root examples`) turns it into 33 training rows in `examples/exports/`.
+The held-out test clip behind the README's results, as labels only (its 300 MB video is not in the repository):
+
+- `predictions/factory002_worker007_00001_chunk3.vjepa21-tcn.json`: what the released model (`models/shirt-packing-v1.pt`, trained on 6 other clips) predicted for the clip.
+- `reviews/factory002_worker007_00001_chunk3.json`: the author's review of that prediction, revision 7, every step decided.
+
+Their frames count from the clip's start: frame 0 is frame 18000 of `factory002_worker007_00001` (10:00 into the video). The demo does not list this clip, because its video is not here. `make report ARGS="--root examples factory002_worker007_00001_chunk3"` scores the prediction against the review and prints the README's numbers.
+
+`make export ARGS="--root examples"` turns the reviews into training rows in `examples/exports/`: 33 from the first example and 66 from the held-out clip.
 
 Saving in the demo writes to `examples/reviews/`. `git checkout examples` puts the example back.
 

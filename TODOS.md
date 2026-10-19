@@ -16,15 +16,15 @@
 
 ### Boundary-accuracy scores in the report
 
-**What:** Add boundary-accuracy scores to `roboreview report`: segment F1 at IoU 0.5 and mean start/end frame error, per level, per model.
+**What:** Add per-level boundary scores to `roboreview report`: start and end frame error for episodes and cycles (subtasks already get F1@10/25/50 and the median shift of moved edges).
 
-**Why:** v1 counts how often a model was corrected but not how far off its boundaries were, which is what tells a robot team whether an auto-segmenter is usable.
+**Why:** Episodes and cycles are scored only through their subtasks today; a team splitting video into episodes for training needs their edges too.
 
-**Context:** `review.original` and `derived_from` in the reviews file already keep what each model predicted (eng review D5, D7). Matching predicted to reviewed segments after splits and merges needs care. Start once a real model's predictions (not the hand-written seed) have been reviewed.
+**Context:** `report` (2026-10-18) scores subtasks from per-step labels and counts changes from `review.original`. Matching predicted to reviewed episodes after merges and moves between cycles needs care.
 
 **Effort:** S
 **Priority:** P3
-**Depends on:** One real model's predictions reviewed
+**Depends on:** None
 
 ### Opt-in network sharing
 
@@ -102,18 +102,6 @@
 **Priority:** P2
 **Depends on:** None
 
-### `roboreview report` and one real model run
-
-**What:** A report command with per-model correction counts (rejected, edited, split, approved as is), plus one real model run on factory002_worker007_00000 to fill it.
-
-**Why:** The review app exists to measure and improve models; today only hand-written seed predictions exist.
-
-**Context:** CEO F12. Count only segments that came from a prediction (`review.original` set) and keep split originals (named in a piece's `derived_from`) apart from outright rejections (CEO F9). Next after the editable-decisions plan.
-
-**Effort:** M
-**Priority:** P1
-**Depends on:** None
-
 ### Edge snapping while dragging
 
 **What:** While dragging a zoom-strip edge, snap to a same-level live segment's edge within 4 px.
@@ -132,11 +120,11 @@
 
 **Why:** Benchmark (2026-10-10): 151 segments take about 9 ms per edit, 1,510 about 0.5 s, which a long video will feel.
 
-**Context:** ENG-12. Profile again with the real model run's segment count first.
+**Context:** ENG-12. Profile again with a model run's segment count first (a 5-minute clip predicts about 80 segments).
 
 **Effort:** S
 **Priority:** P3
-**Depends on:** `roboreview report` and one real model run
+**Depends on:** None
 
 ## Prelabeling
 
@@ -159,6 +147,30 @@
 **Why:** `make prelabel` skips any video with a reviews file, so factory002_worker007_00000 keeps its hand-written seed after its first 4 minutes.
 
 **Context:** Pending segments with `review.original` equal to their span and text are untouched predictions. The merge must keep the hierarchy rules (`reviews.refresh`) and record the new `prediction_set`.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None
+
+### Publish the reviewed labels
+
+**What:** Publish the 6 training reviews of factory002_worker007 (00000 clips 1-4, 00001 clips 1-2) with their frames mapped to the original videos, so anyone can retrain shirt-packing-v1 from `make download`.
+
+**Why:** The model and its test labels are published, but not the labels it learned from; reproducible training needs them.
+
+**Context:** Reviews are clip-relative; each clip's metadata JSON has `source_video` and `source_first_frame` (00000: 0, 7400, 16932, 26464; 00001: 0, 9000). Map frames with that offset and read the original videos in place; no command that cuts or copies video. First resolve the reviewer fields set by scripted renames in 00000 clips 1 and 2, so every published decision is the author's.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None
+
+### Insights per step: errors, coverage and where to focus
+
+**What:** Turn `report` into a view across videos: each step's recall and edge error next to how much reviewed data it has, per worker and task, and a ranked list of the steps that need more footage or review.
+
+**Why:** A robot policy fails at the steps its data covers worst; today you read that from one video's report at a time.
+
+**Context:** `report` already has per-step recall and reviewer changes; model metadata has labelled steps per class (`meta["priors"]["steps"]`). Start with a `report --summary` table across every review.
 
 **Effort:** M
 **Priority:** P2
@@ -195,7 +207,7 @@
 - `web/src/Review.tsx:237`: undoing an add leaves the selection on a removed id; delete outside the walk (`:141`) jumps to the first item.
 - `web/src/main.tsx:30`: Sign out drops unsaved work without asking; show the leave prompt.
 - `web/src/Editor.tsx:102`: a merged segment says "split from"; the `+` toast (`Review.tsx:525`) reads "Added a episode at frame N".
-- Stale docs and comments: `docs/reviewer-guide.md:96,110`, `README.md:72`, `web/src/Outline.tsx:102`, `web/src/nav.ts:129`, `tests/e2e/test_stage_controls.py` ("padded end").
+- Stale docs and comments: `docs/reviewer-guide.md` ("Fixing a span", "An episode in the wrong cycle"), `web/src/Outline.tsx:102`, `web/src/nav.ts:129`, `tests/e2e/test_stage_controls.py` ("padded end").
 - Exact-frame e2e asserts can flake: `tests/e2e/test_timeline_edits.py:116,139`, `tests/e2e/test_scrub.py:96`; allow ±1 frame or poll.
 
 ## Infrastructure
@@ -210,13 +222,27 @@
 
 **Cons:** The runner needs ffmpeg, Node and Chromium installed, and E2E adds a few minutes per run.
 
-**Context:** The test approach is in the review-screen eng review D9 (2026-10-09). CI must use a small synthetic ffmpeg clip generated at test time, never Egocentric-10K videos (videos never go in git). Trigger: the repo is pushed to GitHub.
+**Context:** The test approach is in the review-screen eng review D9 (2026-10-09). CI must use a small synthetic ffmpeg clip generated at test time, never Egocentric-10K videos (videos never go in git). Trigger: the repo is pushed to GitHub (it has been, 2026-10-14). The Makefile runs in a conda env; CI can use `make test ENV=` in a setup-python job.
 
 **Effort:** S
 **Priority:** P2
 **Depends on:** Git repo on GitHub; review app test suites
 
 ## Completed
+
+### `roboreview report` and one real model run
+
+**What:** A report command with per-model correction counts (rejected, edited, split, approved as is), plus one real model run to fill it.
+
+**Why:** The review app exists to measure and improve models.
+
+**Context:** CEO F12, CEO F9.
+
+**Effort:** M
+**Priority:** P1
+**Depends on:** None
+
+**Completed:** 2026-10-18: `make report` scores each review's prediction (frame accuracy, Edit, F1, recall per step) and counts the reviewer's changes with deleted, replaced (split or merged) and rejected kept apart; shirt-packing-v1 scored 92.5% frame accuracy on held-out clip 3.
 
 ### Merge two segments
 

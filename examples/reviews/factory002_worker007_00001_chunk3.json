@@ -1,0 +1,2245 @@
+{
+ "video": {
+  "video_id": "factory002_worker007_00001_chunk3",
+  "fps": 30.0,
+  "num_frames": 9000
+ },
+ "prediction_set": {
+  "file": "factory002_worker007_00001_chunk3.vjepa21-tcn.json",
+  "model": "vjepa21-tcn",
+  "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2"
+ },
+ "revision": 7,
+ "saved_at": "2026-10-18T07:17:43Z",
+ "saved_by": "abhishek",
+ "segments": [
+  {
+   "id": "s001",
+   "level": "subtask",
+   "parent_id": "e001",
+   "start_frame": 0,
+   "end_frame": 16,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.657
+   },
+   "review": {
+    "status": "rejected",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T06:59:54Z",
+    "original": {
+     "start_frame": 0,
+     "end_frame": 16,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": true
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e001",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 0,
+   "end_frame": 280,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.687
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:03:26Z",
+    "original": {
+     "start_frame": 0,
+     "end_frame": 280,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "c001",
+   "level": "cycle",
+   "parent_id": null,
+   "start_frame": 0,
+   "end_frame": 9000,
+   "text": "Pack a stack of shirts into polybags",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.89
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:15:34Z",
+    "original": {
+     "start_frame": 0,
+     "end_frame": 8968,
+     "text": "Pack a stack of shirts into polybags"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s002",
+   "level": "subtask",
+   "parent_id": "e001",
+   "start_frame": 16,
+   "end_frame": 72,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.573
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T06:59:57Z",
+    "original": {
+     "start_frame": 16,
+     "end_frame": 72,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s003",
+   "level": "subtask",
+   "parent_id": "e001",
+   "start_frame": 72,
+   "end_frame": 224,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.685
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:00:07Z",
+    "original": {
+     "start_frame": 72,
+     "end_frame": 224,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s004",
+   "level": "subtask",
+   "parent_id": "e001",
+   "start_frame": 224,
+   "end_frame": 280,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.833
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:00:09Z",
+    "original": {
+     "start_frame": 224,
+     "end_frame": 280,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s005",
+   "level": "subtask",
+   "parent_id": "e002",
+   "start_frame": 308,
+   "end_frame": 352,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.917
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:00:17Z",
+    "original": {
+     "start_frame": 308,
+     "end_frame": 352,
+     "text": "Take the top folded shirt from the unpacked stack and place it on the table"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e002",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 308,
+   "end_frame": 852,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.934
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:03:31Z",
+    "original": {
+     "start_frame": 308,
+     "end_frame": 852,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s006",
+   "level": "subtask",
+   "parent_id": "e002",
+   "start_frame": 352,
+   "end_frame": 404,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.916
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:00:26Z",
+    "original": {
+     "start_frame": 352,
+     "end_frame": 404,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s007",
+   "level": "subtask",
+   "parent_id": "e002",
+   "start_frame": 404,
+   "end_frame": 532,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.976
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:00:33Z",
+    "original": {
+     "start_frame": 404,
+     "end_frame": 532,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s008",
+   "level": "subtask",
+   "parent_id": "e002",
+   "start_frame": 532,
+   "end_frame": 577,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.936
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:00:58Z",
+    "original": {
+     "start_frame": 532,
+     "end_frame": 596,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s009",
+   "level": "subtask",
+   "parent_id": "e002",
+   "start_frame": 583,
+   "end_frame": 780,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.934
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:00:59Z",
+    "original": {
+     "start_frame": 596,
+     "end_frame": 780,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s010",
+   "level": "subtask",
+   "parent_id": "e002",
+   "start_frame": 780,
+   "end_frame": 852,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.923
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:01:01Z",
+    "original": {
+     "start_frame": 780,
+     "end_frame": 852,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s011",
+   "level": "subtask",
+   "parent_id": "e003",
+   "start_frame": 878,
+   "end_frame": 968,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.817
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:01:26Z",
+    "original": {
+     "start_frame": 908,
+     "end_frame": 968,
+     "text": "Take the top folded shirt from the unpacked stack and place it on the table"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e003",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 876,
+   "end_frame": 1528,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.888
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:03:33Z",
+    "original": {
+     "start_frame": 908,
+     "end_frame": 1528,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s012",
+   "level": "subtask",
+   "parent_id": "e003",
+   "start_frame": 975,
+   "end_frame": 1079,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.822
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:01:44Z",
+    "original": {
+     "start_frame": 1012,
+     "end_frame": 1052,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s013",
+   "level": "subtask",
+   "parent_id": "e003",
+   "start_frame": 1079,
+   "end_frame": 1224,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.934
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:01:51Z",
+    "original": {
+     "start_frame": 1052,
+     "end_frame": 1224,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s014",
+   "level": "subtask",
+   "parent_id": "e003",
+   "start_frame": 1224,
+   "end_frame": 1260,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.842
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:01:59Z",
+    "original": {
+     "start_frame": 1224,
+     "end_frame": 1260,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s015",
+   "level": "subtask",
+   "parent_id": "e003",
+   "start_frame": 1260,
+   "end_frame": 1444,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.967
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:02:06Z",
+    "original": {
+     "start_frame": 1260,
+     "end_frame": 1444,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s016",
+   "level": "subtask",
+   "parent_id": "e003",
+   "start_frame": 1444,
+   "end_frame": 1528,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.944
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:02:08Z",
+    "original": {
+     "start_frame": 1444,
+     "end_frame": 1528,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s017",
+   "level": "subtask",
+   "parent_id": "e004",
+   "start_frame": 1576,
+   "end_frame": 1632,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.965
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:02:21Z",
+    "original": {
+     "start_frame": 1576,
+     "end_frame": 1632,
+     "text": "Take the top folded shirt from the unpacked stack and place it on the table"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e004",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 1576,
+   "end_frame": 2112,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.926
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:03:35Z",
+    "original": {
+     "start_frame": 1576,
+     "end_frame": 2112,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s018",
+   "level": "subtask",
+   "parent_id": "e004",
+   "start_frame": 1632,
+   "end_frame": 1672,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.827
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:02:25Z",
+    "original": {
+     "start_frame": 1632,
+     "end_frame": 1672,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s019",
+   "level": "subtask",
+   "parent_id": "e004",
+   "start_frame": 1672,
+   "end_frame": 1796,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.962
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:02:38Z",
+    "original": {
+     "start_frame": 1672,
+     "end_frame": 1868,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s020",
+   "level": "subtask",
+   "parent_id": "e004",
+   "start_frame": 1868,
+   "end_frame": 2012,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.951
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:03:12Z",
+    "original": {
+     "start_frame": 1868,
+     "end_frame": 2012,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s021",
+   "level": "subtask",
+   "parent_id": "e004",
+   "start_frame": 2012,
+   "end_frame": 2112,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.925
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:03:14Z",
+    "original": {
+     "start_frame": 2012,
+     "end_frame": 2112,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s022",
+   "level": "subtask",
+   "parent_id": "e005",
+   "start_frame": 3692,
+   "end_frame": 3732,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.868
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:03:56Z",
+    "original": {
+     "start_frame": 3692,
+     "end_frame": 3732,
+     "text": "Take the top folded shirt from the unpacked stack and place it on the table"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e005",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 3692,
+   "end_frame": 4300,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.948
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:06:47Z",
+    "original": {
+     "start_frame": 3692,
+     "end_frame": 4300,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s023",
+   "level": "subtask",
+   "parent_id": "e005",
+   "start_frame": 3848,
+   "end_frame": 4000,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.97
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:04:12Z",
+    "original": {
+     "start_frame": 3848,
+     "end_frame": 4000,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s024",
+   "level": "subtask",
+   "parent_id": "e005",
+   "start_frame": 4000,
+   "end_frame": 4060,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.959
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:04:18Z",
+    "original": {
+     "start_frame": 4000,
+     "end_frame": 4060,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s025",
+   "level": "subtask",
+   "parent_id": "e005",
+   "start_frame": 4060,
+   "end_frame": 4228,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.967
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:04:32Z",
+    "original": {
+     "start_frame": 4060,
+     "end_frame": 4228,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s026",
+   "level": "subtask",
+   "parent_id": "e005",
+   "start_frame": 4228,
+   "end_frame": 4300,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.976
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:04:37Z",
+    "original": {
+     "start_frame": 4228,
+     "end_frame": 4300,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s027",
+   "level": "subtask",
+   "parent_id": "e006",
+   "start_frame": 4332,
+   "end_frame": 4392,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.927
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:04:41Z",
+    "original": {
+     "start_frame": 4332,
+     "end_frame": 4392,
+     "text": "Take the top folded shirt from the unpacked stack and place it on the table"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e006",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 4332,
+   "end_frame": 4936,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.873
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:06:49Z",
+    "original": {
+     "start_frame": 4332,
+     "end_frame": 4936,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s028",
+   "level": "subtask",
+   "parent_id": "e006",
+   "start_frame": 4440,
+   "end_frame": 4464,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.803
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:04:56Z",
+    "original": {
+     "start_frame": 4440,
+     "end_frame": 4464,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s029",
+   "level": "subtask",
+   "parent_id": "e006",
+   "start_frame": 4464,
+   "end_frame": 4604,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.97
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:05:03Z",
+    "original": {
+     "start_frame": 4464,
+     "end_frame": 4604,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s030",
+   "level": "subtask",
+   "parent_id": "e006",
+   "start_frame": 4604,
+   "end_frame": 4660,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.811
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:05:17Z",
+    "original": {
+     "start_frame": 4604,
+     "end_frame": 4660,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s031",
+   "level": "subtask",
+   "parent_id": "e006",
+   "start_frame": 4660,
+   "end_frame": 4856,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.911
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:05:19Z",
+    "original": {
+     "start_frame": 4660,
+     "end_frame": 4856,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s032",
+   "level": "subtask",
+   "parent_id": "e006",
+   "start_frame": 4856,
+   "end_frame": 4936,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.814
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:05:20Z",
+    "original": {
+     "start_frame": 4856,
+     "end_frame": 4936,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s033",
+   "level": "subtask",
+   "parent_id": "e007",
+   "start_frame": 4956,
+   "end_frame": 5016,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.669
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:05:41Z",
+    "original": {
+     "start_frame": 4956,
+     "end_frame": 5016,
+     "text": "Take the top folded shirt from the unpacked stack and place it on the table"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e007",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 4956,
+   "end_frame": 5800,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.838
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:06:51Z",
+    "original": {
+     "start_frame": 4956,
+     "end_frame": 5800,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s034",
+   "level": "subtask",
+   "parent_id": "e007",
+   "start_frame": 5024,
+   "end_frame": 5136,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.864
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:05:57Z",
+    "original": {
+     "start_frame": 5076,
+     "end_frame": 5136,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s035",
+   "level": "subtask",
+   "parent_id": "e007",
+   "start_frame": 5136,
+   "end_frame": 5299,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.936
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:06:12Z",
+    "original": {
+     "start_frame": 5136,
+     "end_frame": 5364,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s036",
+   "level": "subtask",
+   "parent_id": "e007",
+   "start_frame": 5364,
+   "end_frame": 5424,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.821
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:06:19Z",
+    "original": {
+     "start_frame": 5364,
+     "end_frame": 5424,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s037",
+   "level": "subtask",
+   "parent_id": "e007",
+   "start_frame": 5424,
+   "end_frame": 5668,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.902
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:06:31Z",
+    "original": {
+     "start_frame": 5424,
+     "end_frame": 5668,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s038",
+   "level": "subtask",
+   "parent_id": "e007",
+   "start_frame": 5756,
+   "end_frame": 5800,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.837
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:06:43Z",
+    "original": {
+     "start_frame": 5668,
+     "end_frame": 5800,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s039",
+   "level": "subtask",
+   "parent_id": "e008",
+   "start_frame": 5892,
+   "end_frame": 5924,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.905
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:07:26Z",
+    "original": {
+     "start_frame": 5892,
+     "end_frame": 5924,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e008",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 5840,
+   "end_frame": 6364,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.953
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:08:04Z",
+    "original": {
+     "start_frame": 5892,
+     "end_frame": 6364,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s040",
+   "level": "subtask",
+   "parent_id": "e008",
+   "start_frame": 5924,
+   "end_frame": 6048,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.959
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:07:34Z",
+    "original": {
+     "start_frame": 5924,
+     "end_frame": 6076,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s041",
+   "level": "subtask",
+   "parent_id": "e008",
+   "start_frame": 6055,
+   "end_frame": 6128,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.975
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:07:42Z",
+    "original": {
+     "start_frame": 6076,
+     "end_frame": 6128,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s042",
+   "level": "subtask",
+   "parent_id": "e008",
+   "start_frame": 6128,
+   "end_frame": 6292,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.963
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:07:51Z",
+    "original": {
+     "start_frame": 6128,
+     "end_frame": 6292,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s043",
+   "level": "subtask",
+   "parent_id": "e008",
+   "start_frame": 6292,
+   "end_frame": 6364,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.963
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:07:57Z",
+    "original": {
+     "start_frame": 6292,
+     "end_frame": 6364,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s044",
+   "level": "subtask",
+   "parent_id": "e009",
+   "start_frame": 6484,
+   "end_frame": 6535,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.958
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:09:02Z",
+    "original": {
+     "start_frame": 6484,
+     "end_frame": 6548,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e009",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 6381,
+   "end_frame": 6992,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.933
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:09:45Z",
+    "original": {
+     "start_frame": 6484,
+     "end_frame": 6992,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s045",
+   "level": "subtask",
+   "parent_id": "e009",
+   "start_frame": 6548,
+   "end_frame": 6665,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.943
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:09:15Z",
+    "original": {
+     "start_frame": 6548,
+     "end_frame": 6700,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s046",
+   "level": "subtask",
+   "parent_id": "e009",
+   "start_frame": 6670,
+   "end_frame": 6740,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.854
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:09:26Z",
+    "original": {
+     "start_frame": 6700,
+     "end_frame": 6740,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s047",
+   "level": "subtask",
+   "parent_id": "e009",
+   "start_frame": 6740,
+   "end_frame": 6932,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.971
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:09:35Z",
+    "original": {
+     "start_frame": 6740,
+     "end_frame": 6932,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s048",
+   "level": "subtask",
+   "parent_id": "e009",
+   "start_frame": 6932,
+   "end_frame": 6992,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.941
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:09:38Z",
+    "original": {
+     "start_frame": 6932,
+     "end_frame": 6992,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s049",
+   "level": "subtask",
+   "parent_id": "e010",
+   "start_frame": 7020,
+   "end_frame": 7084,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.919
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:12:44Z",
+    "original": {
+     "start_frame": 7020,
+     "end_frame": 7084,
+     "text": "Take the top folded shirt from the unpacked stack and place it on the table"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e010",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 7020,
+   "end_frame": 7784,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.941
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:13:29Z",
+    "original": {
+     "start_frame": 7020,
+     "end_frame": 7784,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s050",
+   "level": "subtask",
+   "parent_id": "e010",
+   "start_frame": 7168,
+   "end_frame": 7240,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.917
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:12:53Z",
+    "original": {
+     "start_frame": 7168,
+     "end_frame": 7240,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s051",
+   "level": "subtask",
+   "parent_id": "e010",
+   "start_frame": 7240,
+   "end_frame": 7432,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.967
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:13:00Z",
+    "original": {
+     "start_frame": 7240,
+     "end_frame": 7432,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s052",
+   "level": "subtask",
+   "parent_id": "e010",
+   "start_frame": 7432,
+   "end_frame": 7508,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.925
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:13:06Z",
+    "original": {
+     "start_frame": 7432,
+     "end_frame": 7508,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s053",
+   "level": "subtask",
+   "parent_id": "e010",
+   "start_frame": 7508,
+   "end_frame": 7716,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.961
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:13:16Z",
+    "original": {
+     "start_frame": 7508,
+     "end_frame": 7716,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s054",
+   "level": "subtask",
+   "parent_id": "e010",
+   "start_frame": 7716,
+   "end_frame": 7784,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.955
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:13:21Z",
+    "original": {
+     "start_frame": 7716,
+     "end_frame": 7784,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s055",
+   "level": "subtask",
+   "parent_id": "e011",
+   "start_frame": 7840,
+   "end_frame": 7880,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.934
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:13:34Z",
+    "original": {
+     "start_frame": 7840,
+     "end_frame": 7880,
+     "text": "Take the top folded shirt from the unpacked stack and place it on the table"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e011",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 7840,
+   "end_frame": 8440,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.937
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:15:36Z",
+    "original": {
+     "start_frame": 7840,
+     "end_frame": 8440,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s056",
+   "level": "subtask",
+   "parent_id": "e011",
+   "start_frame": 7916,
+   "end_frame": 7988,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.917
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:13:38Z",
+    "original": {
+     "start_frame": 7916,
+     "end_frame": 7988,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s057",
+   "level": "subtask",
+   "parent_id": "e011",
+   "start_frame": 7988,
+   "end_frame": 8144,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.934
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:14:08Z",
+    "original": {
+     "start_frame": 7988,
+     "end_frame": 8144,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s058",
+   "level": "subtask",
+   "parent_id": "e011",
+   "start_frame": 8144,
+   "end_frame": 8204,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.928
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:14:21Z",
+    "original": {
+     "start_frame": 8144,
+     "end_frame": 8204,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s059",
+   "level": "subtask",
+   "parent_id": "e011",
+   "start_frame": 8204,
+   "end_frame": 8356,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.965
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:14:23Z",
+    "original": {
+     "start_frame": 8204,
+     "end_frame": 8356,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s060",
+   "level": "subtask",
+   "parent_id": "e011",
+   "start_frame": 8356,
+   "end_frame": 8440,
+   "text": "Place the packed shirt on the packed stack",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.943
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:14:25Z",
+    "original": {
+     "start_frame": 8356,
+     "end_frame": 8440,
+     "text": "Place the packed shirt on the packed stack"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s061",
+   "level": "subtask",
+   "parent_id": "e012",
+   "start_frame": 8492,
+   "end_frame": 8544,
+   "text": "Pick up the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.828
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:14:33Z",
+    "original": {
+     "start_frame": 8492,
+     "end_frame": 8544,
+     "text": "Pick up the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "e012",
+   "level": "episode",
+   "parent_id": "c001",
+   "start_frame": 8492,
+   "end_frame": 8990,
+   "text": "Pack one shirt into a polybag and seal it",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.825
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:15:41Z",
+    "original": {
+     "start_frame": 8492,
+     "end_frame": 8968,
+     "text": "Pack one shirt into a polybag and seal it"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s062",
+   "level": "subtask",
+   "parent_id": "e012",
+   "start_frame": 8544,
+   "end_frame": 8696,
+   "text": "Insert the shirt into the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.907
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:14:54Z",
+    "original": {
+     "start_frame": 8544,
+     "end_frame": 8768,
+     "text": "Insert the shirt into the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s063",
+   "level": "subtask",
+   "parent_id": "e012",
+   "start_frame": 8768,
+   "end_frame": 8820,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.726
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:14:58Z",
+    "original": {
+     "start_frame": 8768,
+     "end_frame": 8820,
+     "text": "Fold the opening of the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "s064",
+   "level": "subtask",
+   "parent_id": "e012",
+   "start_frame": 8820,
+   "end_frame": 8989,
+   "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag",
+   "provenance": {
+    "model": "vjepa21-tcn",
+    "version": "vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of factory002_worker007_00000_chunk1, factory002_worker007_00000_chunk2, factory002_worker007_00000_chunk3, factory002_worker007_00000_chunk4, factory002_worker007_00001_chunk1, factory002_worker007_00001_chunk2",
+    "confidence": 0.84
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:15:45Z",
+    "original": {
+     "start_frame": 8820,
+     "end_frame": 8968,
+     "text": "Reach the tape dispenser, cut out strips of tape and seal the polybag"
+    },
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "h001",
+   "level": "subtask",
+   "parent_id": "e004",
+   "start_frame": 1796,
+   "end_frame": 1868,
+   "text": "Fold the opening of the polybag",
+   "provenance": {
+    "model": "human",
+    "version": "",
+    "confidence": null
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:02:53Z",
+    "original": null,
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "h002",
+   "level": "subtask",
+   "parent_id": "e008",
+   "start_frame": 5840,
+   "end_frame": 5892,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "human",
+    "version": "",
+    "confidence": null
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:07:16Z",
+    "original": null,
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  },
+  {
+   "id": "h003",
+   "level": "subtask",
+   "parent_id": "e009",
+   "start_frame": 6381,
+   "end_frame": 6430,
+   "text": "Take the top folded shirt from the unpacked stack and place it on the table",
+   "provenance": {
+    "model": "human",
+    "version": "",
+    "confidence": null
+   },
+   "review": {
+    "status": "approved",
+    "reviewer": "abhishek",
+    "reviewed_at": "2026-10-18T07:08:52Z",
+    "original": null,
+    "derived_from": [],
+    "comments": [],
+    "deleted": false
+   },
+   "validation_error": null,
+   "idle": false
+  }
+ ]
+}

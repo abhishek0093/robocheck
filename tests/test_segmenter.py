@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -271,6 +272,18 @@ def test_prelabel_refuses_a_reviewed_video_and_one_with_another_prediction(tmp_p
     assert "reviews/v.json exists" in cli.prelabel_blocker(tmp_path, "v")
 
 
+def test_prelabel_with_no_trained_model_points_to_the_released_one(tmp_path, monkeypatch):
+    released = tmp_path / "shirt-packing-v1.pt"
+    monkeypatch.setattr(cli, "RELEASED_MODEL", released)
+    monkeypatch.setattr("sys.argv", ["roboreview", "prelabel", "--root", str(tmp_path)])
+    with pytest.raises(SystemExit, match="no model at .*; run make train first"):
+        cli.main()
+    released.write_bytes(b"")
+    with pytest.raises(SystemExit, match='use the released one: make prelabel ARGS="--model .*shirt-packing-v1.pt", '
+                                          "or train your own with make train"):
+        cli.main()
+
+
 def test_features_steps_cover_every_frame():
     assert features.n_steps(35999) == 9000 and features.n_steps(36000) == 9000 and features.n_steps(36001) == 9001
 
@@ -337,6 +350,7 @@ def test_train_then_prelabel_writes_a_prediction_the_app_opens(tmp_path, monkeyp
     monkeypatch.setattr("sys.argv", ["roboreview", "prelabel", "--root", str(tmp_path)])
     assert cli.main() == 0
     out = capsys.readouterr().out
+    assert f"model: {os.path.relpath(tmp_path / 'models' / f'{segmenter.MODEL}.pt', cli.ROOT)}" in out
     assert "v: skipped, reviews/v.json exists" in out and f"predictions/w.{segmenter.MODEL}.json" in out
     assert "x:" not in out and not (tmp_path / "predictions" / f"x.{segmenter.MODEL}.json").exists()
     pred = reviews.read_model(tmp_path / "predictions" / f"w.{segmenter.MODEL}.json", PredictionFile)

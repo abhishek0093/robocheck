@@ -1,6 +1,7 @@
 label-studio==1.23.2
 label-studio-sdk==2.1.2
 pydantic>=2.13,<3
+numpy>=2.2,<3
 pytest>=9
 fastapi>=0.143,<1
 uvicorn>=0.54,<1

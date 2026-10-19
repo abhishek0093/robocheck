@@ -1,20 +1,25 @@
 cff-version: 1.2.0
 message: "If you use roboreview, please cite it as below."
-title: "roboreview: human review for AI-labeled egocentric robot video"
+title: "roboreview: an open-source ecosystem for egocentric robot data, from raw video to model predictions and human review"
 type: software
 authors:
   - given-names: Abhishek
     family-names: Mishra
-version: 0.1.0
+version: 0.2.0
 repository-code: "https://github.com/abhishek0093/roboreview"
 url: "https://github.com/abhishek0093/roboreview"
 license: AGPL-3.0-only
 abstract: >-
-  roboreview is an open-source review tool for egocentric (head-mounted camera)
-  video used to train robots. A model's predicted labels (cycles, episodes and
-  subtasks, each with start and end frames and a description) are reviewed by a
-  person, who approves, rejects or fixes each one; approved steps export as JSONL
-  training rows. It works on the Egocentric-10K dataset on Hugging Face.
+  roboreview is an open-source ecosystem for egocentric (head-mounted camera)
+  robot data: one pipeline from raw video to model predictions, human review,
+  training data and scores. Videos from Egocentric-10K are preprocessed; a model
+  built on frozen V-JEPA 2.1 video features, a one-stage MS-TCN temporal network
+  and Viterbi decoding predicts every step; a person approves, rejects or fixes
+  each prediction in a local review app; approved steps export as JSONL training
+  rows; each model is scored against its review; and the model retrains on the
+  reviews. Trained on 30 minutes of reviewed factory video, the released 0.9 MB
+  model labels 92.5% of frames correctly on held-out video (F1@50 93.8), and
+  reviewing a 5-minute clip takes 5-8 minutes instead of 40-50 by hand.
 keywords:
   - robotics
   - egocentric video
@@ -25,7 +30,14 @@ keywords:
   - video annotation
   - human-in-the-loop
   - action segmentation
+  - temporal action segmentation
+  - V-JEPA
+  - model-assisted labeling
   - Egocentric-10K
+  - MS-TCN
+  - data pipeline
+  - review tool
+  - vision-language-action
 references:
   - type: data
     title: "Egocentric-10k"

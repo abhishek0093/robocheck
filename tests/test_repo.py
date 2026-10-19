@@ -21,10 +21,10 @@ def test_env_example_holds_only_placeholders():
     assert not wrong, f".env.example must hold placeholders; put them back for {', '.join(wrong)}"
 
 
-def test_readme_prediction_format_has_no_idle_field():
+def test_prediction_format_has_no_idle_field():
     """Idle is a reviewer's label in the reviews file, not something a model predicts (CEO F5)."""
-    readme = (ROOT / "README.md").read_text()
-    section = readme.split("## Label format", 1)[1].split("\n## ", 1)[0]
+    formats = (ROOT / "docs" / "data-formats.md").read_text()
+    section = formats.split("## Label format", 1)[1].split("\n## ", 1)[0]
     assert "`idle`" not in section
 
 

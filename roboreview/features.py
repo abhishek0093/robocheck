@@ -43,7 +43,7 @@ def encoder():
     import torch
 
     model, _ = torch.hub.load(REPO, ENTRY, pretrained=False, trust_repo=True)
-    state = torch.hub.load_state_dict_from_url(WEIGHTS, map_location="cpu")["ema_encoder"]
+    state = torch.hub.load_state_dict_from_url(WEIGHTS, map_location="cpu", weights_only=True)["ema_encoder"]
     model.load_state_dict({k.replace("module.", "").replace("backbone.", ""): v for k, v in state.items()})
     return model.eval().to(device())
 

@@ -132,7 +132,7 @@ components:
 
 **Memorable thing:** calm certainty. "I always know where I am, what's left, and that nothing I do gets lost." Every rule below serves it.
 
-**Product context:** an open-source review tool for egocentric factory video (Egocentric-10K). A reviewer checks model-predicted cycles, episodes and subtasks on 20-minute clips (about 130 segments), fixes boundaries and descriptions, and approves them for robot training. Users are annotators and robotics ML engineers in long keyboard-driven sessions on desktop monitors in daylight.
+**Product context:** the review app of an open-source ecosystem for egocentric robot data, from raw factory video (Egocentric-10K) to model predictions, review and training data. A reviewer checks model-predicted cycles, episodes and subtasks on 20-minute clips (about 130 segments), fixes boundaries and descriptions, and approves them for robot training. Users are annotators and robotics ML engineers in long keyboard-driven sessions on desktop monitors in daylight.
 
 **Mode per surface:**
 - **Operate:** the review screen and the sign-in screen. There is no marketing surface.
@@ -343,6 +343,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 | 2026-10-12 | An episode moves into the neighbouring cycle from its row menu ("Move into Cycle 1", only where it works); cycle and episode edges share boundaries like subtasks | The founder had to move two cycle edges in the right order to fix an episode in the wrong cycle; "don't clutter the UI" (founder, autoplan 2026-10-12) |
 | 2026-10-12 | Timeline clicks and drags move the playhead (ruler, gaps, inside the selected block, a playhead cap) and keep the play state; the zoom strip follows the playhead and scrolls sideways; hover titles carry the number | Reviewers could not reach an instant inside a long segment without replaying it, and the playhead left the zoom strip during playback (founder, autoplan 2026-10-12, keep-play-state chosen at the gate) |
 | 2026-10-11 | New steps are marked in the New subtask panel under the video; right-click or double-click a gap to fill it | The automatic 2 s cut from (approved) neighbours confused reviewers; the panel shows both neighbours and what each loses before anything changes, and uses the main video (one decoder) (founder, plan 2026-10-11, gate approved as-is) |
+| 2026-10-18 | Wordmark and page title renamed from egoreview to roboreview | The project is the whole robot-data loop (download, model, review, export, report, retrain), not only egocentric review (founder, autoplan 2026-10-18) |
 | 2026-10-11 | Selecting a segment plays exactly the segment; no dimmed padding in the zoom strip | The 1 s lead-in and 0.5 s run-on (D13) made a new step look like it began inside the previous one and left the playhead in the next one (founder, 2026-10-11) |
 | 2026-10-11 | Insert, merge and delete live in a row menu and the editor's ghost grid; covered rows lose their number | Steps added from the side panels; numbers match the steps a reviewer sees; an inline row strip would shift the tree on every J/K (plan 2026-10-11 O2, T2) |
 | 2026-10-10 | Strike through only replaced rejected rows | An uncovered rejected row is still a live choice (A restores it); striking it read as gone (gate choice T-6) |

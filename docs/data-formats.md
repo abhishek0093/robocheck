@@ -1,0 +1,81 @@
+# Data formats
+
+The files roboreview reads and writes. Frames are 0-based integers in the original video, in half-open ranges `[start_frame, end_frame)`.
+
+## Files
+
+- **`egocentric_sample/<video_id>.mp4` and `.json`.** The original video and its metadata. `make frames` adds the verified `num_frames` and `fps` to the JSON, and creates the JSON for a video that came without one. A video cut from a longer one also records `source_video` and `source_first_frame` (the frame in the original video where it starts).
+- **`predictions/<video_id>.<model>.json`.** Model output, never modified. A video opens as revision 0 built from its one prediction file.
+- **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
+- **`exports/<video_id>.jsonl`.** Training rows from `make export`.
+- **`taxonomies/<task>.json`.** The fixed list of cycle, episode and step names a model learns and predicts, with `aliases` for older free-text names.
+- **`models/`.** Trained models. `models/shirt-packing-v1.pt` is the released model and is in git; `make train` writes `models/vjepa21-tcn.pt`, which stays local.
+- **`features/`.** Cached video features from `make train` and `make prelabel`; local, not in git.
+- **`examples/`.** A reviewed example with the same folders. `make demo` serves it; `review`, `export`, `train`, `prelabel` and `report` take `--root DIR` for any folder laid out this way.
+
+## Label format
+
+A prediction file holds `video_id`, `model`, `version` and a flat list of segments. Each segment has:
+- `level`: `cycle`, `episode`, `subtask` or `other`
+- `start_frame` and `end_frame`: 0-based frames in the original video; the end is exclusive
+- `text`
+- `confidence`: optional
+
+Any model can supply predictions by writing this file; `make prelabel` writes one per video as `predictions/<video_id>.vjepa21-tcn.json`.
+
+## Reviews file
+
+`reviews/<video_id>.json` holds the video's timing, the prediction file it came from, the revision with who saved it and when, and every segment, rejected ones included. Each segment has its `level`, `parent_id`, frames and `text`, plus:
+- `review.status`: `pending`, `approved` or `rejected`. Rejected means the segment is wrong as predicted; it can be restored.
+- `review.reviewer` and `review.reviewed_at`: the last decision made through the app, not a tamper-proof audit trail (the page sends the whole document). A status change sets them, and so does a boundary or text edit on an approved or rejected segment; a pending segment with a reviewer was returned to pending.
+- `review.original`: the model's frames and text, kept while the reviewer edits; none for segments a reviewer added.
+- `review.derived_from`: for split pieces, the segment they were split from; for a merge, both.
+- `idle`: `true` on a subtask or other segment where nothing useful happens. A file with `idle` on a cycle or episode can't be read.
+- `review.deleted`: `true` on a rejected segment the reviewer deleted (not a real step), as opposed to one rejected as wrong.
+- `provenance`: the model, version and confidence the segment came from (`human` for reviewer-added ones).
+
+An export row (`exports/<video_id>.jsonl`) has `video_id`, `subtask_id`, `start_frame`, `end_frame`, `start_s`, `end_s`, `subtask_text`, `episode_id`, `episode_task`, `cycle_id`, `model` and `edited`.
+
+Rolling back to code from before the idle label: that code ignores `idle`, so approved idle subtasks would export as task rows named "Idle". Reject or remove idle subtasks first, and check that `grep -l '"idle": true' reviews/*.json` prints nothing.
+
+## Statuses and labels
+
+- **Pending:** not decided yet. Every prediction and every added segment starts here (idle segments start approved).
+- **Approved:** the span and the text are right. Approved subtasks under an approved episode are exported as training rows. A step without a description can't be approved.
+- **Rejected:** wrong as given. It stays in the file for model scoring and is never exported; A restores it as approved and U as pending. Until something replaces it, it stays in the walk so you can fix it later.
+- **Deleted:** rejected because it is not a real step. It leaves the walk, loses its number and is struck through; A restores it. Rejecting a segment you added yourself deletes it.
+- **Idle:** a label, not a status, for a span where nothing useful happens. An approved idle subtask is a decided pause, not a training row.
+- **Edited (✎)** marks a segment whose span or text differs from the model's; **Error (⚠)** marks one that breaks a rule (for example a subtask outside every episode).
+- Numbers count only segments that are not out of the way, so after a merge, split or delete the steps you see stay numbered 1, 2, 3.
+
+## Taxonomy file
+
+`taxonomies/<task>.json` is the fixed label list for one task. `make train` learns these steps and `make prelabel` writes their texts. [`taxonomies/shirt-packing.json`](../taxonomies/shirt-packing.json) is the example:
+
+- `name` and `description`: what the task is.
+- `videos`: a glob of the video ids it labels, for example `factory002_worker007_0000[01]*`. `train`, `prelabel` and `report` skip other videos.
+- `cycles` > `episodes` > `subtasks`: the names, in the order they happen. A cycle is one full round of work, an episode one unit of it, and the subtasks are its steps. The order matters: the model starts a new episode when the steps go back to the first one.
+- `aliases`: older or free-text step names, mapped to a listed step. Case, spacing and a final full stop never matter.
+
+A reviewer's approved subtask teaches the model only if its text is a listed step or an alias. `make train` prints the ones it skipped, such as a segment that merges two steps; split or rename it in the app, or add an alias.
+
+## Report output
+
+`make report` prints one block per reviewed video: the prediction it scores, the scores, recall per step, and what the reviewer changed.
+
+```
+factory002_worker007_00001_chunk3: review revision 7, made from this prediction
+  prediction  predictions/factory002_worker007_00001_chunk3.vjepa21-tcn.json (vjepa21-tcn)
+  version     vjepa21-vitl features, TCN head trained 2026-10-18 on 13408 reviewed steps of ...
+  MoF  92.5  Edit  93.9  F1@10/25/50  96.9  96.9  93.8  (2250 steps)
+  recall by step:
+     89.4  background  (641 steps)
+        -  other  (0 steps)
+     76.3  Take the top folded shirt from the unpacked stack and place it on the table  (139 steps)
+     ...
+  changes to the 64 predicted subtasks of factory002_worker007_00001_chunk3.vjepa21-tcn.json: approved as predicted 47, edited 16 (edges moved 16, median 1.0 s; renamed 0), deleted 1, replaced 0, rejected 0, pending 0; added 3, pieces of splits and merges 0
+```
+
+- **Scores** compare the prediction with the review, one sample per 4 frames: frame accuracy (MoF, the share of samples with the right step or no step), Edit (how well the order of steps matches) and F1 at 10, 25 and 50% overlap (steps found, balancing missed and extra ones). Edit and F1 leave out "no step". Only the reviewed stretch counts: a review with pending steps says how much was scored.
+- **Changes** count each predicted subtask once: approved as predicted, edited (an edge moved and/or renamed to another step; an alias is not a rename), deleted (not a real step), replaced (split or merged into others), rejected or pending. Added steps are ones the reviewer drew; pieces come from splits and merges.
+- `--prediction FILE` scores another prediction against the same review, for example a held-out model on a review made from a later model's prediction.

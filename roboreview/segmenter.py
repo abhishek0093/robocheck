@@ -69,8 +69,31 @@ def labels_from_review(doc: ReviewFile, taxonomy: Taxonomy) -> tuple[np.ndarray,
             if cls == IGNORE:
                 unmapped.append((s.id, s.text))
         frames[s.start_frame:s.end_frame] = cls
-    centres = np.minimum(np.arange(n_steps(n)) * FRAMES_PER_STEP + FRAMES_PER_STEP // 2, n - 1)
-    return frames[centres], unmapped
+    return at_step_centres(frames), unmapped
+
+
+def at_step_centres(frames: np.ndarray) -> np.ndarray:
+    """Per-frame classes -> one class per step, taken at the step's centre frame."""
+    n = len(frames)
+    return frames[np.minimum(np.arange(n_steps(n)) * FRAMES_PER_STEP + FRAMES_PER_STEP // 2, n - 1)]
+
+
+def prediction_labels(pred: PredictionFile, taxonomy: Taxonomy, num_frames: int) -> tuple[np.ndarray, list[str]]:
+    """One class per step from a prediction file, to score it against labels_from_review: other segments get
+    the other class, subtasks their label's class (case, spacing and aliases don't matter), the rest is
+    background. A subtask text not on the list gets one extra class that no review label has, so it always
+    counts as wrong; those texts are returned."""
+    frames = np.full(num_frames, BACKGROUND, dtype=np.int64)
+    ids, unlisted = class_of(taxonomy), []
+    for s in (s for s in pred.segments if s.level == "other"):
+        frames[s.start_frame:s.end_frame] = OTHER
+    for s in (s for s in pred.segments if s.level == "subtask"):
+        cls = ids.get(normalize(s.text))
+        if cls is None:
+            unlisted.append(s.text)
+            cls = len(classes(taxonomy))
+        frames[s.start_frame:s.end_frame] = cls
+    return at_step_centres(frames), unlisted
 
 
 # ---------------------------------------------------------------- decoding

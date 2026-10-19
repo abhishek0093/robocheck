@@ -16,9 +16,12 @@ app.db*
 web/node_modules/
 web/dist/
 exports/
-# Prelabeling: cached video features and trained models, rebuilt by make prelabel and make train
+# Prelabeling: cached video features and trained models, rebuilt by make prelabel and make train.
+# The released model, models/shirt-packing-v1.pt, is tracked.
 features/
-models/
+/models/*
+!/models/shirt-packing-v1.pt
+examples/models/
 reviews/*.json
 reviews/*.tmp
 examples/reviews/*.tmp

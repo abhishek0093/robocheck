@@ -1,8 +1,12 @@
 """Saving Hugging Face examples to egocentric_sample/ (no network: the examples are built here)."""
 import json
 
+import httpx
 import pytest
+from datasets.exceptions import DatasetNotFoundError
+from huggingface_hub.errors import GatedRepoError
 
+from roboreview import cli
 from roboreview.cli import save_videos
 
 
@@ -37,3 +41,43 @@ def test_an_interrupted_write_never_leaves_an_mp4(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         save_videos([example("c")], tmp_path)
     assert not (tmp_path / "c.mp4").exists() and not (tmp_path / "c.json").exists()
+
+
+class Stream:
+    """A dataset stream stand-in: records how many videos were asked for, and can fail on the first read."""
+
+    def __init__(self, error=None):
+        self.count, self.error = None, error
+
+    def take(self, count):
+        self.count = count
+        if self.error:
+            raise self.error
+        return []
+
+
+def download(monkeypatch, tmp_path, stream, *args):
+    monkeypatch.setattr(cli, "stream", stream)
+    monkeypatch.setattr(cli, "VIDEOS", tmp_path)
+    monkeypatch.setattr("sys.argv", ["roboreview", "download", *args])
+    return cli.main()
+
+
+def test_download_fetches_the_two_shirt_packing_videos_by_default(tmp_path, monkeypatch):
+    stream = Stream()
+    assert download(monkeypatch, tmp_path, lambda factory, worker: stream) == 0
+    assert stream.count == 2
+
+
+def gated(_factory, _worker):
+    raise DatasetNotFoundError("Dataset 'builddotai/Egocentric-10K' is a gated dataset on the Hub.")
+
+
+@pytest.mark.parametrize("stream", [
+    gated,  # refused when the stream is created
+    lambda factory, worker: Stream(GatedRepoError(  # refused on the first shard read
+        "401 Client Error", response=httpx.Response(401, request=httpx.Request("GET", "https://huggingface.co")))),
+])
+def test_a_gated_download_says_how_to_get_access(tmp_path, monkeypatch, stream):
+    with pytest.raises(SystemExit, match="Egocentric-10K is gated: accept its conditions at .*then run hf auth login"):
+        download(monkeypatch, tmp_path, stream)
