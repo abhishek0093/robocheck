@@ -8,7 +8,7 @@ authors:
 version: 0.2.0
 repository-code: "https://github.com/abhishek0093/roboreview"
 url: "https://github.com/abhishek0093/roboreview"
-license: AGPL-3.0-only
+license: Apache-2.0
 abstract: >-
   roboreview is an open-source ecosystem for egocentric (head-mounted camera)
   robot data: one pipeline from raw video to model predictions, human review,
