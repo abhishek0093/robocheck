@@ -111,10 +111,10 @@ def test_problem_videos_are_listed_with_their_reason(env):
     listed = {v["video_id"]: v for v in signed_in(env).get("/api/videos").json()}
     assert listed["v1"]["problem"] is None
     assert "empty (0 bytes)" in listed["v2"]["problem"]
-    assert "Run make frames" in listed["v3"]["problem"]
+    assert "no frame count or fps yet" in listed["v3"]["problem"]
     assert "v5.mp4 is missing" in listed["v5"]["problem"]
     r = signed_in(env).get("/api/videos/v3")
-    assert r.status_code == 409 and "make frames" in r.json()["detail"]["message"]
+    assert r.status_code == 409 and "no frame count or fps yet" in r.json()["detail"]["message"]
     assert signed_in(env).get("/api/videos/v5/video").status_code == 404
 
 
@@ -334,7 +334,7 @@ def test_review_command_binds_localhost_and_bootstraps_the_first_account(env, mo
 
 
 def test_review_command_root_serves_another_data_folder_with_the_repo_web_app(env, monkeypatch, tmp_path):
-    # make demo: --root examples reads videos and reviews there; accounts and the built page stay in the repo
+    # --root reads videos and reviews in another data folder; accounts and the built page stay in the repo
     repo = tmp_path / "repo"
     (repo / "web" / "dist" / "assets").mkdir(parents=True)
     (repo / "web" / "dist" / "index.html").write_text("<!doctype html><title>roboreview</title>")

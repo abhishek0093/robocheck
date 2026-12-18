@@ -74,10 +74,10 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     def timing(video_id: str) -> dict:
         source = videos_dir / f"{video_id}.mp4"
         if not source.exists() or source.stat().st_size == 0:
-            raise Unavailable(f"{source.name} is missing or empty (0 bytes); re-download it, then run make frames")
+            raise Unavailable(f"{source.name} is missing or empty (0 bytes); download it again")
         info = video.read_timing(source)
         if info is None:
-            raise Unavailable("This video's frames are not checked yet. Run make frames, then Reload")
+            raise Unavailable("This video's metadata has no frame count or fps yet, so it can't be reviewed")
         return info
 
     def reviews_path(video_id: str) -> Path:

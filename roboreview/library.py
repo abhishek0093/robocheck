@@ -2,7 +2,6 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VIDEOS = ROOT / "egocentric_sample"
 PREDICTIONS = ROOT / "predictions"
 REVIEWS = ROOT / "reviews"
 

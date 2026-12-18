@@ -1,8 +1,4 @@
 """roboreview report: a prediction scored against its review, and the reviewer's changes (numpy only, no torch)."""
-import subprocess
-import sys
-from pathlib import Path
-
 import numpy as np
 import pytest
 
@@ -10,7 +6,6 @@ from roboreview import cli, reviews, segmenter
 from roboreview.features import FRAMES_PER_STEP as STEP
 from roboreview.models import PredictionFile, Taxonomy
 
-ROOT = Path(__file__).resolve().parent.parent
 TAX = Taxonomy(name="t", videos="v*", cycles=[{"text": "Cycle", "episodes": [
     {"text": "Pack", "subtasks": ["take", "insert", "seal"]}]}], aliases={"Put it in the bag": "insert"})
 TAKE, INSERT, SEAL = 2, 3, 4
@@ -216,25 +211,16 @@ def test_off_list_texts_are_counted_and_a_named_video_is_never_skipped_quietly(r
     assert code == 1 and "nope: FAILED, no review at reviews/nope.json" in out
 
 
-def test_no_reviews_points_to_the_published_example(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr("sys.argv", ["roboreview", "report", "--root", str(tmp_path)])
-    with pytest.raises(SystemExit, match="no reviews in .*reviews; the published example is under --root examples"):
+def test_no_reviews_says_to_review_first(root, monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["roboreview", "report", "--root", str(root), "--taxonomy", str(root / "t.json")])
+    with pytest.raises(SystemExit, match="no reviews in .*reviews; review and save a video first"):
         cli.main()
 
 
-def test_the_published_numbers_reproduce_from_the_repo_without_torch():
-    # The README's headline: the 6-clip model on held-out clip 3, from examples/ alone.
-    code = ("import sys; from roboreview import cli; sys.argv = ['roboreview', 'report', '--root', 'examples', "
-            "'factory002_worker007_00001_chunk3']; rc = cli.main(); print('torch loaded:', 'torch' in sys.modules); "
-            "sys.exit(rc)")
-    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
-    assert "MoF  92.5  Edit  93.9  F1@10/25/50  96.9  96.9  93.8  (2250 steps)" in done.stdout
-    assert ("approved as predicted 47, edited 16 (edges moved 16, median 1.0 s; renamed 0), deleted 1, "
-            "replaced 0, rejected 0, pending 0; added 3") in done.stdout
-    assert "torch loaded: False" in done.stdout
-
-
-def test_the_example_review_and_prediction_are_the_held_out_clip():
-    pred = reviews.read_model(ROOT / "examples" / "predictions" / "factory002_worker007_00001_chunk3.vjepa21-tcn.json",
-                              PredictionFile)
-    assert "00001_chunk3" not in pred.version and "00001_chunk2" in pred.version  # trained on 6 clips, not on this one
+@pytest.mark.parametrize("command", ["report", "train"])
+def test_the_label_list_must_be_named(command, tmp_path, monkeypatch, capsys):
+    # No default taxonomy ships with the repo, so train and report refuse to guess one.
+    monkeypatch.setattr("sys.argv", ["roboreview", command, "--root", str(tmp_path)])
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+    assert exit_info.value.code == 2 and "the following arguments are required: --taxonomy" in capsys.readouterr().err

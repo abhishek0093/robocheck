@@ -43,12 +43,6 @@ def at(labels, frame):
 
 # ---------------------------------------------------------------- taxonomy
 
-def test_the_repo_taxonomy_loads_with_six_steps_per_shirt():
-    tax = reviews.read_model(ROOT / "taxonomies" / "shirt-packing.json", Taxonomy)
-    pack = [e for c in tax.cycles for e in c.episodes if e.text.startswith("Pack one shirt")]
-    assert len(pack) == 1 and len(pack[0].subtasks) == 6
-
-
 def test_taxonomy_refuses_repeated_labels_and_aliases_to_unknown_labels():
     with pytest.raises(ValidationError, match="repeated"):
         Taxonomy(name="t", cycles=[{"text": "c", "episodes": [{"text": "e", "subtasks": ["a", "a"]}]}])
@@ -272,15 +266,9 @@ def test_prelabel_refuses_a_reviewed_video_and_one_with_another_prediction(tmp_p
     assert "reviews/v.json exists" in cli.prelabel_blocker(tmp_path, "v")
 
 
-def test_prelabel_with_no_trained_model_points_to_the_released_one(tmp_path, monkeypatch):
-    released = tmp_path / "shirt-packing-v1.pt"
-    monkeypatch.setattr(cli, "RELEASED_MODEL", released)
+def test_prelabel_with_no_trained_model_says_to_train_first(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.argv", ["roboreview", "prelabel", "--root", str(tmp_path)])
     with pytest.raises(SystemExit, match="no model at .*; run make train first"):
-        cli.main()
-    released.write_bytes(b"")
-    with pytest.raises(SystemExit, match='use the released one: make prelabel ARGS="--model .*shirt-packing-v1.pt", '
-                                          "or train your own with make train"):
         cli.main()
 
 

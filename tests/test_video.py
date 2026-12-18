@@ -2,11 +2,9 @@
 import json
 import shutil
 import subprocess
-from types import SimpleNamespace
 
 import pytest
 
-from roboreview import cli
 from roboreview.video import check_timing, read_timing, write_timing
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
@@ -54,18 +52,3 @@ def test_empty_video_is_refused_and_gets_no_json(tmp_path):
     with pytest.raises(ValueError, match="0 bytes"):
         write_timing(src)
     assert not (tmp_path / "empty.json").exists()
-
-
-def test_frames_command_checks_new_videos_skips_checked_ones_and_reports_failures(tmp_path, monkeypatch, capsys):
-    clip(tmp_path / "new.mp4")
-    clip(tmp_path / "done.mp4")
-    (tmp_path / "done.json").write_text(json.dumps({"fps": 30.0, "num_frames": 7}))
-    (tmp_path / "empty.mp4").write_bytes(b"")
-    monkeypatch.setattr(cli, "VIDEOS", tmp_path)
-    assert cli.cmd_frames(SimpleNamespace(video_ids=[])) == 1
-    out = capsys.readouterr().out
-    assert "new: 45 frames, ready" in out
-    assert "done: frames already checked, skipped" in out
-    assert "empty: FAILED: empty.mp4 is empty (0 bytes)" in out
-    assert json.loads((tmp_path / "done.json").read_text())["num_frames"] == 7
-    assert cli.cmd_frames(SimpleNamespace(video_ids=["new", "done"])) == 0

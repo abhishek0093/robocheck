@@ -1,11 +1,11 @@
 # All commands run in the roboreview conda env (CONDA_ENV=... picks another; ENV= uses the current Python).
-# Settings come from .env (copy .env.example). ARGS passes arguments on: make prelabel ARGS="--model models/shirt-packing-v1.pt".
+# Settings come from .env (copy .env.example). ARGS passes arguments on: make report ARGS="--taxonomy my-task.json".
 CONDA_ENV ?= roboreview
 ENV := conda run --no-capture-output -n $(CONDA_ENV)
 -include .env
 export
 
-.PHONY: install install-ml test test-e2e download frames review demo export train prelabel report
+.PHONY: install install-ml test test-e2e review export train prelabel report
 
 install:
 	$(ENV) python -m pip install -r requirements.txt
@@ -22,17 +22,8 @@ test-e2e:
 	$(ENV) python -m playwright install chromium
 	$(ENV) python -m pytest -q -m e2e
 
-download:
-	$(ENV) python -m roboreview.cli download $(ARGS)
-
-frames:
-	$(ENV) python -m roboreview.cli frames $(ARGS)
-
 review:
 	$(ENV) python -m roboreview.cli review $(ARGS)
-
-demo:
-	$(ENV) python -m roboreview.cli review --root examples $(ARGS)
 
 export:
 	$(ENV) python -m roboreview.cli export $(ARGS)

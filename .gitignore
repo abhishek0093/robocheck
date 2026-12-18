@@ -1,8 +1,6 @@
-# Videos and generated media never go in git, except the small example clip in examples/
+# Videos and generated media never go in git
 /egocentric_sample/
 *.mp4
-!/examples/egocentric_sample/*.mp4
-*.mp4.part
 # Local runtime state and secrets
 .env
 .env.*
@@ -15,13 +13,9 @@ app.db*
 web/node_modules/
 web/dist/
 exports/
-# Prelabeling: cached video features and trained models, rebuilt by make prelabel and make train.
-# The released model, models/shirt-packing-v1.pt, is tracked.
+# Prelabeling: cached video features and trained models, rebuilt by make prelabel and make train
 features/
-/models/*
-!/models/shirt-packing-v1.pt
-examples/models/
+/models/
 reviews/*.json
 reviews/*.tmp
-examples/reviews/*.tmp
 self_notes.txt

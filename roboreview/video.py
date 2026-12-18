@@ -36,7 +36,7 @@ def meta_path(video: Path) -> Path:
 
 
 def read_timing(video: Path) -> dict | None:
-    """{"num_frames", "fps"} from the video's metadata JSON, or None until make frames has checked it."""
+    """{"num_frames", "fps"} from the video's metadata JSON, or None until its timing is recorded."""
     path = meta_path(video)
     meta = json.loads(path.read_text()) if path.exists() else {}
     return {"num_frames": meta["num_frames"], "fps": meta["fps"]} if "num_frames" in meta else None

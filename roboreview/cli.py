@@ -1,7 +1,5 @@
 """roboreview command line.
 
-    python -m roboreview.cli download [--count 2]   download sample videos from Hugging Face into egocentric_sample/
-    python -m roboreview.cli frames [VIDEO_ID ...]  check each video's timing; store its frame count in its JSON
     python -m roboreview.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
     python -m roboreview.cli add-user NAME          add a reviewer account (asks for the password)
     python -m roboreview.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
@@ -9,8 +7,8 @@
     python -m roboreview.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
     python -m roboreview.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
 
-review, export, train, prelabel and report take --root DIR to use another data folder (make demo: --root
-examples). train and prelabel need the ML dependencies (make install-ml); report needs only numpy.
+review, export, train, prelabel and report take --root DIR to use another data folder; train and report take
+--taxonomy FILE, the label list. train and prelabel need the ML dependencies (make install-ml); report needs only numpy.
 """
 import argparse
 import getpass
@@ -23,84 +21,8 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from . import reviews, video
-from .library import ROOT, VIDEOS
+from .library import ROOT
 from .models import PredictionFile, Taxonomy, live
-
-DATASET = "builddotai/Egocentric-10K"
-RELEASED_MODEL = ROOT / "models" / "shirt-packing-v1.pt"  # the trained model shipped in the repo
-
-
-def save_videos(examples, out_dir: Path) -> list[str]:
-    """Write each dataset example as <key>.mp4 and <key>.json in out_dir, keeping videos already there.
-
-    The video is written to <key>.mp4.part and renamed when complete, so an interrupted download
-    never leaves a short .mp4 that looks finished.
-    """
-    out_dir.mkdir(parents=True, exist_ok=True)
-    saved = []
-    for ex in examples:
-        key = ex["__key__"].split("/")[-1]
-        target = out_dir / f"{key}.mp4"
-        if target.exists() and target.stat().st_size > 0:
-            print(f"{key}: already downloaded, skipped")
-            continue
-        part = out_dir / f"{key}.mp4.part"
-        part.write_bytes(ex["mp4"])
-        part.replace(target)
-        (out_dir / f"{key}.json").write_text(json.dumps(ex["json"], indent=2))
-        print(f"{key}: saved, {ex['json']['duration_sec']:.0f} s")
-        saved.append(key)
-    return saved
-
-
-def stream(factory: str, worker: str):
-    """One worker's videos from Egocentric-10K, streamed: only that worker's shards are read."""
-    from datasets import Features, Value, load_dataset
-
-    features = Features({
-        "mp4": Value("binary"),
-        "json": {
-            "factory_id": Value("string"), "worker_id": Value("string"),
-            "video_index": Value("int64"), "duration_sec": Value("float64"),
-            "width": Value("int64"), "height": Value("int64"),
-            "fps": Value("float64"), "size_bytes": Value("int64"),
-            "codec": Value("string"),
-        },
-        "__key__": Value("string"),
-        "__url__": Value("string"),
-    })
-    return load_dataset(DATASET, data_files=[f"{factory}/workers/{worker}/*.tar"],
-                        split="train", streaming=True, features=features)
-
-
-def cmd_download(args) -> int:
-    from datasets.exceptions import DatasetNotFoundError
-    from huggingface_hub.errors import GatedRepoError
-
-    try:  # the stream fails at creation or on the first shard read, so both are inside
-        saved = save_videos(stream(args.factory, args.worker).take(args.count), VIDEOS)
-    except (DatasetNotFoundError, GatedRepoError) as err:
-        sys.exit(f"Egocentric-10K is gated: accept its conditions at https://huggingface.co/datasets/{DATASET}, "
-                 f"then run hf auth login or set HF_TOKEN ({type(err).__name__})")
-    print(f"{len(saved)} new videos in {os.path.relpath(VIDEOS, ROOT)}/; next: make frames")
-    return 0
-
-
-def cmd_frames(args) -> int:
-    video_ids = args.video_ids or sorted(p.stem for p in VIDEOS.glob("*.mp4"))
-    failed = 0
-    for video_id in video_ids:
-        src = VIDEOS / f"{video_id}.mp4"
-        try:
-            if video.read_timing(src) is not None:
-                print(f"{video_id}: frames already checked, skipped")
-                continue
-            print(f"{video_id}: {video.write_timing(src)} frames, ready")
-        except (ValueError, subprocess.CalledProcessError, FileNotFoundError) as err:
-            print(f"{video_id}: FAILED: {err}")
-            failed += 1
-    return 1 if failed else 0
-
 
 def cmd_review(args) -> int:
     import uvicorn
@@ -259,10 +181,7 @@ def cmd_prelabel(args) -> int:
 
     model_path = args.model or args.root / "models" / f"{segmenter.MODEL}.pt"
     if not model_path.exists():
-        hint = (f'use the released one: make prelabel ARGS="--model {os.path.relpath(RELEASED_MODEL, ROOT)}", '
-                "or train your own with make train" if args.model is None and RELEASED_MODEL.exists()
-                else "run make train first")
-        sys.exit(f"no model at {os.path.relpath(model_path, ROOT)}; {hint}")
+        sys.exit(f"no model at {os.path.relpath(model_path, ROOT)}; run make train first")
     from . import features, head  # torch
 
     model, meta = head.load(model_path)
@@ -275,7 +194,7 @@ def cmd_prelabel(args) -> int:
         src = videos_dir / f"{video_id}.mp4"
         info = video.read_timing(src) if src.exists() else None
         reason = ("not found in egocentric_sample/" if not src.exists()
-                  else "frames not checked yet; run make frames" if info is None
+                  else "its metadata has no frame count yet" if info is None
                   else prelabel_blocker(args.root, video_id))
         if reason:
             print(f"{video_id}: skipped, {reason}")
@@ -385,7 +304,7 @@ def cmd_report(args) -> int:
     paths = [reviews_dir / f"{v}.json" for v in args.video_ids] or sorted(reviews_dir.glob("*.json"))
     if not paths:
         shown = reviews_dir.relative_to(ROOT) if reviews_dir.is_relative_to(ROOT) else reviews_dir
-        sys.exit(f"no reviews in {shown}; the published example is under --root examples")
+        sys.exit(f"no reviews in {shown}; review and save a video first")
     failed = 0
     for path in paths:
         try:
@@ -412,14 +331,6 @@ def main() -> int:
     data_root = argparse.ArgumentParser(add_help=False)
     data_root.add_argument("--root", type=lambda p: Path(p).resolve(), default=ROOT,
                       help="data folder holding egocentric_sample/, predictions/ and reviews/ (default: the repo)")
-    d = sub.add_parser("download", help=f"download sample videos from {DATASET} into egocentric_sample/")
-    d.add_argument("--factory", default="factory_002", help="dataset folder (default: factory_002)")
-    d.add_argument("--worker", default="worker_007", help="worker folder in it (default: worker_007)")
-    d.add_argument("--count", type=int, default=2, help="how many videos (default: 2, about 600 MB each)")
-    d.set_defaults(func=cmd_download)
-    f = sub.add_parser("frames", help="check each video's timing and store its frame count in its metadata JSON")
-    f.add_argument("video_ids", nargs="*", help="default: every video in egocentric_sample/")
-    f.set_defaults(func=cmd_frames)
     r = sub.add_parser("review", parents=[data_root], help="run the review app on 127.0.0.1")
     r.add_argument("--port", type=int, default=8000)
     r.set_defaults(func=cmd_review)
@@ -431,8 +342,8 @@ def main() -> int:
     e.add_argument("--verbose", action="store_true", help="list the ids of skipped subtasks")
     e.set_defaults(func=cmd_export)
     t = sub.add_parser("train", parents=[data_root], help="learn the prelabeling model from approved subtasks")
-    t.add_argument("--taxonomy", type=lambda p: Path(p).resolve(), default=ROOT / "taxonomies" / "shirt-packing.json",
-                   help="the label list (default: taxonomies/shirt-packing.json)")
+    t.add_argument("--taxonomy", type=lambda p: Path(p).resolve(), required=True,
+                   help="the label list, a taxonomy JSON file (docs/data-formats.md)")
     t.add_argument("--out", type=lambda p: Path(p).resolve(), help="default: models/vjepa21-tcn.pt in the data folder")
     t.set_defaults(func=cmd_train)
     p = sub.add_parser("prelabel", parents=[data_root], help="write model predictions for videos with no review yet")
@@ -446,8 +357,8 @@ def main() -> int:
     rp.add_argument("--prediction", type=lambda p: Path(p).resolve(),
                     help="score this prediction file instead of the one the review was made from (path from the "
                          "current folder; needs exactly one VIDEO_ID)")
-    rp.add_argument("--taxonomy", type=lambda p: Path(p).resolve(), default=ROOT / "taxonomies" / "shirt-packing.json",
-                    help="the label list (default: taxonomies/shirt-packing.json)")
+    rp.add_argument("--taxonomy", type=lambda p: Path(p).resolve(), required=True,
+                    help="the label list, a taxonomy JSON file (docs/data-formats.md)")
     rp.set_defaults(func=cmd_report)
     args = parser.parse_args()
     if args.command == "report" and args.prediction and len(args.video_ids) != 1:

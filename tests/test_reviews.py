@@ -1,7 +1,6 @@
 import json
 import os
 import threading
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -13,7 +12,6 @@ from roboreview.models import PredictionFile
 from roboreview.reviews import (BlockedEdit, LoadError, apply_edit, covered, export_rows, from_prediction, load,
                                read_model, save_atomic, view, walk_order)
 
-SEED = Path(__file__).resolve().parent.parent / "predictions" / "factory002_worker007_00000.seed-v0.json"
 N = 1000  # frames in the synthetic video
 
 
@@ -670,34 +668,6 @@ def test_damaged_files_raise_a_load_error_that_says_where_and_why(tmp_path):
         load(bad_schema)
     with pytest.raises(LoadError, match="^segment 2, end_frame: Field required"):
         read_model(bad_pred, PredictionFile)
-
-
-def test_demo_seed_has_the_required_shape_and_no_rule_breaks():
-    pred = PredictionFile.model_validate(json.loads(SEED.read_text()))
-    doc = from_prediction(pred, num_frames=35999, fps=30.0, file_name=SEED.name)
-    assert errors(doc) == {}
-    cycles = [s for s in doc.segments if s.level == "cycle"]
-    assert 5 <= len(cycles) <= 6
-    for c in cycles:
-        episodes = [s for s in doc.segments if s.parent_id == c.id]
-        assert 3 <= len(episodes) <= 4
-        for e in episodes:
-            assert 5 <= sum(s.parent_id == e.id for s in doc.segments) <= 6
-
-
-def test_the_noisy_qa_fixture_has_five_standalone_false_positives():
-    """tests/fixtures/noisy-predictions.json is the seed plus false positives that nothing replaces once rejected,
-    for the manual check that rejected stops don't swamp the walk (DX-14, design DS-11)."""
-    root = Path(__file__).resolve().parent.parent
-    seed = read_model(root / "predictions" / "factory002_worker007_00000.seed-v0.json", PredictionFile)
-    noisy = read_model(root / "tests" / "fixtures" / "noisy-predictions.json", PredictionFile)
-    doc = from_prediction(noisy, num_frames=35999, fps=30.0, file_name="factory002_worker007_00000.noisy-test.json")
-    known = {(s.level, s.start_frame, s.end_frame) for s in seed.segments}
-    noise = [s.id for s in doc.segments if (s.level, s.start_frame, s.end_frame) not in known]
-    for seg_id in noise:
-        doc = edit(doc, "set_status", seg_id, status="rejected")
-    assert len(noise) >= 5 and not covered(doc) & set(noise)
-    assert set(noise) <= set(walk_order(doc, "subtask"))
 
 
 # ---------------------------------------------------------------- insert, merge, delete and push (plan 2026-10-11)
