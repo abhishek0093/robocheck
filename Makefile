@@ -5,7 +5,7 @@ ENV := conda run --no-capture-output -n $(CONDA_ENV)
 -include .env
 export
 
-.PHONY: install install-ml test test-e2e download frames review demo export train prelabel report ls-start ls-setup
+.PHONY: install install-ml test test-e2e download frames review demo export train prelabel report
 
 install:
 	$(ENV) python -m pip install -r requirements.txt
@@ -45,13 +45,3 @@ prelabel:
 
 report:
 	$(ENV) python -m roboreview.cli report $(ARGS)
-
-ls-start:
-	@echo "Starting Label Studio at $(LABEL_STUDIO_URL) (login details in .env)"
-	@LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED=true LABEL_STUDIO_LOCAL_FILES_DOCUMENT_ROOT=$(CURDIR) \
-	$(ENV) label-studio start --port 8080 --data-dir $(CURDIR)/ls-data --no-browser \
-	  --username $(LABEL_STUDIO_USERNAME) --password $(LABEL_STUDIO_PASSWORD) \
-	  --user-token $(LABEL_STUDIO_USER_TOKEN) --enable-legacy-api-token
-
-ls-setup:
-	$(ENV) python -m roboreview.cli ls-setup

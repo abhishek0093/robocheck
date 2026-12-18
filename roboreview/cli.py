@@ -5,7 +5,6 @@
     python -m roboreview.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
     python -m roboreview.cli add-user NAME          add a reviewer account (asks for the password)
     python -m roboreview.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
-    python -m roboreview.cli ls-setup [--replace]   create the Label Studio project and import videos
     python -m roboreview.cli train                  learn the prelabeling model from approved reviews
     python -m roboreview.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
     python -m roboreview.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
@@ -24,8 +23,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from . import reviews, video
-from .labelstudio import build_task, load_prediction, setup_project, to_ls_prediction
-from .library import ROOT, VIDEOS, prediction_for
+from .library import ROOT, VIDEOS
 from .models import PredictionFile, Taxonomy, live
 
 DATASET = "builddotai/Egocentric-10K"
@@ -102,42 +100,6 @@ def cmd_frames(args) -> int:
             print(f"{video_id}: FAILED: {err}")
             failed += 1
     return 1 if failed else 0
-
-
-def cmd_ls_setup(args) -> int:
-    from label_studio_sdk import LabelStudio
-
-    token = os.environ.get("LABEL_STUDIO_USER_TOKEN")
-    if not token:
-        sys.exit("LABEL_STUDIO_USER_TOKEN is not set; run through make (it loads .env) or export it")
-    client = LabelStudio(base_url=os.environ.get("LABEL_STUDIO_URL", "http://localhost:8080"), api_key=token)
-
-    tasks = []
-    for src in sorted(VIDEOS.glob("*.mp4")):
-        video_id = src.stem
-        if video.read_timing(src) is None:
-            print(f"{video_id}: skipped, frames not checked yet (run make frames)")
-            continue
-        meta = json.loads(video.meta_path(src).read_text())
-        prediction = None
-        try:
-            pred_path = prediction_for(video_id)
-        except ValueError as err:
-            sys.exit(str(err))
-        if pred_path:
-            prediction, problems = to_ls_prediction(load_prediction(pred_path), meta["num_frames"])
-            print(f"{video_id}: {len(prediction['result'])} prediction results from {pred_path.name}")
-            for problem in problems:
-                print(f"  flagged {problem}")
-        tasks.append(build_task(video_id, f"egocentric_sample/{src.name}", meta, prediction))
-    if not tasks:
-        sys.exit("no checked videos found; run: make frames")
-
-    result = setup_project(client, args.title, VIDEOS, tasks, args.replace)
-    print(f"project {result['project_id']}: imported {result['imported'] or 'nothing'}")
-    if result["skipped"]:
-        print(f"already imported, left untouched: {result['skipped']} (use --replace to re-import; this deletes review work)")
-    return 0
 
 
 def cmd_review(args) -> int:
@@ -458,10 +420,6 @@ def main() -> int:
     f = sub.add_parser("frames", help="check each video's timing and store its frame count in its metadata JSON")
     f.add_argument("video_ids", nargs="*", help="default: every video in egocentric_sample/")
     f.set_defaults(func=cmd_frames)
-    s = sub.add_parser("ls-setup", help="create the Label Studio project and import videos with predictions")
-    s.add_argument("--title", default="Egocentric review")
-    s.add_argument("--replace", action="store_true", help="re-import videos that already have a task (deletes their review work)")
-    s.set_defaults(func=cmd_ls_setup)
     r = sub.add_parser("review", parents=[data_root], help="run the review app on 127.0.0.1")
     r.add_argument("--port", type=int, default=8000)
     r.set_defaults(func=cmd_review)

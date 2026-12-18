@@ -7,7 +7,6 @@
 .env
 .env.*
 !.env.example
-ls-data/
 .gstack/
 __pycache__/
 .pytest_cache/

@@ -6,7 +6,7 @@ from pathlib import Path
 from roboreview import reviews
 
 ROOT = Path(__file__).resolve().parent.parent
-USERNAMES = {"LABEL_STUDIO_USERNAME": "you@example.com", "REVIEW_USERNAME": "reviewer"}
+USERNAMES = {"REVIEW_USERNAME": "reviewer"}
 
 
 def test_env_example_holds_only_placeholders():
