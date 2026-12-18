@@ -23,16 +23,16 @@ test-e2e:
 	$(ENV) python -m pytest -q -m e2e
 
 review:
-	$(ENV) python -m roboreview.cli review $(ARGS)
+	$(ENV) python -m robocheck.cli review $(ARGS)
 
 export:
-	$(ENV) python -m roboreview.cli export $(ARGS)
+	$(ENV) python -m robocheck.cli export $(ARGS)
 
 train:
-	$(ENV) python -m roboreview.cli train $(ARGS)
+	$(ENV) python -m robocheck.cli train $(ARGS)
 
 prelabel:
-	$(ENV) python -m roboreview.cli prelabel $(ARGS)
+	$(ENV) python -m robocheck.cli prelabel $(ARGS)
 
 report:
-	$(ENV) python -m roboreview.cli report $(ARGS)
+	$(ENV) python -m robocheck.cli report $(ARGS)

@@ -1,11 +1,11 @@
-"""roboreview command line.
+"""robocheck command line.
 
-    python -m roboreview.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
-    python -m roboreview.cli add-user NAME          add a reviewer account (asks for the password)
-    python -m roboreview.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
-    python -m roboreview.cli train                  learn the prelabeling model from approved reviews
-    python -m roboreview.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
-    python -m roboreview.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
+    python -m robocheck.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
+    python -m robocheck.cli add-user NAME          add a reviewer account (asks for the password)
+    python -m robocheck.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
+    python -m robocheck.cli train                  learn the prelabeling model from approved reviews
+    python -m robocheck.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
+    python -m robocheck.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
 
 review, export, train, prelabel and report take --root DIR to use another data folder; train and report take
 --taxonomy FILE, the label list. train and prelabel need the ML dependencies (make install-ml); report needs only numpy.
@@ -38,8 +38,8 @@ def cmd_review(args) -> int:
             print(f"reviewer account {username!r} from .env: {status}")
     elif not accounts.has_users():
         sys.exit("No reviewer account yet. Set REVIEW_USERNAME and REVIEW_PASSWORD in .env "
-                 "(make loads it), or run: python -m roboreview.cli add-user NAME")
-    print(f"roboreview review app: http://127.0.0.1:{args.port} (this machine only)")
+                 "(make loads it), or run: python -m robocheck.cli add-user NAME")
+    print(f"robocheck review app: http://127.0.0.1:{args.port} (this machine only)")
     app = create_app(args.root, accounts, web_dir=ROOT / "web" / "dist")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
     return 0
@@ -326,7 +326,7 @@ def cmd_report(args) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="roboreview")
+    parser = argparse.ArgumentParser(prog="robocheck")
     sub = parser.add_subparsers(dest="command", required=True)
     data_root = argparse.ArgumentParser(add_help=False)
     data_root.add_argument("--root", type=lambda p: Path(p).resolve(), default=ROOT,

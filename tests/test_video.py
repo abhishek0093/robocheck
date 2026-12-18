@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from roboreview.video import check_timing, read_timing, write_timing
+from robocheck.video import check_timing, read_timing, write_timing
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 

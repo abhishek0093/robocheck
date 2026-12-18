@@ -25,7 +25,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (username: string) => void 
   return (
     <main className="signin-page">
       <form className="signin" onSubmit={submit} aria-labelledby="signin-title">
-        <h1 id="signin-title" className="wordmark">roboreview</h1>
+        <h1 id="signin-title" className="wordmark">robocheck</h1>
         <label>
           Username
           <input autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus />

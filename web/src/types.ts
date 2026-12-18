@@ -1,4 +1,4 @@
-// Mirrors roboreview/models.py (ReviewFile) and roboreview/reviews.py (view). Python owns the rules.
+// Mirrors robocheck/models.py (ReviewFile) and robocheck/reviews.py (view). Python owns the rules.
 
 export type Level = "cycle" | "episode" | "subtask" | "other";
 export type Status = "pending" | "approved" | "rejected";

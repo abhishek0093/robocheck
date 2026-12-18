@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from roboreview import cli, features, reviews, segmenter
-from roboreview.models import PredictionFile, Taxonomy
-from roboreview.segmenter import BACKGROUND, IGNORE, OTHER
+from robocheck import cli, features, reviews, segmenter
+from robocheck.models import PredictionFile, Taxonomy
+from robocheck.segmenter import BACKGROUND, IGNORE, OTHER
 
 ROOT = Path(__file__).resolve().parent.parent
 STEP = features.FRAMES_PER_STEP
@@ -267,7 +267,7 @@ def test_prelabel_refuses_a_reviewed_video_and_one_with_another_prediction(tmp_p
 
 
 def test_prelabel_with_no_trained_model_says_to_train_first(tmp_path, monkeypatch):
-    monkeypatch.setattr("sys.argv", ["roboreview", "prelabel", "--root", str(tmp_path)])
+    monkeypatch.setattr("sys.argv", ["robocheck", "prelabel", "--root", str(tmp_path)])
     with pytest.raises(SystemExit, match="no model at .*; run make train first"):
         cli.main()
 
@@ -295,7 +295,7 @@ def synthetic_features(path, dim=8, seed=0):
 
 def test_the_head_learns_classes_from_features():
     pytest.importorskip("torch")
-    from roboreview import head
+    from robocheck import head
 
     truth = path_of((BACKGROUND, 20), (TAKE, 20), (INSERT, 20), (SEAL, 20)).repeat(2)
     model = head.fit([(synthetic_features(truth), truth)], n_classes=N, steps=150)
@@ -306,7 +306,7 @@ def test_the_head_learns_classes_from_features():
 
 def test_train_then_prelabel_writes_a_prediction_the_app_opens(tmp_path, monkeypatch, capsys):
     pytest.importorskip("torch")
-    from roboreview import head
+    from robocheck import head
 
     monkeypatch.setattr(head, "fit", lambda seqs, n, steps=500, seed=0, fit=head.fit: fit(seqs, n, steps=100))
     one_shirt = [(BACKGROUND, 5), (TAKE, 10), (INSERT, 10), (SEAL, 10)]
@@ -331,11 +331,11 @@ def test_train_then_prelabel_writes_a_prediction_the_app_opens(tmp_path, monkeyp
     taxonomy = tmp_path / "t.json"
     taxonomy.write_text(TAX.model_dump_json())
 
-    monkeypatch.setattr("sys.argv", ["roboreview", "train", "--root", str(tmp_path), "--taxonomy", str(taxonomy)])
+    monkeypatch.setattr("sys.argv", ["robocheck", "train", "--root", str(tmp_path), "--taxonomy", str(taxonomy)])
     assert cli.main() == 0
     out = capsys.readouterr().out
     assert "viterbi" in out and "x: not a t video ([vw]), not used" in out
-    monkeypatch.setattr("sys.argv", ["roboreview", "prelabel", "--root", str(tmp_path)])
+    monkeypatch.setattr("sys.argv", ["robocheck", "prelabel", "--root", str(tmp_path)])
     assert cli.main() == 0
     out = capsys.readouterr().out
     assert f"model: {os.path.relpath(tmp_path / 'models' / f'{segmenter.MODEL}.pt', cli.ROOT)}" in out

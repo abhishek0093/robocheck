@@ -18,8 +18,8 @@ from types import SimpleNamespace
 import pytest
 import uvicorn
 
-from roboreview.accounts import Accounts
-from roboreview.server import create_app
+from robocheck.accounts import Accounts
+from robocheck.server import create_app
 
 REPO = Path(__file__).resolve().parents[2]
 VIDEO = "vid_00000"

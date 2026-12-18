@@ -7,9 +7,9 @@ from pydantic import ValidationError
 
 from types import SimpleNamespace
 
-from roboreview import cli, reviews
-from roboreview.models import PredictionFile
-from roboreview.reviews import (BlockedEdit, LoadError, apply_edit, covered, export_rows, from_prediction, load,
+from robocheck import cli, reviews
+from robocheck.models import PredictionFile
+from robocheck.reviews import (BlockedEdit, LoadError, apply_edit, covered, export_rows, from_prediction, load,
                                read_model, save_atomic, view, walk_order)
 
 N = 1000  # frames in the synthetic video

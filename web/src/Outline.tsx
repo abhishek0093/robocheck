@@ -31,7 +31,7 @@ interface Row {
 const CHIPS: [WalkLevel, string][] = [["cycle", "Cycles"], ["episode", "Episodes"], ["subtask", "Subtasks"]];
 const DEPTH_OPEN: Record<WalkLevel, number> = { cycle: 0, episode: 1, subtask: 2 };
 const byTime = (a: Segment, b: Segment) => a.start_frame - b.start_frame || a.end_frame - b.end_frame;
-const HIDE_DELETED = "roboreview.hideDeleted"; // a per-browser choice; the deleted segments stay in the file
+const HIDE_DELETED = "robocheck.hideDeleted"; // a per-browser choice; the deleted segments stay in the file
 
 export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onIdle, onReload, menuFor, onMenu }: Props) {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});

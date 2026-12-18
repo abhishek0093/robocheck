@@ -1,6 +1,6 @@
 import pytest
 
-from roboreview.library import prediction_for
+from robocheck.library import prediction_for
 
 
 def test_no_prediction_file(tmp_path):

@@ -5,8 +5,8 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from roboreview import reviews
-from roboreview.models import PredictionFile
+from robocheck import reviews
+from robocheck.models import PredictionFile
 
 from .test_review_app import sign_in
 from .test_structure import head, menu, row_of, toast

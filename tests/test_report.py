@@ -1,10 +1,10 @@
-"""roboreview report: a prediction scored against its review, and the reviewer's changes (numpy only, no torch)."""
+"""robocheck report: a prediction scored against its review, and the reviewer's changes (numpy only, no torch)."""
 import numpy as np
 import pytest
 
-from roboreview import cli, reviews, segmenter
-from roboreview.features import FRAMES_PER_STEP as STEP
-from roboreview.models import PredictionFile, Taxonomy
+from robocheck import cli, reviews, segmenter
+from robocheck.features import FRAMES_PER_STEP as STEP
+from robocheck.models import PredictionFile, Taxonomy
 
 TAX = Taxonomy(name="t", videos="v*", cycles=[{"text": "Cycle", "episodes": [
     {"text": "Pack", "subtasks": ["take", "insert", "seal"]}]}], aliases={"Put it in the bag": "insert"})
@@ -94,7 +94,7 @@ def save(root, doc, pred=None):
 
 
 def run(monkeypatch, capsys, root, *args):
-    monkeypatch.setattr("sys.argv", ["roboreview", "report", "--root", str(root), "--taxonomy", str(root / "t.json"), *args])
+    monkeypatch.setattr("sys.argv", ["robocheck", "report", "--root", str(root), "--taxonomy", str(root / "t.json"), *args])
     code = cli.main()
     return code, capsys.readouterr().out
 
@@ -212,7 +212,7 @@ def test_off_list_texts_are_counted_and_a_named_video_is_never_skipped_quietly(r
 
 
 def test_no_reviews_says_to_review_first(root, monkeypatch, capsys):
-    monkeypatch.setattr("sys.argv", ["roboreview", "report", "--root", str(root), "--taxonomy", str(root / "t.json")])
+    monkeypatch.setattr("sys.argv", ["robocheck", "report", "--root", str(root), "--taxonomy", str(root / "t.json")])
     with pytest.raises(SystemExit, match="no reviews in .*reviews; review and save a video first"):
         cli.main()
 
@@ -220,7 +220,7 @@ def test_no_reviews_says_to_review_first(root, monkeypatch, capsys):
 @pytest.mark.parametrize("command", ["report", "train"])
 def test_the_label_list_must_be_named(command, tmp_path, monkeypatch, capsys):
     # No default taxonomy ships with the repo, so train and report refuse to guess one.
-    monkeypatch.setattr("sys.argv", ["roboreview", command, "--root", str(tmp_path)])
+    monkeypatch.setattr("sys.argv", ["robocheck", command, "--root", str(tmp_path)])
     with pytest.raises(SystemExit) as exit_info:
         cli.main()
     assert exit_info.value.code == 2 and "the following arguments are required: --taxonomy" in capsys.readouterr().err

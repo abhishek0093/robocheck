@@ -49,7 +49,7 @@ export function Header(p: Props) {
 
   return (
     <header className="bar">
-      <span className="wordmark">roboreview</span>
+      <span className="wordmark">robocheck</span>
       <div className="picker-wrap" ref={wrapRef}>
         <button className="picker" aria-haspopup="dialog" aria-expanded={p.pickerOpen} onClick={() => p.onPicker(!p.pickerOpen)}>
           {p.current ? `${p.current.factory_id} · ${p.current.worker_id} · ${p.current.clip}` : "Pick a video"}
