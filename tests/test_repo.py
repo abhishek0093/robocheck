@@ -29,6 +29,7 @@ def test_prediction_format_has_no_idle_field():
 def test_data_folders_stay_out_of_git():
     """The data folder defaults to the repo root, so reviewers' labels must never be one git add away from publishing."""
     paths = ["predictions/v.m.json", "predictions/.v.m.json.tmp", "reviews/v.json", "reviews/aside/v.json",
-             "egocentric_sample/v.json", "features/v.npy", "models/m.pt", "exports/v.jsonl"]
+             "episodes/v.json", "downloads/owner/dataset/meta/info.json", "videos/v.mp4", "features/v.npy",
+             "models/m.pt", "exports/v.jsonl"]
     done = subprocess.run(["git", "check-ignore", "--no-index", *paths], cwd=ROOT, capture_output=True, text=True)
     assert sorted(done.stdout.split()) == sorted(paths)

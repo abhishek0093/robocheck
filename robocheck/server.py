@@ -4,7 +4,6 @@ The server keeps no per-reviewer state. Unsaved edits live in the page (design r
 sends its working document with each edit, and Python applies the rules (eng D2). Save writes the
 next revision of reviews/<video_id>.json, refusing if someone saved since the page opened it (eng D3).
 """
-import json
 import threading
 from pathlib import Path
 
@@ -15,7 +14,7 @@ from pydantic import BaseModel
 
 from . import library, reviews, video
 from .accounts import SESSION_SECONDS, Accounts
-from .models import PredictionFile, ReviewFile
+from .models import EpisodeRecord, PredictionFile, ReviewFile
 
 COOKIE = "robocheck_session"
 
@@ -36,13 +35,12 @@ class SaveRequest(BaseModel):
     overwrite: bool = False
 
 
-def clip_label(video_id: str, meta: dict) -> str:
-    """A video's name under its factory and worker in the picker: its number, and for a chunk cut from a longer
-    video (metadata `source_video`), that video's number and the chunk ("00000 · chunk2")."""
-    source = meta.get("source_video")
-    if source and video_id.startswith(f"{source}_"):
-        return f"{source.rsplit('_', 1)[-1]} · {video_id.removeprefix(f'{source}_')}"
-    return video_id.rsplit("_", 1)[-1]
+def episode_label(video_id: str, record) -> dict:
+    """How the picker names an episode: its dataset's short name, its task and "ep 12" (design D3)."""
+    if record is None or record.episode_index is None:
+        return {"dataset": "local", "task": record.task if record else None, "episode": video_id}
+    return {"dataset": (record.dataset or "local").rsplit("/", 1)[-1], "task": record.task,
+            "episode": f"ep {record.episode_index}"}
 
 
 class Unavailable(Exception):
@@ -50,7 +48,6 @@ class Unavailable(Exception):
 
 
 def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_dir: Path | None = None) -> FastAPI:
-    videos_dir = root / "egocentric_sample"
     predictions_dir, reviews_dir = root / "predictions", root / "reviews"
     web_dir = web_dir or root / "web" / "dist"
     accounts = accounts or Accounts(root / "app.db")
@@ -65,24 +62,24 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
             raise HTTPException(401, "Sign in again")
         return user
 
-    def known(video_id: str) -> Path:
-        """Only ids listed in the sample metadata resolve to files, so no path can escape the data folders."""
-        if video_id not in {p.stem for p in videos_dir.glob("*.json")}:
+    def known(video_id: str) -> None:
+        """Only ids with an episode record resolve to files, so no path can escape the data folders."""
+        if video_id not in library.video_ids(root):
             raise HTTPException(404, f"Unknown video {video_id}")
-        return videos_dir / f"{video_id}.json"
 
-    def timing(video_id: str) -> dict:
-        source = videos_dir / f"{video_id}.mp4"
-        if not source.exists() or source.stat().st_size == 0:
-            raise Unavailable(f"{source.name} is missing or empty (0 bytes); put the original video back in "
-                              f"egocentric_sample/, then Reload")
+    def episode(video_id: str) -> EpisodeRecord:
         try:
-            info = video.read_timing(source)
+            record = library.read_record(root, video_id)
         except ValueError as err:
             raise Unavailable(f"{err}, then Reload") from err
-        if info is None:
-            raise Unavailable("This video's frames haven't been checked yet: run make frames, then Reload")
-        return info
+        source = root / record.file
+        if not source.exists() or source.stat().st_size == 0:
+            raise Unavailable(f"{record.file} is missing or empty (0 bytes); download it again, then Reload")
+        return record
+
+    def timing(video_id: str) -> dict:
+        record = episode(video_id)
+        return {"num_frames": record.num_frames, "fps": record.fps}
 
     def reviews_path(video_id: str) -> Path:
         return reviews_dir / f"{video_id}.json"
@@ -101,7 +98,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
         saved = read_saved(video_id)
         mismatch = reviews.timing_mismatch(saved, info) if saved is not None else None
         if mismatch:
-            raise Unavailable(f"{mismatch}. Run make frames to check the video, fix whichever file is wrong, then Reload")
+            raise Unavailable(f"{mismatch}. Run make frames to check the episode, fix whichever file is wrong, then Reload")
         return saved
 
     def open_review(video_id: str) -> ReviewFile:
@@ -154,15 +151,13 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     @app.get("/api/videos")
     def list_videos(user: str = Depends(current_user)):
         out = []
-        for meta_path in sorted(videos_dir.glob("*.json")):
-            video_id = meta_path.stem
+        for video_id in library.video_ids(root):
             try:
-                meta = json.loads(meta_path.read_text())
+                record = library.read_record(root, video_id)
             except ValueError:
-                meta = None
-            meta = meta if isinstance(meta, dict) else {}  # timing() below names what's wrong with the file
-            item = {"video_id": video_id, "factory_id": meta.get("factory_id"), "worker_id": meta.get("worker_id"),
-                    "clip": clip_label(video_id, meta), "problem": None, "revision": 0, "counts": None}
+                record = None  # episode() below names what's wrong with the file
+            item = {"video_id": video_id, **episode_label(video_id, record), "problem": None, "revision": 0,
+                    "counts": None}
             try:
                 saved = saved_for(video_id, timing(video_id))
                 if saved is not None:
@@ -174,20 +169,23 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
 
     @app.get("/api/videos/{video_id}")
     def get_video(video_id: str, user: str = Depends(current_user)):
+        """The review and, for the player, the episode's first frame in its video file (a packed file holds many)."""
         known(video_id)
         try:
             doc = open_review(video_id)
+            start = episode(video_id).start_frame
         except Unavailable as err:
             raise unavailable(err) from err
-        return {"doc": doc.model_dump(), "view": reviews.view(doc)}
+        return {"doc": doc.model_dump(), "view": reviews.view(doc), "start_frame": start}
 
     @app.get("/api/videos/{video_id}/video")
     def get_video_file(video_id: str, user: str = Depends(current_user)):
-        """The original video file; FileResponse answers byte ranges, which seeking needs."""
+        """The original video file, read in place; FileResponse answers byte ranges, which seeking needs."""
         known(video_id)
-        source = videos_dir / f"{video_id}.mp4"
-        if not source.exists():
-            raise HTTPException(404, f"{source.name} is missing; put the original video back in egocentric_sample/")
+        try:
+            source = root / episode(video_id).file
+        except Unavailable as err:
+            raise HTTPException(404, str(err)) from err
         return FileResponse(source, media_type="video/mp4")
 
     @app.post("/api/videos/{video_id}/apply")

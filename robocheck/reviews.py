@@ -131,12 +131,12 @@ def save_atomic(doc: ReviewFile, path: Path) -> None:
 # ---------------------------------------------------------------- rules
 
 def timing_mismatch(doc: ReviewFile, info: dict | None) -> str | None:
-    """Why a saved review no longer fits its video's checked timing ({"num_frames", "fps"}), or None. Shared by the
+    """Why a saved review no longer fits its episode record's timing ({"num_frames", "fps"}), or None. Shared by the
     server and the CLI, so a review the app refuses is never exported or trained on."""
     if info is None or (doc.video.num_frames, doc.video.fps) == (info["num_frames"], info["fps"]):
         return None
     return (f"reviews/{doc.video.video_id}.json was saved for {doc.video.num_frames} frames at {doc.video.fps} fps, "
-            f"but the video's metadata now says {info['num_frames']} frames at {info['fps']} fps")
+            f"but its episode record now says {info['num_frames']} frames at {info['fps']} fps")
 
 
 def assign_parents(doc: ReviewFile) -> dict[str, list[tuple[str, str | None]]]:
@@ -225,6 +225,7 @@ def refresh(doc: ReviewFile) -> dict[str, list[tuple[str, str | None]]]:
 
 def display_labels(doc: ReviewFile, hidden: set[str] | None = None) -> dict[str, str]:
     """Position labels in time order: cycle "2", episode "2.3", subtask "2.3.4"; "–" stands for no cycle or episode.
+    A doc with no cycles at all (a LeRobot episode) numbers its episodes "1", so its subtasks read "1.2", not "–.1.2".
 
     Only segments that are not covered take a number, so numbers match the steps a reviewer sees: a merged, split,
     deleted or replaced segment gets "" (its name is just "Subtask"). An uncovered segment whose parent is covered
@@ -245,7 +246,7 @@ def display_labels(doc: ReviewFile, hidden: set[str] | None = None) -> dict[str,
     number([s for s in segs if s.level == "other"], "")
     for c in [s for s in segs if s.level == "cycle"]:
         number([s for s in segs if s.level == "episode" and s.parent_id == c.id], f"{labels[c.id]}.")
-    number(orphans("episode"), "–.")
+    number(orphans("episode"), "–." if any(s.level == "cycle" for s in doc.segments) else "")
     for e in [s for s in segs if s.level == "episode"]:
         number([s for s in segs if s.level == "subtask" and s.parent_id == e.id], f"{labels[e.id]}.")
     number(orphans("subtask"), "–.")

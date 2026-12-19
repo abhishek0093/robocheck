@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import library
+
 ENCODER = "vjepa21-vitl"
 REPO = "facebookresearch/vjepa2:204698b45b3712590f06245fbfba32d3be539812"  # pinned: torch.hub runs this code
 ENTRY = "vjepa2_1_vit_large_384"
@@ -48,10 +50,14 @@ def encoder():
     return model.eval().to(device())
 
 
-def decoded_frames(src: Path):
-    """Every SAMPLE_EVERY-th frame of src, by frame index, as SIZE x SIZE x 3 uint8 arrays."""
-    cmd = ["ffmpeg", "-v", "error", "-i", str(src),
-           "-vf", f"select=not(mod(n\\,{SAMPLE_EVERY})),scale={SIZE}:{SIZE}",
+def decoded_frames(src: Path, start_frame: int, num_frames: int, fps: float):
+    """Every SAMPLE_EVERY-th frame of frames [start_frame, start_frame + num_frames) of src, counted from start_frame,
+    as SIZE x SIZE x 3 uint8 arrays. The seek lands half a frame early and ffmpeg's exact input seek drops every frame
+    before it, so the first frame is start_frame itself; only that range is decoded from a packed file."""
+    seek = ["-ss", f"{(start_frame - 0.5) / fps:.6f}"] if start_frame else []
+    cmd = ["ffmpeg", "-v", "error", *seek, "-i", str(src),
+           "-vf", f"select=lt(n\\,{num_frames})*not(mod(n\\,{SAMPLE_EVERY})),scale={SIZE}:{SIZE}",
+           "-frames:v", str(-(-num_frames // SAMPLE_EVERY)),
            "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     size = SIZE * SIZE * 3
     with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
@@ -63,8 +69,8 @@ def decoded_frames(src: Path):
         raise subprocess.CalledProcessError(proc.returncode, cmd)
 
 
-def extract(src: Path, num_frames: int) -> np.ndarray:
-    """[n_steps(num_frames), D] float16 features of src, printing progress (about 0.8 s per clip on an M1 Pro)."""
+def extract(src: Path, start_frame: int, num_frames: int, fps: float) -> np.ndarray:
+    """[n_steps(num_frames), D] float16 features of frames [start_frame, start_frame + num_frames) of src, printing progress (about 0.8 s per clip on an M1 Pro)."""
     import torch
 
     model = encoder()
@@ -82,7 +88,7 @@ def extract(src: Path, num_frames: int) -> np.ndarray:
         if len(out) % 100 == 0 or len(out) == clips:
             print(f"{src.stem}: features {len(out)}/{clips} clips", flush=True)
 
-    for frame in decoded_frames(src):
+    for frame in decoded_frames(src, start_frame, num_frames, fps):
         clip.append(frame)
         decoded += 1
         if len(clip) == CLIP:
@@ -96,24 +102,34 @@ def extract(src: Path, num_frames: int) -> np.ndarray:
     return np.concatenate(out)[:n_steps(num_frames)].astype(np.float16)
 
 
-def load_or_extract(root: Path, video_id: str, num_frames: int) -> np.ndarray:
-    """The cached features of a video, extracting them first if they are missing."""
+def load_or_extract(root: Path, video_id: str) -> np.ndarray:
+    """The cached features of an episode, extracting them first if they are missing. A cache made from other frames
+    than the episode record names now is refused, so features never silently describe another episode."""
+    record = library.read_record(root, video_id)
+    if record is None:
+        raise FileNotFoundError(f"no episode record {library.EPISODES}/{video_id}.json; import the episode first")
+    num_frames = record.num_frames
     path = root / "features" / f"{video_id}.{ENCODER}.npy"
+    source = {"file": record.file, "start_frame": record.start_frame, "num_frames": num_frames}
     if path.exists():
         feats = np.load(path)
-        if len(feats) != n_steps(num_frames):
-            raise ValueError(f"features/{path.name} has {len(feats)} steps, not {n_steps(num_frames)} for "
-                             f"{num_frames} frames; delete it to extract again")
+        sidecar = path.with_suffix(".json")
+        made = json.loads(sidecar.read_text()) if sidecar.exists() else {}
+        made = {k: made.get(k) for k in source}
+        if len(feats) != n_steps(num_frames) or made != source:
+            raise ValueError(f"features/{path.name} ({len(feats)} steps of {made}) was not made from the episode's "
+                             f"frames {source}; delete it to extract again")
         return feats
-    src = root / "egocentric_sample" / f"{video_id}.mp4"
+    src = root / record.file
     if not src.exists():
-        raise FileNotFoundError(f"egocentric_sample/{src.name} is missing; features come from the original video")
-    feats = extract(src, num_frames)
+        raise FileNotFoundError(f"{record.file} is missing; features come from the original video")
+    feats = extract(src, record.start_frame, num_frames, record.fps)
     path.parent.mkdir(exist_ok=True)
+    # The sidecar first: features with no sidecar are refused, a sidecar with no features is extracted again.
+    path.with_suffix(".json").write_text(json.dumps({
+        "encoder": ENCODER, "repo": REPO, "weights": WEIGHTS, "size": SIZE, "frames_per_step": FRAMES_PER_STEP,
+        **source, "fps": record.fps, "steps": len(feats)}, indent=1))
     tmp = path.with_name(f".{path.stem}.tmp.npy")
     np.save(tmp, feats)
     tmp.replace(path)
-    path.with_suffix(".json").write_text(json.dumps({
-        "encoder": ENCODER, "repo": REPO, "weights": WEIGHTS, "size": SIZE,
-        "frames_per_step": FRAMES_PER_STEP, "num_frames": num_frames, "steps": len(feats)}, indent=1))
     return feats

@@ -53,7 +53,7 @@ export function Header(p: Props) {
       <span className="wordmark">robocheck</span>
       <div className="picker-wrap" ref={wrapRef}>
         <button className="picker" aria-haspopup="dialog" aria-expanded={p.pickerOpen} onClick={() => p.onPicker(!p.pickerOpen)}>
-          {p.current ? `${p.current.factory_id} · ${p.current.worker_id} · ${p.current.clip}` : "Pick a video"}
+          {p.current ? `${p.current.dataset} · ${p.current.episode}` : "Pick an episode"}
           <span aria-hidden="true">▾</span>
         </button>
         {p.pickerOpen && <VideoPicker videos={p.videos} error={p.videosError} currentId={p.current?.video_id ?? null} onOpen={p.onOpen} />}
@@ -99,34 +99,34 @@ function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void 
 function VideoPicker({ videos, error, currentId, onOpen }: {
   videos: VideoItem[]; error: string | null; currentId: string | null; onOpen: (id: string) => void;
 }) {
-  const [factory, setFactory] = useState("all");
-  const [worker, setWorker] = useState("all");
+  const [dataset, setDataset] = useState("all");
+  const [task, setTask] = useState("all");
   const [status, setStatus] = useState("all");
-  const factories = useMemo(() => [...new Set(videos.map((v) => v.factory_id ?? "?"))].sort(), [videos]);
-  const workers = useMemo(
-    () => [...new Set(videos.filter((v) => factory === "all" || v.factory_id === factory).map((v) => v.worker_id ?? "?"))].sort(),
-    [videos, factory],
+  const datasets = useMemo(() => [...new Set(videos.map((v) => v.dataset))].sort(), [videos]);
+  const tasks = useMemo(
+    () => [...new Set(videos.filter((v) => dataset === "all" || v.dataset === dataset).map((v) => v.task ?? "No task"))].sort(),
+    [videos, dataset],
   );
   const shown = videos.filter((v) =>
-    (factory === "all" || v.factory_id === factory) && (worker === "all" || v.worker_id === worker) &&
+    (dataset === "all" || v.dataset === dataset) && (task === "all" || (v.task ?? "No task") === task) &&
     (status === "all" || videoStatus(v) === status));
   const groups = new Map<string, VideoItem[]>();
   for (const v of shown) {
-    const key = `${v.factory_id} · ${v.worker_id}`;
+    const key = `${v.dataset} · ${v.task ?? "No task"}`;
     groups.set(key, [...(groups.get(key) ?? []), v]);
   }
 
   return (
-    <div className="popover" role="dialog" aria-label="Pick a video">
+    <div className="popover" role="dialog" aria-label="Pick an episode">
       <div className="filters">
-        <label>Factory
-          <select value={factory} onChange={(e) => { setFactory(e.target.value); setWorker("all"); }}>
-            <option value="all">All</option>{factories.map((f) => <option key={f}>{f}</option>)}
+        <label>Dataset
+          <select value={dataset} onChange={(e) => { setDataset(e.target.value); setTask("all"); }}>
+            <option value="all">All</option>{datasets.map((d) => <option key={d}>{d}</option>)}
           </select>
         </label>
-        <label>Worker
-          <select value={worker} onChange={(e) => setWorker(e.target.value)}>
-            <option value="all">All</option>{workers.map((w) => <option key={w}>{w}</option>)}
+        <label>Task
+          <select value={task} onChange={(e) => setTask(e.target.value)}>
+            <option value="all">All</option>{tasks.map((t) => <option key={t}>{t}</option>)}
           </select>
         </label>
         <label>Status
@@ -137,13 +137,12 @@ function VideoPicker({ videos, error, currentId, onOpen }: {
         </label>
       </div>
       {error ? (
-        <p className="meta pad" role="alert">Couldn't load the video list: {error}. Reload the page.</p>
+        <p className="meta pad" role="alert">Couldn't load the episode list: {error}. Reload the page.</p>
       ) : videos.length === 0 ? (
         <p className="meta pad">
-          No videos yet. Put each video in <span className="mono">egocentric_sample/</span>, run{" "}
-          <span className="mono">make frames</span>, then Reload.
+          No episodes yet. Import a LeRobot dataset with <span className="mono">make import</span>, then Reload.
         </p>
-      ) : shown.length === 0 && <p className="meta pad">No videos match these filters.</p>}
+      ) : shown.length === 0 && <p className="meta pad">No episodes match these filters.</p>}
       {[...groups.entries()].map(([group, items]) => (
         <div key={group} className="group">
           <div className="group-name">{group}</div>
@@ -151,7 +150,7 @@ function VideoPicker({ videos, error, currentId, onOpen }: {
             const st = videoStatus(v);
             return (
               <button key={v.video_id} className={`video-item${v.video_id === currentId ? " current" : ""}`} onClick={() => onOpen(v.video_id)}>
-                <span className="mono">{v.clip}</span>
+                <span className="mono">{v.episode}</span>
                 <span className={`vstatus ${st}`}>{STATUS_LABEL[st]}</span>
                 {v.counts && !v.problem && (
                   <span className="meta">subtasks <span className="mono">{v.counts.subtask[0]}/{v.counts.subtask[1]}</span></span>

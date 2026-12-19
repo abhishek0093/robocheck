@@ -50,6 +50,9 @@ export interface Snapshot {
   view: View;
 }
 
+/** An open answer: the snapshot and the episode's first frame in its video file. */
+export type Opened = Snapshot & { start_frame: number };
+
 /** An apply answer; changed is false for a no-op edit, which adds no undo step (ENG-10). */
 export type Applied = Snapshot & { changed: boolean };
 
@@ -66,9 +69,9 @@ export type Edit =
 
 export interface VideoItem {
   video_id: string;
-  factory_id: string | null;
-  worker_id: string | null;
-  clip: string;
+  dataset: string; // the dataset's short name, or "local"
+  task: string | null;
+  episode: string; // "ep 12
   problem: string | null;
   revision: number;
   counts: Record<WalkLevel, [number, number]> | null;

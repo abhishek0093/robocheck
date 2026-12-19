@@ -25,6 +25,8 @@ export interface TimelinePoint { level: Segment["level"]; frame: number; x: numb
 
 interface Props {
   src: string;
+  /** The episode's first frame in its video file: a packed LeRobot file holds many episodes. */
+  startFrame: number;
   doc: ReviewFile;
   view: View;
   selected: Segment | null;
@@ -75,6 +77,10 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
   // Where the last click or drag in the lanes landed: the zoom strip goes there, even if it was scrolled away.
   const [jump, setJump] = useState<{ frame: number } | null>(null);
   const fps = p.doc.video.fps;
+  const start = p.startFrame;
+  // The episode's last frame. A packed file goes on into the next episode, so playback always stops here.
+  const lastRef = useRef(0);
+  lastRef.current = p.doc.video.num_frames - 1;
   const covered = useMemo(() => new Set(p.view.covered), [p.view.covered]);
 
   loopRef.current = p.loop;
@@ -84,10 +90,10 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
   const sel = p.selected;
   useEffect(() => {
     if (!sel || rangeRef.current?.id !== sel.id) return;
-    rangeRef.current = { id: sel.id, ...playRange(sel.start_frame, sel.end_frame, fps) };
+    rangeRef.current = { id: sel.id, ...playRange(sel.start_frame, sel.end_frame, fps, start) };
     movedRef.current = false;
     freeRef.current = false;
-  }, [sel?.id, sel?.start_frame, sel?.end_frame, fps]);
+  }, [sel?.id, sel?.start_frame, sel?.end_frame, fps, start]);
 
   // Pause on the segment's last frame, checked on every presented frame. timeupdate is a coarse backup.
   useEffect(() => {
@@ -96,17 +102,20 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     let handle = 0;
     const atEnd = (t: number) => {
       const r = rangeRef.current;
-      if (!r || freeRef.current || v.paused || frameAt(t, fps) < frameAt(r.to, fps)) return; // before the last frame
+      if (v.paused) return;
+      if ((!r || freeRef.current) && frameAt(t, fps, start) >= lastRef.current) return v.pause(); // the episode's end
+      if (!r || freeRef.current || frameAt(t, fps, start) < frameAt(r.to, fps, start)) return; // before the last frame
       movedRef.current = false;
       if (loopRef.current) v.currentTime = r.from;
       else v.pause();
     };
-    const show = (f: number) => {
+    const show = (frame: number) => {
+      const f = Math.min(frame, lastRef.current); // the coarse timeupdate backup can land past the episode's end
       shownRef.current = f;
       p.onPlayhead(f);
     };
     const onFrame = (_: number, meta: { mediaTime: number }) => {
-      show(frameAt(meta.mediaTime, fps));
+      show(frameAt(meta.mediaTime, fps, start));
       atEnd(meta.mediaTime);
       if (!v.paused) handle = v.requestVideoFrameCallback!(onFrame);
     };
@@ -116,7 +125,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     };
     const onTime = () => {
       if (!v.requestVideoFrameCallback) {
-        show(frameAt(v.currentTime, fps));
+        show(frameAt(v.currentTime, fps, start));
         atEnd(v.currentTime);
       }
     };
@@ -124,17 +133,17 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
       const next = scrubRef.current;
       if (next !== null && v.paused) {
         scrubRef.current = null;
-        v.currentTime = timeOf(next, fps);
+        v.currentTime = timeOf(next, fps, start);
         return;
       }
       setSpinner(false);
       clearTimeout(spinTimer);
-      if (v.paused) show(frameAt(v.currentTime, fps));
+      if (v.paused) show(frameAt(v.currentTime, fps, start));
     };
     const onPause = () => {
       setPaused(true);
       const shown = shownRef.current;
-      if (shown !== null && frameAt(v.currentTime, fps) !== shown) v.currentTime = timeOf(shown, fps);
+      if (shown !== null && frameAt(v.currentTime, fps, start) !== shown) v.currentTime = timeOf(shown, fps, start);
       else onSettled();
     };
     let spinTimer = 0;
@@ -160,7 +169,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
       v.removeEventListener("waiting", onWaiting);
       v.removeEventListener("seeking", onWaiting);
     };
-  }, [fps, p.onPlayhead]);
+  }, [fps, start, p.onPlayhead]);
 
   // Space, the play button and a click on the video. At the segment's end Space replays the segment;
   // after a step or click-to-seek it plays from the playhead, running on when that is past the end.
@@ -187,7 +196,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     movedRef.current = true;
     shownRef.current = target;
     scrubRef.current = null;
-    v.currentTime = timeOf(target, fps);
+    v.currentTime = timeOf(target, fps, start);
   }
 
   function scrub(frame: number) {
@@ -198,7 +207,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     movedRef.current = true;
     shownRef.current = target;
     if (v.seeking) scrubRef.current = target;
-    else v.currentTime = timeOf(target, fps);
+    else v.currentTime = timeOf(target, fps, start);
   }
 
   /** Move the playhead from the timeline, keeping the video playing or paused as it was (plan 2026-10-12 #1, gate T1).
@@ -212,7 +221,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     movedRef.current = true;
     shownRef.current = target;
     scrubRef.current = null;
-    v.currentTime = timeOf(target, fps);
+    v.currentTime = timeOf(target, fps, start);
     const r = rangeRef.current;
     freeRef.current = r !== null && v.currentTime >= r.to - 0.5 / fps;
     if (v.paused) void v.play().catch(() => {});
@@ -258,7 +267,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     playSegment(seg) {
       const v = videoRef.current;
       if (!v) return;
-      rangeRef.current = { id: seg.id, ...playRange(seg.start_frame, seg.end_frame, fps) };
+      rangeRef.current = { id: seg.id, ...playRange(seg.start_frame, seg.end_frame, fps, start) };
       movedRef.current = false;
       freeRef.current = false;
       // The frame being sought is the one on screen from now on: a pause before it is presented must not snap
@@ -271,17 +280,17 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     toggle,
     step(frames) {
       const v = videoRef.current;
-      if (v) seek((shownRef.current ?? frameAt(v.currentTime, fps)) + frames);
+      if (v) seek((shownRef.current ?? frameAt(v.currentTime, fps, start)) + frames);
     },
     frame: () => shownRef.current,
     setRange(span) {
-      rangeRef.current = span && { id: span.id, ...playRange(span.start, span.end, fps) };
+      rangeRef.current = span && { id: span.id, ...playRange(span.start, span.end, fps, start) };
       movedRef.current = false;
       freeRef.current = false;
     },
     seek,
     scrub,
-  }), [fps, p.doc.video.num_frames]);
+  }), [fps, start, p.doc.video.num_frames]);
 
   const playhead = scrubFrame ?? p.playhead;
   const tc = timecode(playhead, fps);
@@ -289,7 +298,9 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     <main className="stage" aria-label="Video">
       {p.banner}
       <div className="video">
-        <video ref={videoRef} src={p.src} preload="auto" muted playsInline onClick={toggle}
+        {/* The media fragment opens the file at the episode's first frame, not at another episode's. */}
+        <video ref={videoRef} src={`${p.src}#t=${timeOf(0, fps, start).toFixed(4)}`} preload="auto" muted playsInline
+          onClick={toggle}
           onLoadedData={() => setReady(true)}
           onError={() => setVideoError("This video could not be played: its file is missing, or this browser can't decode its codec (for example AV1 or H.265). Check the file or try another browser, then Reload.")} />
         {!ready && !videoError && <div className="stage-msg">Loading video…</div>}

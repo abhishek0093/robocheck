@@ -603,24 +603,23 @@ def test_export_reports_a_bad_file_writes_the_others_and_fails(tmp_path, monkeyp
     assert "gone.json: FAILED, not found; review and save that video first" in out and "v: " in out
 
 
-def test_export_refuses_a_review_saved_for_other_timing_than_the_videos_metadata(tmp_path, monkeypatch, capsys):
+def test_export_refuses_a_review_saved_for_other_timing_than_its_episode_record(tmp_path, monkeypatch, capsys):
     """Regression (review 2026-12-18): after make frames corrected a typed count, export still wrote rows past the end."""
     save_atomic(doc_of(*BASE), tmp_path / "reviews" / "v.json")
-    meta = tmp_path / "egocentric_sample" / "v.json"
-    meta.parent.mkdir()
+    record = tmp_path / "episodes" / "v.json"
+    record.parent.mkdir()
     monkeypatch.setattr(cli, "ROOT", tmp_path)
-    for written, fault in ((json.dumps({"fps": 30.0, "num_frames": N - 5}),
-                            f"reviews/v.json was saved for {N} frames at 30.0 fps, but the video's metadata now says "
-                            f"{N - 5} frames at 30.0 fps; run make frames to check the video and fix whichever file is "
-                            "wrong"),
-                           ("{", "v.json is not valid JSON"),
-                           # the check failed (make frames removed num_frames): the app won't open it either
-                           (json.dumps({"task": "pick cup", "fps": 30.0}), "frames not checked yet; run make frames")):
-        meta.write_text(written)
+    good = {"file": "videos/v.mp4", "start_frame": 0, "num_frames": N, "fps": 30.0}
+    for written, fault in ((json.dumps({**good, "num_frames": N - 5}),
+                            f"reviews/v.json was saved for {N} frames at 30.0 fps, but its episode record now says "
+                            f"{N - 5} frames at 30.0 fps; run make frames to check the episode and fix whichever file "
+                            "is wrong"),
+                           ("{", "episodes/v.json is not a valid episode record: not valid JSON")):
+        record.write_text(written)
         assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 1
         assert f"v.json: FAILED, {fault}" in capsys.readouterr().out
         assert not (tmp_path / "exports" / "v.jsonl").exists()
-    meta.write_text(json.dumps({"fps": 30, "num_frames": N}))  # the same timing, written as an int, still matches
+    record.write_text(json.dumps({**good, "fps": 30}))  # the same timing, written as an int, still matches
     assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 0
     assert (tmp_path / "exports" / "v.jsonl").exists()
 
@@ -772,11 +771,11 @@ def test_push_moves_the_touching_sibling_and_never_swallows_it():
     assert (sub_at(pushed, 150).id, sub_at(pushed, 150).end_frame) == (b.id, 200) and errors(pushed) == {}
     back = edit(doc, "set_bounds", b.id, start_frame=50, end_frame=200, push=True)
     assert next(s for s in back.segments if s.id == a.id).end_frame == 50
-    with pytest.raises(BlockedEdit, match="^Would overlap Subtask –.1.2"):
+    with pytest.raises(BlockedEdit, match="^Would overlap Subtask 1.2"):
         edit(doc, "set_bounds", a.id, start_frame=0, end_frame=150)  # without push: refused as before
-    with pytest.raises(BlockedEdit, match=r"^Would cover Subtask –\.1\.2; press M to merge them$"):
+    with pytest.raises(BlockedEdit, match=r"^Would cover Subtask 1\.2; press M to merge them$"):
         edit(doc, "set_bounds", a.id, start_frame=0, end_frame=200, push=True)
-    with pytest.raises(BlockedEdit, match=r"^Would cover Subtask –\.1\.1; select it and press M to merge them$"):
+    with pytest.raises(BlockedEdit, match=r"^Would cover Subtask 1\.1; select it and press M to merge them$"):
         edit(doc, "set_bounds", b.id, start_frame=0, end_frame=200, push=True)
     moved_away = edit(doc, "set_bounds", a.id, start_frame=0, end_frame=80, push=True)
     assert sub_at(moved_away, 106).start_frame == 106  # moving away never pulls a neighbour
@@ -962,9 +961,9 @@ def test_merge_joins_the_next_sibling_into_one_human_segment():
     assert (merged.start_frame, merged.end_frame) == (0, 200) and merged.review.derived_from == [a.id, b.id]
     assert merged.text == "Insert the shirt; Fold the opening" and merged.review.status == "pending"
     v = view(merged_doc)
-    assert {a.id, b.id} <= set(v["covered"]) and v["labels"][merged.id] == "–.1.1"
-    assert v["labels"][sub_at(merged_doc, 200).id] == "–.1.2" and v["counts"]["subtask"] == [0, 2]
-    with pytest.raises(BlockedEdit, match=r"^Merged into Subtask –\.1\.1; reject it first \(or ⌘Z the merge\)$"):
+    assert {a.id, b.id} <= set(v["covered"]) and v["labels"][merged.id] == "1.1"  # no cycles: no "–." prefix
+    assert v["labels"][sub_at(merged_doc, 200).id] == "1.2" and v["counts"]["subtask"] == [0, 2]
+    with pytest.raises(BlockedEdit, match=r"^Merged into Subtask 1\.1; reject it first \(or ⌘Z the merge\)$"):
         edit(merged_doc, "set_status", a.id, status="approved")
 
 
@@ -1024,5 +1023,7 @@ def test_numbering_skips_covered_segments_and_a_covered_parent_does_not_break_it
     v = view(doc)
     assert v["labels"][ep.id] == "" and ep.id in v["covered"]
     assert v["labels"][s.id] == "–.1"  # its parent is covered: numbered as parentless
+    with_cycle = doc_of(seg("cycle", 0, 100), seg("episode", 0, 100), seg("episode", 200, 300))
+    assert view(with_cycle)["labels"][by_start(with_cycle, "episode", 200).id] == "–.1"  # outside the doc's cycles
     split = edit(doc_of(*BASE), "split", sub_at(doc_of(*BASE), 0).id, at_frame=50)
     assert sorted(labels_of(split).values()) == ["", "1.1.1", "1.1.2", "1.1.3", "1.2.1"]

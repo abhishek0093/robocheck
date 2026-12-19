@@ -274,11 +274,37 @@ def test_features_steps_cover_every_frame():
     assert features.n_steps(35999) == 9000 and features.n_steps(36000) == 9000 and features.n_steps(36001) == 9001
 
 
-def test_cached_features_of_the_wrong_length_are_refused(tmp_path):
-    (tmp_path / "features").mkdir()
-    np.save(tmp_path / "features" / f"v.{features.ENCODER}.npy", np.zeros((5, 3), dtype=np.float16))
-    with pytest.raises(ValueError, match="delete it"):
-        features.load_or_extract(tmp_path, "v", num_frames=100)
+def add_episode(root, video_id, num_frames, feats=None, made_from=None, **fields):
+    """An episode record and, with feats, its cached features and their sidecar (made_from overrides its fields)."""
+    (root / "episodes").mkdir(exist_ok=True)
+    record = {"file": f"videos/{video_id}.mp4", "start_frame": 0, "num_frames": num_frames, "fps": 30.0, **fields}
+    (root / "episodes" / f"{video_id}.json").write_text(json.dumps(record))
+    if feats is not None:
+        (root / "features").mkdir(exist_ok=True)
+        np.save(root / "features" / f"{video_id}.{features.ENCODER}.npy", feats)
+        made = {"file": record["file"], "start_frame": record["start_frame"], "num_frames": num_frames, **(made_from or {})}
+        (root / "features" / f"{video_id}.{features.ENCODER}.json").write_text(json.dumps(made))
+
+
+@pytest.mark.parametrize("steps, made_from", [
+    (5, None),  # the wrong length
+    (25, {"start_frame": 40}),  # another episode of the same packed file
+    (25, {"file": "videos/other.mp4"}),
+    (25, "no sidecar"),
+])
+def test_cached_features_not_made_from_the_episodes_frames_are_refused(tmp_path, steps, made_from):
+    add_episode(tmp_path, "v", 100, np.zeros((steps, 3), dtype=np.float16), None if made_from == "no sidecar" else made_from)
+    if made_from == "no sidecar":
+        (tmp_path / "features" / f"v.{features.ENCODER}.json").unlink()
+    with pytest.raises(ValueError, match="was not made from the episode's frames.*delete it to extract again"):
+        features.load_or_extract(tmp_path, "v")
+
+
+def test_cached_features_of_the_episode_load_without_reading_the_video(tmp_path):
+    add_episode(tmp_path, "v", 100, np.ones((25, 3), dtype=np.float16), start_frame=40)
+    assert features.load_or_extract(tmp_path, "v").shape == (25, 3)
+    with pytest.raises(FileNotFoundError, match="no episode record episodes/w.json; import the episode first"):
+        features.load_or_extract(tmp_path, "w")
 
 
 # ---------------------------------------------------------------- with torch: the head, train and prelabel
@@ -310,12 +336,9 @@ def test_train_then_prelabel_writes_a_prediction_the_app_opens(tmp_path, monkeyp
     one_shirt = [(BACKGROUND, 5), (TAKE, 10), (INSERT, 10), (SEAL, 10)]
     path = path_of(*one_shirt * 6)
     num_frames = len(path) * STEP
-    for name in ("egocentric_sample", "features", "reviews"):
-        (tmp_path / name).mkdir()
+    (tmp_path / "reviews").mkdir()
     for video_id in ("v", "w", "x"):  # x is another task's video: the taxonomy covers only v and w
-        (tmp_path / "egocentric_sample" / f"{video_id}.mp4").write_bytes(b"not read: features are cached")
-        (tmp_path / "egocentric_sample" / f"{video_id}.json").write_text(json.dumps({"fps": 30.0, "num_frames": num_frames}))
-        np.save(tmp_path / "features" / f"{video_id}.{features.ENCODER}.npy", synthetic_features(path))
+        add_episode(tmp_path, video_id, num_frames, synthetic_features(path))  # no video file: features are cached
     names = segmenter.classes(TAX)
     subtasks = [seg("subtask", s * STEP, e * STEP, names[c]) for c, s, e in segmenter.runs(path) if c != BACKGROUND]
     doc = review_doc(seg("episode", 0, num_frames, "Pack"), *subtasks, num_frames=num_frames)
@@ -345,27 +368,23 @@ def test_train_then_prelabel_writes_a_prediction_the_app_opens(tmp_path, monkeyp
     assert [s.validation_error for s in doc.segments if s.validation_error] == []
 
     # A video asked for by name is never skipped quietly: each reason names the fix.
-    for video_id, meta in (("u", {"fps": 30.0}), ("y", {"fps": 0, "num_frames": num_frames})):
-        (tmp_path / "egocentric_sample" / f"{video_id}.mp4").write_bytes(b"not read")
-        (tmp_path / "egocentric_sample" / f"{video_id}.json").write_text(json.dumps(meta))
-    monkeypatch.setattr("sys.argv", ["robocheck", "prelabel", "--root", str(tmp_path), "u", "y", "gone"])
+    add_episode(tmp_path, "y", num_frames, fps=0)
+    monkeypatch.setattr("sys.argv", ["robocheck", "prelabel", "--root", str(tmp_path), "y", "gone"])
     assert cli.main() == 1
     out = capsys.readouterr().out
-    assert "u: skipped, frames not checked yet; run make frames" in out
-    assert "y: skipped, y.json needs a positive whole num_frames and a positive fps; run make frames" in out
-    assert "gone: skipped, not found in egocentric_sample/" in out
+    assert "y: skipped, episodes/y.json is not a valid episode record: " in out and "import the episode again" in out
+    assert "gone: skipped, no episode record episodes/gone.json" in out
 
 
-def test_train_refuses_a_review_saved_for_other_timing_than_the_videos_metadata(tmp_path, monkeypatch):
+def test_train_refuses_a_review_saved_for_other_timing_than_its_episode_record(tmp_path, monkeypatch):
     pytest.importorskip("torch")
     doc = review_doc(seg("subtask", 0, 40, "take"), num_frames=120)
     doc.segments[0].review.status = "approved"
     reviews.save_atomic(doc, tmp_path / "reviews" / "v.json")
-    (tmp_path / "egocentric_sample").mkdir()
-    (tmp_path / "egocentric_sample" / "v.json").write_text(json.dumps({"fps": 30.0, "num_frames": 100}))
+    add_episode(tmp_path, "v", 100)
     taxonomy = tmp_path / "t.json"
     taxonomy.write_text(TAX.model_dump_json())
     monkeypatch.setattr("sys.argv", ["robocheck", "train", "--root", str(tmp_path), "--taxonomy", str(taxonomy)])
-    with pytest.raises(SystemExit, match="reviews/v.json was saved for 120 frames at 30.0 fps, but the video's metadata "
+    with pytest.raises(SystemExit, match="reviews/v.json was saved for 120 frames at 30.0 fps, but its episode record "
                                          "now says 100 frames at 30.0 fps; run make frames .*, then train again"):
         cli.main()

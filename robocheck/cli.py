@@ -2,13 +2,14 @@
 
     python -m robocheck.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
     python -m robocheck.cli add-user NAME          add a reviewer account (asks for the password)
-    python -m robocheck.cli frames [VIDEO_ID ...]  check each video's timing, store fps and num_frames in its JSON
+    python -m robocheck.cli import-lerobot DIR --camera KEY  write an episode record for each downloaded episode
+    python -m robocheck.cli frames [VIDEO_ID ...]  check each episode record against its video file again
     python -m robocheck.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
     python -m robocheck.cli train                  learn the prelabeling model from approved reviews
     python -m robocheck.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
     python -m robocheck.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
 
-review, frames, export, train, prelabel and report take --root DIR to use another data folder; train and report take
+review, import-lerobot, frames, export, train, prelabel and report take --root DIR to use another data folder; train and report take
 --taxonomy FILE, the label list. train and prelabel need the ML dependencies (make install-ml); report needs only numpy.
 """
 import argparse
@@ -21,7 +22,7 @@ from collections import Counter
 from fnmatch import fnmatch
 from pathlib import Path
 
-from . import reviews, video
+from . import library, reviews, video
 from .library import ROOT
 from .models import PredictionFile, Taxonomy, live
 
@@ -62,35 +63,61 @@ def cmd_add_user(args) -> int:
 
 
 def cmd_frames(args) -> int:
-    """Check every video, not only new ones, so a frame count typed by hand is corrected."""
-    videos_dir = args.root / "egocentric_sample"
-    video_ids = args.video_ids or sorted(p.stem for p in videos_dir.glob("*.mp4"))
+    """Check every episode record against its video file, as the import does: for a record written by hand, or a
+    file downloaded again since."""
+    video_ids = args.video_ids or library.video_ids(args.root)
     if not video_ids:
-        sys.exit("no videos in egocentric_sample/ yet; put each video there as <video_id>.mp4")
-    failed = 0
+        sys.exit(f"no episodes in {library.EPISODES}/ yet; import a LeRobot dataset first (make import)")
+    failed, checked = 0, {}
     for video_id in video_ids:
         try:
-            print(f"{video_id}: {video.write_timing(videos_dir / f'{video_id}.mp4')} frames, ready")
-        except (ValueError, subprocess.CalledProcessError, FileNotFoundError) as err:
+            record = library.read_record(args.root, video_id)
+            if record is None:
+                raise ValueError(f"no episode record {library.EPISODES}/{video_id}.json")
+            video.check_episode(args.root, record, checked)
+            print(f"{video_id}: frames [{record.start_frame}, {record.start_frame + record.num_frames}) of "
+                  f"{record.file} at {record.fps:g} fps, ready")
+        except (ValueError, subprocess.CalledProcessError) as err:
             print(f"{video_id}: FAILED: {err}")
             failed += 1
     return 1 if failed else 0
 
 
-def timing_problem(root: Path, doc) -> str | None:
-    """Why a saved review can't be used with its video's metadata, ending with the fix, or None. A video with no
-    metadata file can't be compared (reviews copied without their videos), so its review is used as saved."""
-    src = root / "egocentric_sample" / f"{doc.video.video_id}.mp4"
+def cmd_import(args) -> int:
+    """Write episodes/<video_id>.json for each downloaded episode of a LeRobot v3 dataset, after checking its file."""
+    from . import lerobot
+
     try:
-        info = video.read_timing(src)
+        found, problems, missing = lerobot.records(args.root, args.dataset, args.camera,
+                                                   set(args.episodes) if args.episodes else None)
+    except (ValueError, FileNotFoundError, subprocess.CalledProcessError) as err:
+        sys.exit(f"import FAILED: {err}")
+    out_dir = args.root / library.EPISODES
+    out_dir.mkdir(exist_ok=True)
+    for video_id, record in found.items():
+        path = out_dir / f"{video_id}.json"
+        tmp = path.with_name(f".{path.name}.tmp")
+        tmp.write_text(record.model_dump_json(indent=1, exclude_none=True))
+        tmp.replace(path)
+    print(f"{len(found)} episodes -> {library.EPISODES}/" + (f"; {missing} not downloaded, left out" if missing else ""))
+    for problem in problems:
+        print(f"  FAILED, {problem}")
+    return 1 if problems else 0
+
+
+def timing_problem(root: Path, doc) -> str | None:
+    """Why a saved review can't be used with its episode record, ending with the fix, or None. An episode with no
+    record can't be compared (reviews copied without their records), so its review is used as saved."""
+    try:
+        record = library.read_record(root, doc.video.video_id)
     except ValueError as err:
         return str(err)
-    if info is None and video.meta_path(src).exists():
-        return "frames not checked yet; run make frames"
-    mismatch = reviews.timing_mismatch(doc, info)
+    if record is None:
+        return None
+    mismatch = reviews.timing_mismatch(doc, {"num_frames": record.num_frames, "fps": record.fps})
     if mismatch is None:
         return None
-    return f"{mismatch}; run make frames to check the video and fix whichever file is wrong"
+    return f"{mismatch}; run make frames to check the episode and fix whichever file is wrong"
 
 
 def cmd_export(args) -> int:
@@ -165,7 +192,7 @@ def cmd_train(args) -> int:
     if not labelled:
         sys.exit("no approved subtasks to learn from; approve some steps in make review first")
     try:
-        feats = {v: features.load_or_extract(args.root, v, n) for v, n, _ in labelled}
+        feats = {v: features.load_or_extract(args.root, v) for v, _, _ in labelled}
     except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as err:
         sys.exit(f"features FAILED: {err}")
 
@@ -229,15 +256,13 @@ def cmd_prelabel(args) -> int:
     model, meta = head.load(model_path)
     print(f"model: {os.path.relpath(model_path, ROOT)}")
     taxonomy = Taxonomy.model_validate(meta["taxonomy"])
-    videos_dir, out_dir = args.root / "egocentric_sample", args.root / "predictions"
-    video_ids = args.video_ids or sorted(p.stem for p in videos_dir.glob("*.mp4") if fnmatch(p.stem, taxonomy.videos))
+    out_dir = args.root / "predictions"
+    video_ids = args.video_ids or [v for v in library.video_ids(args.root) if fnmatch(v, taxonomy.videos)]
     failed = 0
     for video_id in video_ids:
-        src = videos_dir / f"{video_id}.mp4"
         try:
-            info = video.read_timing(src) if src.exists() else None
-            reason = ("not found in egocentric_sample/" if not src.exists()
-                      else "frames not checked yet; run make frames" if info is None
+            record = library.read_record(args.root, video_id)
+            reason = (f"no episode record {library.EPISODES}/{video_id}.json" if record is None
                       else prelabel_blocker(args.root, video_id))
         except ValueError as err:
             reason = str(err)
@@ -246,8 +271,8 @@ def cmd_prelabel(args) -> int:
             failed += bool(args.video_ids)  # a video asked for by name is never skipped quietly
             continue
         try:
-            feats = features.load_or_extract(args.root, video_id, info["num_frames"])
-        except (ValueError, subprocess.CalledProcessError) as err:
+            feats = features.load_or_extract(args.root, video_id)
+        except (ValueError, FileNotFoundError, subprocess.CalledProcessError) as err:
             print(f"{video_id}: FAILED: {err}")
             failed += 1
             continue
@@ -255,9 +280,9 @@ def cmd_prelabel(args) -> int:
         version = (f"{meta['encoder']} features, TCN head trained {meta['trained_at'][:10]} on "
                    f"{meta['steps']} reviewed steps of {', '.join(meta['trained_on'])}")
         pred = segmenter.prediction(video_id, segmenter.decode(probs, meta["priors"]), probs, taxonomy,
-                                    info["num_frames"], version)
+                                    record.num_frames, version)
         name = f"{video_id}.{segmenter.MODEL}.json"
-        doc = reviews.from_prediction(pred, info["num_frames"], info["fps"], name)
+        doc = reviews.from_prediction(pred, record.num_frames, record.fps, name)
         broken = [s for s in doc.segments if s.validation_error]
         if broken:
             print(f"{video_id}: FAILED, the prediction breaks a hierarchy rule: {broken[0].id} {broken[0].validation_error}")
@@ -375,16 +400,21 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     data_root = argparse.ArgumentParser(add_help=False)
     data_root.add_argument("--root", type=lambda p: Path(p).resolve(), default=ROOT,
-                      help="data folder holding egocentric_sample/, predictions/ and reviews/ (default: the repo)")
+                      help="data folder holding episodes/, predictions/ and reviews/ (default: the repo)")
     r = sub.add_parser("review", parents=[data_root], help="run the review app on 127.0.0.1")
     r.add_argument("--port", type=int, default=8000)
     r.set_defaults(func=cmd_review)
     u = sub.add_parser("add-user", help="add a reviewer account")
     u.add_argument("username")
     u.set_defaults(func=cmd_add_user)
-    f = sub.add_parser("frames", parents=[data_root],
-                       help="check each video's timing and store fps and num_frames in its metadata JSON")
-    f.add_argument("video_ids", nargs="*", help="default: every egocentric_sample/*.mp4 in the data folder")
+    i = sub.add_parser("import-lerobot", parents=[data_root],
+                       help="write an episode record for each downloaded episode of a LeRobot v3 dataset")
+    i.add_argument("dataset", type=lambda p: Path(p).resolve(), help="the dataset folder, inside the data folder")
+    i.add_argument("--camera", required=True, help="the video key to review, such as observation.images.top")
+    i.add_argument("--episodes", nargs="*", type=int, help="episode indexes (default: every downloaded episode)")
+    i.set_defaults(func=cmd_import)
+    f = sub.add_parser("frames", parents=[data_root], help="check each episode record against its video file again")
+    f.add_argument("video_ids", nargs="*", help="default: every episodes/*.json in the data folder")
     f.set_defaults(func=cmd_frames)
     e = sub.add_parser("export", parents=[data_root], help="write approved subtasks under approved episodes as JSONL")
     e.add_argument("video_ids", nargs="*", help="default: every reviews/*.json in the data folder")

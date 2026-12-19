@@ -1,7 +1,7 @@
 """A live review server on a temporary data folder, for the browser tests (eng review D9).
 
-The folder holds a 20 s synthetic ffmpeg clip (600 frames at 30 fps) as video vid_00000, a
-hand-written prediction file, a second video vid_00001 with no video file, and the same clip as
+The folder holds a 20 s synthetic ffmpeg clip (600 frames at 30 fps) as episode vid_00000, a
+hand-written prediction file, a second episode vid_00001 whose video file is missing, and the same clip as
 vid_00002 whose prediction leaves gaps (inside an episode, inside a cycle, after every cycle) for
 the idle tests, and the clip once more as vid_00003 with no prediction file (an empty outline). The built
 web app (web/dist) is linked in, so the tests drive the same page reviewers use.
@@ -95,21 +95,15 @@ def clip(tmp_path_factory):
 
 @pytest.fixture
 def server(tmp_path, clip):
-    for d in ("egocentric_sample", "predictions", "web"):
+    for d in ("episodes", "predictions", "videos", "web"):
         (tmp_path / d).mkdir()
     (tmp_path / "web" / "dist").symlink_to(REPO / "web" / "dist")
-    (tmp_path / "egocentric_sample" / f"{VIDEO}.json").write_text(
-        json.dumps({"factory_id": "factory_t", "worker_id": "worker_t", "fps": 30.0, "num_frames": 600}))
-    (tmp_path / "egocentric_sample" / "vid_00001.json").write_text(
-        json.dumps({"factory_id": "factory_t", "worker_id": "worker_t"}))
-    shutil.copy(clip, tmp_path / "egocentric_sample" / f"{VIDEO}.mp4")
-    (tmp_path / "egocentric_sample" / f"{GAPS}.json").write_text(
-        json.dumps({"factory_id": "factory_t", "worker_id": "worker_t", "fps": 30.0, "num_frames": 600}))
-    shutil.copy(clip, tmp_path / "egocentric_sample" / f"{GAPS}.mp4")
+    for video_id in (VIDEO, "vid_00001", GAPS, EMPTY):
+        (tmp_path / "episodes" / f"{video_id}.json").write_text(json.dumps(
+            {"file": f"videos/{video_id}.mp4", "start_frame": 0, "num_frames": 600, "fps": 30.0}))
+        if video_id != "vid_00001":
+            shutil.copy(clip, tmp_path / "videos" / f"{video_id}.mp4")
     (tmp_path / "predictions" / f"{GAPS}.seed-test.json").write_text(json.dumps(GAPS_PREDICTION))
-    (tmp_path / "egocentric_sample" / f"{EMPTY}.json").write_text(
-        json.dumps({"factory_id": "factory_t", "worker_id": "worker_t", "fps": 30.0, "num_frames": 600}))
-    shutil.copy(clip, tmp_path / "egocentric_sample" / f"{EMPTY}.mp4")
     (tmp_path / "predictions" / f"{VIDEO}.seed-test.json").write_text(json.dumps(PREDICTION))
 
     clock = Clock()

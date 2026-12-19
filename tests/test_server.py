@@ -28,16 +28,14 @@ class Clock:
 
 @pytest.fixture
 def env(tmp_path):
-    for d in ("egocentric_sample", "predictions"):
+    for d in ("episodes", "predictions", "videos"):
         (tmp_path / d).mkdir()
 
-    def add_video(video_id, video=True, checked=True, empty=False):
-        meta = {"factory_id": "factory_002", "worker_id": "worker_007", "fps": 30.0}
-        if checked:
-            meta["num_frames"] = NUM_FRAMES
-        (tmp_path / "egocentric_sample" / f"{video_id}.json").write_text(json.dumps(meta))
+    def add_video(video_id, video=True, empty=False, **fields):
+        record = {"file": f"videos/{video_id}.mp4", "start_frame": 0, "num_frames": NUM_FRAMES, "fps": 30.0, **fields}
+        (tmp_path / "episodes" / f"{video_id}.json").write_text(json.dumps(record))
         if video:
-            (tmp_path / "egocentric_sample" / f"{video_id}.mp4").write_bytes(b"" if empty else bytes(range(256)) * 40)
+            (tmp_path / "videos" / f"{video_id}.mp4").write_bytes(b"" if empty else bytes(range(256)) * 40)
 
     add_video("v1")
     (tmp_path / "predictions" / "v1.m.json").write_text(json.dumps(PRED))
@@ -105,46 +103,47 @@ def test_unknown_or_path_like_ids_are_not_found(env, video_id):
 
 
 def test_problem_videos_are_listed_with_their_reason(env):
-    env.add_video("v2", checked=False, empty=True)
-    env.add_video("v3", checked=False)
+    env.add_video("v2", empty=True)
     env.add_video("v5", video=False)
     listed = {v["video_id"]: v for v in signed_in(env).get("/api/videos").json()}
     assert listed["v1"]["problem"] is None
-    assert "empty (0 bytes)" in listed["v2"]["problem"]
-    assert "frames haven't been checked yet: run make frames, then Reload" in listed["v3"]["problem"]
-    assert "v5.mp4 is missing" in listed["v5"]["problem"]
-    assert all("download" not in v["problem"] and "Reload" in v["problem"] for v in listed.values() if v["problem"])
-    r = signed_in(env).get("/api/videos/v3")
-    assert r.status_code == 409 and "run make frames" in r.json()["detail"]["message"]
+    assert "videos/v2.mp4 is missing or empty (0 bytes); download it again, then Reload" == listed["v2"]["problem"]
+    assert "videos/v5.mp4 is missing" in listed["v5"]["problem"]
+    r = signed_in(env).get("/api/videos/v5")
+    assert r.status_code == 409 and "download it again" in r.json()["detail"]["message"]
     r = signed_in(env).get("/api/videos/v5/video")
-    assert r.status_code == 404 and "download" not in r.json()["detail"]
+    assert r.status_code == 404 and "videos/v5.mp4 is missing" in r.json()["detail"]
 
 
-@pytest.mark.parametrize("meta", [
-    "not json", "[1, 2]", {"num_frames": NUM_FRAMES}, {"fps": 0, "num_frames": NUM_FRAMES},
-    {"fps": -5, "num_frames": NUM_FRAMES}, {"fps": "30000/1001", "num_frames": NUM_FRAMES},
-    {"fps": 30, "num_frames": None}, {"fps": 30, "num_frames": "900"}, {"fps": 30, "num_frames": 0},
-    {"fps": 30, "num_frames": True},
+GOOD = {"file": "videos/bad.mp4", "start_frame": 0, "num_frames": NUM_FRAMES, "fps": 30}
+
+
+@pytest.mark.parametrize("record", [
+    "not json", "[1, 2]", {"num_frames": NUM_FRAMES, "fps": 30}, {**GOOD, "fps": 0}, {**GOOD, "fps": -5},
+    {**GOOD, "fps": "30000/1001"}, {**GOOD, "num_frames": None}, {**GOOD, "num_frames": "900"}, {**GOOD, "num_frames": 0},
+    {**GOOD, "num_frames": True}, {**GOOD, "start_frame": -1}, {**GOOD, "file": "../app.db"}, {**GOOD, "file": "/etc/hosts"},
 ])
-def test_one_bad_metadata_file_is_that_videos_problem_not_a_failed_list(env, meta):
+def test_one_bad_record_is_that_episodes_problem_not_a_failed_list(env, record):
     env.add_video("bad")
-    (env.root / "egocentric_sample" / "bad.json").write_text(meta if isinstance(meta, str) else json.dumps(meta))
+    (env.root / "episodes" / "bad.json").write_text(record if isinstance(record, str) else json.dumps(record))
     client = signed_in(env)
     r = client.get("/api/videos")
     assert r.status_code == 200
     listed = {v["video_id"]: v for v in r.json()}
     assert listed["v1"]["problem"] is None
-    assert "bad.json" in listed["bad"]["problem"] and "Reload" in listed["bad"]["problem"]
+    assert "episodes/bad.json is not a valid episode record" in listed["bad"]["problem"]
+    assert listed["bad"]["problem"].endswith("; import the episode again, then Reload")
     r = client.get("/api/videos/bad")
     assert r.status_code == 409 and "bad.json" in r.json()["detail"]["message"]
+    assert client.get("/api/videos/bad/video").status_code == 404  # a record pointing outside serves nothing
 
 
-def test_metadata_changed_after_a_save_names_both_frame_counts_instead_of_a_reload_loop(env):
+def test_record_changed_after_a_save_names_both_frame_counts_instead_of_a_reload_loop(env):
     client = signed_in(env)
     doc = opened(client)["doc"]
     assert client.put("/api/videos/v1", json={"doc": doc, "base_revision": 0}).status_code == 200
-    meta_path = env.root / "egocentric_sample" / "v1.json"
-    meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()), "num_frames": NUM_FRAMES - 50}))
+    record_path = env.root / "episodes" / "v1.json"
+    record_path.write_text(json.dumps({**json.loads(record_path.read_text()), "num_frames": NUM_FRAMES - 50}))
     r = client.get("/api/videos/v1")
     assert r.status_code == 409
     message = r.json()["detail"]["message"]
@@ -222,6 +221,15 @@ def test_original_video_supports_byte_ranges_for_seeking(env):
     assert TestClient(env.app).get("/api/videos/v1/video").status_code == 401
 
 
+def test_packed_episode_serves_its_file_in_place_and_the_open_carries_its_start(env):
+    env.add_video("ep2", video=False, file="videos/v1.mp4", start_frame=300, num_frames=200)
+    client = signed_in(env)
+    body = opened(client, "ep2")
+    assert body["start_frame"] == 300 and body["doc"]["video"]["num_frames"] == 200
+    assert client.get("/api/videos/ep2/video").content == (env.root / "videos" / "v1.mp4").read_bytes()
+    assert opened(client)["start_frame"] == 0
+
+
 # ---------------------------------------------------------------- edits
 
 def test_apply_returns_the_new_document_and_view(env):
@@ -240,7 +248,7 @@ def test_blocked_and_malformed_edits_return_their_message(env):
     body = opened(client)
     blocked = {"op": "set_bounds", "id": sub_id(body, 0), "start_frame": 0, "end_frame": 350}
     r = client.post("/api/videos/v1/apply", json={"doc": body["doc"], "edit": blocked})
-    assert r.status_code == 422 and r.json()["detail"] == "Extend Episode –.1 first"
+    assert r.status_code == 422 and r.json()["detail"] == "Extend Episode 1 first"
     r = client.post("/api/videos/v1/apply", json={"doc": body["doc"], "edit": {"op": "set_bounds", "id": sub_id(body, 0)}})
     assert r.status_code == 422 and r.json()["detail"].startswith("Malformed edit")
 
@@ -281,16 +289,12 @@ def test_documents_for_another_video_or_frame_count_are_refused(env):
 
 # ---------------------------------------------------------------- saving
 
-def test_a_chunk_is_listed_with_the_video_it_was_cut_from(env):
-    chunk = "factory002_worker007_00000_chunk2"
-    env.add_video(chunk)
-    meta_path = env.root / "egocentric_sample" / f"{chunk}.json"
-    meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()),
-                                     "source_video": "factory002_worker007_00000", "source_first_frame": 7400}))
-    env.add_video("factory002_worker007_00004")
-    listed = {v["video_id"]: v["clip"] for v in signed_in(env).get("/api/videos").json()}
-    assert listed[chunk] == "00000 · chunk2"
-    assert listed["factory002_worker007_00004"] == "00004" and listed["v1"] == "v1"
+def test_episodes_are_listed_by_dataset_task_and_episode(env):
+    env.add_video("armnet__bench__ep000012__top", dataset="armnet/bench", task="Fold the towel", episode_index=12)
+    listed = {v["video_id"]: v for v in signed_in(env).get("/api/videos").json()}
+    label = lambda v: (listed[v]["dataset"], listed[v]["task"], listed[v]["episode"])  # noqa: E731
+    assert label("armnet__bench__ep000012__top") == ("bench", "Fold the towel", "ep 12")
+    assert label("v1") == ("local", None, "v1")  # a record written by hand, with no dataset
 
 
 def test_save_writes_the_next_revision_atomically(env):

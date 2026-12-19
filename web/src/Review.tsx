@@ -38,6 +38,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const [videoId, setVideoId] = useState<string | null>(null);
   const [load, setLoad] = useState<Load>({ kind: "none" });
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [startFrame, setStartFrame] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [chip, setChip] = useState<WalkLevel>("subtask");
   const [unsaved, setUnsaved] = useState(0);
@@ -179,7 +180,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     setLoad({ kind: "loading" });
     setSnap(null);
     try {
-      const s = await api.open(id);
+      const { start_frame, ...s } = await api.open(id);
+      setStartFrame(start_frame);
       history.current = new History(s);
       baseRevision.current = s.doc.revision;
       setSaveState({ kind: "idle" });
@@ -700,7 +702,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
           <Outline doc={doc} view={view} selected={selected} chip={chip} onChip={setChip} onSelect={(id) => select(id)}
             onAdd={() => run("add")} onIdle={() => run("markIdle")} onReload={() => videoId && void doOpen(videoId)}
             menuFor={menu?.id ?? null} onMenu={(id, anchor) => { select(id, false); setMenu({ id, anchor }); }} />
-          <Stage ref={player} src={api.videoUrl(doc.video.video_id)} doc={doc} view={view} selected={shownSel} loop={loop}
+          <Stage ref={player} src={api.videoUrl(doc.video.video_id)} startFrame={startFrame} doc={doc} view={view} selected={shownSel} loop={loop}
             playhead={playhead} onPlayhead={onPlayhead} onSelect={(id) => select(id)} banner={banner} toast={toastEl}
             pending={inflight && { id: inflight.id, start: inflight.start, end: inflight.end }}
             onBlockMenu={openBlockMenu} onGap={openGapMenu}

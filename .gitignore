@@ -1,6 +1,11 @@
 # Videos and generated media never go in git
-/egocentric_sample/
 *.mp4
+# LeRobot datasets downloaded from the Hub, and the episode records that point into them
+/downloads/
+/episodes/
+# Armnet benchmark outputs stay local until publishing them is agreed
+/benchmarks/armnet/predictions/
+/benchmarks/armnet/results/
 # Local runtime state and secrets
 .env
 .env.*

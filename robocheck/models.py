@@ -1,8 +1,9 @@
 """Prediction file format: what any model (or a hand-written seed) writes for one video.
 
-Frames are 0-based integers in the original video, in half-open ranges
-[start_frame, end_frame).
+Frames are 0-based integers within the episode (frame 0 is the record's start_frame in its video file), in
+half-open ranges [start_frame, end_frame).
 """
+from pathlib import PurePosixPath
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -86,6 +87,27 @@ class Segment(BaseModel):
         if self.idle and self.level not in IDLE_LEVELS:
             article = "an" if self.level == "episode" else "a"
             raise ValueError(f"idle can only mark a subtask or an other segment, not {article} {self.level}")
+        return self
+
+
+class EpisodeRecord(BaseModel):
+    """episodes/<video_id>.json: one reviewable episode. A LeRobot dataset packs many episodes into one video file, so
+    the record names the file (relative to the data folder) and the episode's frames in it, [start_frame, start_frame
+    + num_frames); the review counts frames from 0 at start_frame. The import writes it after checking the file."""
+    file: str
+    start_frame: int = Field(ge=0, strict=True)  # strict: a hand-edited "900" or true is an error, not a count
+    num_frames: int = Field(gt=0, strict=True)
+    fps: float = Field(gt=0, allow_inf_nan=False, strict=True)
+    task: str | None = None
+    dataset: str | None = None  # owner/name, as on the Hugging Face Hub
+    episode_index: int | None = Field(None, strict=True)
+    camera: str | None = None
+
+    @model_validator(mode="after")
+    def _file_inside_the_data_folder(self):
+        path = PurePosixPath(self.file)
+        if path.is_absolute() or ".." in path.parts or "\\" in self.file or not self.file:
+            raise ValueError(f"file {self.file!r} must be a path inside the data folder, like downloads/x/file-000.mp4")
         return self
 
 

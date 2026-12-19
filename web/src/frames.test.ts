@@ -37,6 +37,17 @@ describe("frame math", () => {
     }
   });
 
+  it("counts an episode's frames from its first frame in a packed file", () => {
+    // Episode frame f of an episode starting at file frame 1031 (20 fps) is file frame 1031 + f.
+    for (const f of [0, 1, 208]) {
+      expect(frameAt(timeOf(f, 20, 1031), 20, 1031)).toBe(f);
+      expect(timeOf(f, 20, 1031)).toBeCloseTo((1031 + f + 0.5) / 20, 9);
+    }
+    expect(frameAt(1030 / 20, 20, 1031)).toBe(0); // the previous episode's frames never show as a negative frame
+    const r = playRange(10, 20, 20, 1031);
+    expect([frameAt(r.from, 20, 1031), frameAt(r.to, 20, 1031)]).toEqual([10, 19]);
+  });
+
   it("dims leading zeros but always keeps the last seconds digit", () => {
     expect(timecode(8881, 30)).toEqual({ lead: "00:0", rest: "4:56.03" });
     expect(timecode(12, 30)).toEqual({ lead: "00:00:0", rest: "0.40" });
