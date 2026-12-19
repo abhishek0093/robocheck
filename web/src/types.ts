@@ -75,6 +75,7 @@ export interface VideoItem {
   problem: string | null;
   revision: number;
   counts: Record<WalkLevel, [number, number]> | null;
+  drafted: boolean; // a model's prediction is where the review started: the picker's AI sign until all is decided
 }
 
 export const LEVEL_NAMES: Record<Level, string> = {

@@ -151,7 +151,11 @@ function VideoPicker({ videos, error, currentId, onOpen }: {
             return (
               <button key={v.video_id} className={`video-item${v.video_id === currentId ? " current" : ""}`} onClick={() => onOpen(v.video_id)}>
                 <span className="mono">{v.episode}</span>
-                <span className={`vstatus ${st}`}>{STATUS_LABEL[st]}</span>
+                <span className={`vstatus ${st}`}>
+                  {st === "reviewed" ? <Glyph name="approved" />
+                    : st !== "problem" && v.drafted && <Glyph name="model" title="Model draft to review" />}
+                  {STATUS_LABEL[st]}
+                </span>
                 {v.counts && !v.problem && (
                   <span className="meta">subtasks <span className="mono">{v.counts.subtask[0]}/{v.counts.subtask[1]}</span></span>
                 )}

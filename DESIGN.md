@@ -195,7 +195,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - 20/24 Mono 500: the frame counter.
   - Nothing larger.
 - **Case.** Sentence case everywhere. No uppercase labels, no letter-spacing.
-- **Status glyphs** (○ ✓ ✕ ⚠ ✎) ship as an inline SVG sprite drawn at a 1.5px stroke on a 16px box. IBM Plex has none of these glyphs (verified in the bundled files), and system fallbacks can render ⚠ as a color emoji.
+- **Status glyphs** (○ ✓ ✕ ⚠ ✎, and ✦ for a model draft) ship as an inline SVG sprite drawn at a 1.5px stroke on a 16px box. IBM Plex has none of these glyphs (verified in the bundled files), and system fallbacks can render ⚠ as a color emoji.
 
 ## Layout
 
@@ -218,6 +218,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - hovering a block in the lanes or the zoom strip shows "Subtask 1.2.3 · description", the description cut at 80 characters, "Rejected:" or "Deleted:" in front when it is
   - while the New subtask panel is open, it takes the place of the lanes, the legend and the zoom strip
 - **Header:** wordmark, video picker, progress counts, then the error count ("⚠ Errors n", amber, jumps to the next flagged segment), then unsaved count and Save on the right.
+- **Video picker rows:** episode, then status word, then "subtasks n/m". A fully decided episode shows ✓ before "Reviewed". An episode a model drafted shows ✦ in `ink-2` before its status word until then (accessible name "Model draft to review"); ✦ is a marker, not a status, so it takes no status colour.
 - **Spacing:** a 4px base. Use 16px panel padding, 24px between editor sections and 8px between related controls.
 
 ## Elevation & Depth
@@ -346,6 +347,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 | 2026-10-18 | Wordmark and page title renamed from egoreview to roboreview | The project is the whole robot-data loop (download, model, review, export, report, retrain), not only egocentric review (founder, autoplan 2026-10-18) |
 | 2026-12-18 | Wordmark and page title renamed from roboreview to robocheck | The repo now checks subtask labels in LeRobot datasets; roboreview stays the egocentric demo (founder, repo name chosen 2026-12-18) |
 | 2026-12-19 | Playback selects what it plays: starting outside the selected segment selects the segment under the playhead and plays it to its end; paused moves keep the selection for [ and ] | Playing on past a subtask's end left the editor, outline and lane outline on the previous subtask while later ones played (founder, QA 2026-12-19) |
+| 2026-12-19 | Video picker marks: ✦ (ink-2) on episodes a model drafted until every step is decided, then ✓ before Reviewed | Reviewers asked to see at a glance which episodes have AI predictions to approve or reject and which are done (founder, 2026-12-19); a status colour beside its glyph and word, as everywhere else |
 | 2026-10-11 | Selecting a segment plays exactly the segment; no dimmed padding in the zoom strip | The 1 s lead-in and 0.5 s run-on (D13) made a new step look like it began inside the previous one and left the playhead in the next one (founder, 2026-10-11) |
 | 2026-10-11 | Insert, merge and delete live in a row menu and the editor's ghost grid; covered rows lose their number | Steps added from the side panels; numbers match the steps a reviewer sees; an inline row strip would shift the tree on every J/K (plan 2026-10-11 O2, T2) |
 | 2026-10-10 | Strike through only replaced rejected rows | An uncovered rejected row is still a live choice (A restores it); striking it read as gone (gate choice T-6) |

@@ -7,6 +7,8 @@ from playwright.sync_api import Page, expect
 
 from robocheck.accounts import SESSION_SECONDS
 
+from .conftest import EMPTY, VIDEO
+
 pytestmark = pytest.mark.e2e
 
 
@@ -290,3 +292,19 @@ def test_cmd_s_while_typing_a_description_saves_the_typed_text(page: Page, serve
     assert saved_subtask(server, 0)["text"] == "Pick up a polybag quickly"
     expect(page.get_by_text(re.compile("unsaved change"))).to_have_count(0)
     expect(page.locator("#desc")).to_be_focused()
+
+
+def test_the_picker_marks_model_drafts_until_every_step_is_decided_then_ticks_them(page: Page, server):
+    sign_in(page, server)
+    drafted, plain = page.locator(".video-item", has_text=VIDEO), page.locator(".video-item", has_text=EMPTY)
+    expect(drafted.locator(".gl.model")).to_have_count(1)
+    expect(drafted.get_by_role("img", name="Model draft to review")).to_be_visible()
+    expect(plain.locator(".gl")).to_have_count(0)  # no draft and nothing decided: no sign
+    body = page.request.get(f"{server.url}/api/videos/{VIDEO}").json()
+    for s in body["doc"]["segments"]:
+        s["review"]["status"] = "approved"
+    assert page.request.put(f"{server.url}/api/videos/{VIDEO}", data={"doc": body["doc"], "base_revision": 0}).ok
+    page.reload()
+    expect(drafted.locator(".vstatus")).to_have_text("Reviewed")
+    expect(drafted.locator(".gl.approved")).to_have_count(1)
+    expect(drafted.locator(".gl.model")).to_have_count(0)

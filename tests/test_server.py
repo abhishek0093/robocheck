@@ -297,6 +297,24 @@ def test_episodes_are_listed_by_dataset_task_and_episode(env):
     assert label("v1") == ("local", None, "v1")  # a record written by hand, with no dataset
 
 
+def test_the_list_marks_episodes_a_model_drafted_also_after_saving(env):
+    """The picker shows an AI sign on episodes a model drafted, until every step is decided."""
+    env.add_video("v2")  # no prediction file
+    client = signed_in(env)
+    assert {v["video_id"]: v["drafted"] for v in client.get("/api/videos").json()} == {"v1": True, "v2": False}
+    for video_id in ("v1", "v2"):
+        r = client.put(f"/api/videos/{video_id}", json={"doc": opened(client, video_id)["doc"], "base_revision": 0})
+        assert r.status_code == 200
+    (env.root / "predictions" / "v1.m.json").unlink()  # a saved review still says a model drafted it
+    assert {v["video_id"]: v["drafted"] for v in client.get("/api/videos").json()} == {"v1": True, "v2": False}
+
+
+def test_two_prediction_files_for_one_episode_are_its_problem_in_the_list(env):
+    (env.root / "predictions" / "v1.other.json").write_text(json.dumps(PRED))
+    listed = signed_in(env).get("/api/videos").json()[0]
+    assert "several prediction files" in listed["problem"] and listed["drafted"] is False
+
+
 def test_save_writes_the_next_revision_atomically(env):
     client = signed_in(env)
     body = opened(client)

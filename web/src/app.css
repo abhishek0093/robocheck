@@ -28,6 +28,7 @@ kbd {
 .gl.rejected { color: var(--rejected); }
 .gl.error { color: var(--error); }
 .gl.edited { color: var(--ink-2); }
+.gl.model { color: var(--ink-2); }
 .stage .gl.pending { color: var(--pending-dark); }
 .stage .gl.approved { color: var(--approved-dark); }
 .stage .gl.rejected { color: var(--rejected-dark); }
@@ -98,6 +99,7 @@ header.bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 24px;
 .video-item:hover { background: var(--chrome-hover); }
 .video-item.current { background: var(--row-selected); }
 .vstatus { font-weight: 500; }
+.vstatus .gl { vertical-align: -3px; margin-right: 4px; }
 .vstatus.problem { color: var(--error); }
 .vstatus.reviewed { color: var(--approved); }
 .vstatus.in-progress { color: var(--ink-1); }

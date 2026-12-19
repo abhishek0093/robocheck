@@ -84,7 +84,8 @@ breaks a rule, for example a subtask that sits outside every episode; the editor
 ## Reviewing model predictions
 
 When a model labelled the video (`make prelabel`), every step starts as the model's guess, and most of your work is
-checking it:
+checking it. In the episode list (the picker at the top), ✦ marks an episode a model drafted, until you have decided
+every step; then it shows ✓ Reviewed.
 
 - The editor shows each predicted segment's model and **confidence** (0 to 1, the model's average certainty over
   the span). A low number is a hint to watch that step more closely, not a verdict.

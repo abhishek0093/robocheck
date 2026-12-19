@@ -101,15 +101,18 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
             raise Unavailable(f"{mismatch}. Run make frames to check the episode, fix whichever file is wrong, then Reload")
         return saved
 
+    def prediction_path(video_id: str) -> Path | None:
+        try:
+            return library.prediction_for(video_id, predictions_dir)
+        except ValueError as err:
+            raise Unavailable(str(err))
+
     def open_review(video_id: str) -> ReviewFile:
         info = timing(video_id)
         saved = saved_for(video_id, info)
         if saved is not None:
             return saved
-        try:
-            pred_path = library.prediction_for(video_id, predictions_dir)
-        except ValueError as err:
-            raise Unavailable(str(err))
+        pred_path = prediction_path(video_id)
         if pred_path is None:
             return reviews.empty_review(video_id, info["num_frames"], info["fps"])
         try:
@@ -156,12 +159,16 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
                 record = library.read_record(root, video_id)
             except ValueError:
                 record = None  # episode() below names what's wrong with the file
+            # drafted: a model's prediction is (or was, before the first save) where the review started
             item = {"video_id": video_id, **episode_label(video_id, record), "problem": None, "revision": 0,
-                    "counts": None}
+                    "counts": None, "drafted": False}
             try:
                 saved = saved_for(video_id, timing(video_id))
                 if saved is not None:
                     item["revision"], item["counts"] = saved.revision, reviews.counts(saved)
+                    item["drafted"] = saved.prediction_set is not None
+                else:
+                    item["drafted"] = prediction_path(video_id) is not None
             except Unavailable as err:
                 item["problem"] = str(err)
             out.append(item)
