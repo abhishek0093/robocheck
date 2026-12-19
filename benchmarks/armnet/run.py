@@ -112,6 +112,16 @@ def fold_of(lines: list[dict]) -> dict[str, int]:
     return out
 
 
+def subset(rollouts: list[str], demos: list[str], size: int, rng) -> list[str]:
+    """Macrodata's recipe for `size` training episodes of one task: every 8 are 7 rollouts and 1 teleop demo, nested
+    across sizes (one shuffle, a longer prefix); a size of at least the whole pool takes it all."""
+    rollouts = [rollouts[i] for i in rng.permutation(len(rollouts))]
+    demos = [demos[i] for i in rng.permutation(len(demos))]  # drawn first in every case, so sizes stay nested
+    if size >= len(rollouts) + len(demos):
+        return sorted(rollouts + demos)
+    return sorted(rollouts[:size - size // 8] + demos[:size // 8])
+
+
 def to_line(line: dict, path: np.ndarray, record, names: list) -> dict:
     """A decoded path as the benchmark's line: one subtask per run, contiguous from 0 to the episode's end."""
     end = record.num_frames / record.fps
@@ -142,8 +152,9 @@ def cmd_cv(args) -> int:
                 rng = np.random.default_rng(1000 * seed + fold)
                 train = []
                 for t in tasks:
-                    pool = sorted(e for e, f in folds.items() if f != fold and data[e][0]["task"] == t)
-                    train += [pool[i] for i in sorted(rng.permutation(len(pool))[:size])]
+                    pool = {c: sorted(e for e, f in folds.items() if f != fold and data[e][0]["task"] == t
+                                      and data[e][0]["cohort"] == c) for c in ("rollout", "teleop-demo")}
+                    train += subset(pool["rollout"], pool["teleop-demo"], size, rng)
                 seqs = [(data[e][2], data[e][3]) for e in train]
                 model = head.fit(seqs, len(names), steps=-(-UPDATES // len(seqs)), seed=seed)
                 priors = segmenter.fit_priors([y for _, y in seqs], len(names))
