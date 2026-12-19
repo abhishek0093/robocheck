@@ -157,10 +157,11 @@ main.stage { background: var(--stage-ground); color: var(--stage-ink-1); display
 .fbar .btn { height: 24px; padding: 0 8px; gap: 6px; background: transparent; border-color: var(--stage-rule); color: var(--stage-ink-1); }
 .fbar .btn:hover { background: var(--stage-lane); }
 .fbar .tc { font: 500 20px/24px var(--mono); }
-.fbar .fr { font: 400 14px/20px var(--mono); color: var(--stage-ink-2); }
+.fbar .fr { font: 400 14px/20px var(--mono); color: var(--stage-ink-2); white-space: nowrap; }
 .fbar .fr b { font-weight: 500; color: var(--stage-ink-1); }
 .fbar .loop-on { color: var(--accent-on-dark); font-weight: 500; }
-.fbar .hint { margin-left: auto; color: var(--stage-ink-2); white-space: nowrap; }
+/* The counter keeps its line in a narrow stage; the key hints give way (QA 2026-12-19). */
+.fbar .hint { margin-left: auto; color: var(--stage-ink-2); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fbar kbd, .stage kbd { background: transparent; color: var(--stage-ink-2); border-color: var(--stage-rule); }
 .lanes { padding: 12px 16px 4px; display: grid; gap: 4px; flex: none; }
 .lane { display: grid; grid-template-columns: 88px 1fr; align-items: center; gap: 8px; }

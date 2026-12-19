@@ -96,6 +96,17 @@ def test_space_after_stepping_past_the_end_plays_the_next_subtask_but_replays_at
     assert frame_shown(page) < 30
 
 
+def test_the_frame_counter_stays_on_one_line_while_playing_in_the_smallest_window(page: Page, server):
+    """Regression (QA 2026-12-19, ISSUE-002): at 1280 px the counter wrapped onto two lines once the button read
+    Pause, spilling out of the 32px frame bar. The counter keeps its line; the key hints give way."""
+    page.set_viewport_size({"width": 1280, "height": 800})  # the app's minimum (DESIGN.md Layout)
+    open_video(page, server)
+    page.locator(".row[aria-label^='Subtask 1.1.3,']").click()  # 180-300: three-digit frames while it plays
+    expect(page.locator(".fbar .play")).to_contain_text("Pause")
+    assert page.locator(".fbar .fr").bounding_box()["height"] <= 20  # one 20px line
+    assert page.locator(".fbar").bounding_box()["height"] == 32
+
+
 def test_playback_from_outside_the_selection_selects_what_it_plays_and_stops_at_its_end(page: Page, server):
     """Regression (QA 2026-12-19, ISSUE-001): after → past a subtask's end, Space played on through the next subtasks
     while the editor, the outline and the lane outline stayed on the old one. Playback from outside the selection now
