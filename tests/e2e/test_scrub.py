@@ -59,7 +59,7 @@ def test_dragging_the_lanes_cap_moves_the_playhead_by_the_distance_dragged(page:
     expect(head(page)).to_have_text("Subtask 1.1.1")
 
 
-def test_a_drag_on_the_zoom_ruler_while_playing_plays_on_from_where_it_was_let_go(page: Page, server):
+def test_a_drag_on_the_zoom_ruler_while_playing_plays_the_subtask_where_it_was_let_go(page: Page, server):
     open_video(page, server)
     wait_paused(page)
     page.keyboard.press(" ")  # at the segment's end: replays Subtask 1.1.1 from frame 0
@@ -76,8 +76,11 @@ def test_a_drag_on_the_zoom_ruler_while_playing_plays_on_from_where_it_was_let_g
     page.mouse.up()
     assert abs(first_play(page) - 270) <= 1  # 0.6 of frames 0-450
     page.wait_for_timeout(500)
-    assert not paused(page) and shown(page) > 270  # past Subtask 1.1.1's end it runs on instead of pausing
-    expect(head(page)).to_have_text("Subtask 1.1.1")
+    assert not paused(page) and shown(page) > 270
+    # Outside Subtask 1.1.1, what plays is selected and stops at its end, as a click on it would (QA 2026-12-19).
+    expect(head(page)).to_have_text("Subtask 1.1.3")
+    wait_paused(page)
+    assert shown(page) == 299
 
 
 def test_a_click_inside_the_selected_block_moves_the_playhead_and_keeps_playing_or_paused(page: Page, server):
@@ -128,18 +131,21 @@ def test_right_click_and_ctrl_click_open_menus_without_moving_the_playhead(page:
 
 
 def test_playback_past_the_zoom_window_pages_the_strip_to_keep_the_playhead_in_view(page: Page, server):
-    open_clip(page, server, "00002")  # Subtask 1.1.1 (0-50) of Episode 1.1 [0, 120): the strip shows frames 0-270
+    open_clip(page, server, "00002")
     expect(head(page)).to_have_text("Subtask 1.1.1")
+    select_row(page, "Subtask 1.2.1")  # 180-300, of Episode 1.2 [180, 300): the strip shows frames 30-450
     wait_paused(page)
     ruler = page.locator(".zruler").bounding_box()
-    page.mouse.click(ruler["x"] + ruler["width"] * 0.95, ruler["y"] + 4)  # about frame 256
+    page.mouse.click(ruler["x"] + ruler["width"] * 0.95, ruler["y"] + 4)  # about frame 429, after every cycle
     page.wait_for_timeout(300)
     assert zph_share(page) > 0.9
-    page.keyboard.press(" ")
-    page.wait_for_function("() => Math.floor(document.querySelector('video').currentTime * 30) > 285", timeout=10000)
+    page.keyboard.press(" ")  # no subtask there: the gap plays, to the video's end, and nothing else is selected
+    page.wait_for_function("() => Math.floor(document.querySelector('video').currentTime * 30) > 460", timeout=10000)
     page.keyboard.press(" ")
     page.wait_for_timeout(300)
-    assert 0 <= zph_share(page) < 0.3  # a new page, with the playhead near its left edge
+    # In view again, so the strip turned a page past frame 450 (here the video's last page, [180, 600)).
+    assert 0 <= zph_share(page) < 1
+    expect(head(page)).to_have_text("Subtask 1.2.1")
     # Selecting a segment shows its window again.
     select_row(page, "Subtask 1.1.2")
     page.wait_for_timeout(300)

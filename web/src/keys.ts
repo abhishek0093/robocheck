@@ -54,7 +54,7 @@ export function actionFor(e: KeyInput): Action | null {
 }
 
 export const KEY_LIST: [string, string][] = [
-  ["Space", "Play or pause; at the segment's end, replay it"],
+  ["Space", "Play or pause; at the segment's end, replay it; outside it, select and play the step there"],
   ["J / K", "Next / previous in the guided walk"],
   ["N", "Next undecided segment"],
   ["A / R / U", "Approve / reject / back to pending (A also restores a rejected or deleted segment)"],

@@ -703,7 +703,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
             onAdd={() => run("add")} onIdle={() => run("markIdle")} onReload={() => videoId && void doOpen(videoId)}
             menuFor={menu?.id ?? null} onMenu={(id, anchor) => { select(id, false); setMenu({ id, anchor }); }} />
           <Stage ref={player} src={api.videoUrl(doc.video.video_id)} startFrame={startFrame} doc={doc} view={view} selected={shownSel} loop={loop}
-            playhead={playhead} onPlayhead={onPlayhead} onSelect={(id) => select(id)} banner={banner} toast={toastEl}
+            playhead={playhead} onPlayhead={onPlayhead} onSelect={(id) => select(id)} onFollow={(id) => select(id, false)}
+            banner={banner} toast={toastEl}
             pending={inflight && { id: inflight.id, start: inflight.start, end: inflight.end }}
             onBlockMenu={openBlockMenu} onGap={openGapMenu}
             onBounds={(id, start, end) => {

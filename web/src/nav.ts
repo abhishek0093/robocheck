@@ -1,4 +1,5 @@
 // Guided-walk navigation (design D6) over the walk order the server computes, plus tree moves.
+import { paintOrder } from "./blocks";
 import type { ReviewFile, Segment, WalkLevel } from "./types";
 
 export function byId(doc: ReviewFile): Map<string, Segment> {
@@ -291,6 +292,22 @@ export function draftEffects(doc: ReviewFile, level: Segment["level"], start: nu
     cuts.push({ id: s.id, frames: s.end_frame - s.start_frame - (shape[1] - shape[0]) });
   }
   return { shapes, cuts, leftover };
+}
+
+/** What plays when playback starts at frame f outside the selection (QA 2026-12-19): the block of `level` a click
+ *  at f would pick (the top one, never a covered one), which becomes the selection; in a gap of that level, the gap,
+ *  from the block before it to the next block or the video's end. */
+export function playSpan(doc: ReviewFile, covered: ReadonlySet<string>, selectedId: string | null,
+                         level: Segment["level"], f: number): { seg: Segment | null; start: number; end: number } {
+  const blocks = doc.segments.filter((s) => s.level === level && !covered.has(s.id));
+  const seg = paintOrder(blocks, selectedId, covered).filter((s) => inside(s, f)).pop();
+  if (seg) return { seg, start: seg.start_frame, end: seg.end_frame };
+  let [start, end] = [0, doc.video.num_frames];
+  for (const s of blocks) {
+    if (s.end_frame <= f) start = Math.max(start, s.end_frame);
+    else end = Math.min(end, s.start_frame);
+  }
+  return { seg: null, start, end };
 }
 
 /** A span with no block of its level, where the gap menu adds a segment (plan 2026-10-11 #3). */

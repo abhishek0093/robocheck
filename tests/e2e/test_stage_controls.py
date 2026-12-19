@@ -7,6 +7,7 @@ from playwright.sync_api import Page, expect
 
 from .test_decisions import open_clip
 from .test_review_app import open_video, wait_paused
+from .test_structure import frames, head, panel
 
 pytestmark = pytest.mark.e2e
 
@@ -51,7 +52,7 @@ def test_play_button_and_a_click_on_the_video_play_and_pause(page: Page, server)
     expect(play).to_contain_text("Play")
 
 
-def test_a_click_on_the_zoom_ruler_or_a_lane_gap_moves_the_playhead_and_space_plays_on(page: Page, server):
+def test_a_click_on_the_zoom_ruler_or_a_lane_gap_moves_the_playhead_and_space_plays_from_there(page: Page, server):
     open_video(page, server)
     wait_paused(page)  # Subtask 1.1.1 (frames 0-90) paused at its padded end, frame 105
     # The zoom strip shows Episode 1.1 +-5 s: frames 0-450. A click on its ruler seeks without selecting.
@@ -60,23 +61,24 @@ def test_a_click_on_the_zoom_ruler_or_a_lane_gap_moves_the_playhead_and_space_pl
     ruler.click(position={"x": box["width"] * 0.8, "y": 6})
     expect(page.locator(".fbar .fr b")).to_have_text("360")
     expect(page.locator(".ehead")).to_have_text("Subtask 1.1.1")
-    # Space plays on from there instead of jumping back to the segment.
+    # Space plays from there instead of jumping back to the segment, and selects the subtask it plays.
     page.keyboard.press(" ")
     page.wait_for_timeout(800)
     assert frame_shown(page) > 360
+    expect(page.locator(".ehead")).to_have_text("Subtask 1.2.1")
     page.keyboard.press(" ")
     # A lane click between blocks (the track's top edge) seeks; a click on a block still selects it.
     track = page.locator(".lanes .track").nth(0)
     box = track.bounding_box()
     track.click(position={"x": box["width"] * 0.5, "y": 1})
     expect(page.locator(".fbar .fr b")).to_have_text("300")
-    page.locator(".zblk", has_text="1.1.2").click()
-    expect(page.locator(".ehead")).to_have_text("Subtask 1.1.2")
+    page.locator(".zblk", has_text="1.2.2").click()
+    expect(page.locator(".ehead")).to_have_text("Subtask 1.2.2")
 
 
-def test_space_after_stepping_past_the_end_plays_on_but_replays_at_the_end(page: Page, server):
+def test_space_after_stepping_past_the_end_plays_the_next_subtask_but_replays_at_the_end(page: Page, server):
     open_video(page, server)
-    wait_paused(page)  # about frame 105, the padded end of Subtask 1.1.1
+    wait_paused(page)  # frame 89, the last frame of Subtask 1.1.1
     page.wait_for_timeout(300)
     stepped = frame_shown(page) + 50
     for _ in range(5):
@@ -85,12 +87,70 @@ def test_space_after_stepping_past_the_end_plays_on_but_replays_at_the_end(page:
     page.keyboard.press(" ")
     page.wait_for_timeout(500)
     assert frame_shown(page) > stepped  # before the fix Space jumped back to frame 0
+    expect(page.locator(".ehead")).to_have_text("Subtask 1.1.2")  # frame 139 is in 1.1.2, which now plays
     page.keyboard.press(" ")
     page.locator(".row[aria-label^='Subtask 1.1.1,']").click()  # selecting again plays the segment
     wait_paused(page)
     page.keyboard.press(" ")  # at the padded end, not moved: replay from the start
     page.wait_for_timeout(200)
     assert frame_shown(page) < 30
+
+
+def test_playback_from_outside_the_selection_selects_what_it_plays_and_stops_at_its_end(page: Page, server):
+    """Regression (QA 2026-12-19, ISSUE-001): after → past a subtask's end, Space played on through the next subtasks
+    while the editor, the outline and the lane outline stayed on the old one. Playback from outside the selection now
+    selects the subtask under the playhead and stops at its end, as a click on it does. While paused, steps keep
+    the selection, so ] can still pull its end into the next subtask."""
+    open_video(page, server)
+    wait_paused(page)  # Subtask 1.1.1 (0-90) paused on frame 89
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".fbar .fr b")).to_have_text("90")  # the first frame of 1.1.2
+    expect(head(page)).to_have_text("Subtask 1.1.1")  # paused: the selection stays
+    page.keyboard.press(" ")
+    expect(head(page)).to_have_text("Subtask 1.1.2")
+    expect(page.locator("#desc")).to_have_value("Insert the shirt")
+    expect(page.locator(".row.selected:not(.closeout)")).to_have_attribute("aria-label", re.compile(r"^Subtask 1\.1\.2,"))
+    assert frames(page) == (90, 180)
+    wait_paused(page)
+    assert frame_shown(page) == 179  # its own last frame, not on into 1.1.3
+    # Back before the selection's start: the subtask there plays and is selected.
+    for _ in range(10):
+        page.keyboard.press("Shift+ArrowLeft")  # frame 79, inside 1.1.1
+    expect(head(page)).to_have_text("Subtask 1.1.2")
+    page.locator("video").click()  # the video and the Play button play like Space
+    expect(head(page)).to_have_text("Subtask 1.1.1")
+    wait_paused(page)
+    assert frame_shown(page) == 89
+
+
+def test_space_in_a_gap_plays_the_gap_and_pauses_before_the_next_subtask(page: Page, server):
+    """Regression (QA 2026-12-19, ISSUE-001): from a gap, Space played on into the next subtask with the editor still
+    on the selected one. It plays the gap and pauses on its last frame; a gap has nothing to select."""
+    open_clip(page, server, "00002")  # Subtask 1.1.1 (0-50), a gap to 80, then 1.1.2 (80-120)
+    wait_paused(page)  # 49
+    for _ in range(10):
+        page.keyboard.press("ArrowRight")  # frame 59, in the gap
+    page.keyboard.press(" ")
+    page.wait_for_function("() => !document.querySelector('video').paused")
+    wait_paused(page)
+    assert frame_shown(page) == 79
+    expect(head(page)).to_have_text("Subtask 1.1.1")
+
+
+def test_space_in_the_new_subtask_panel_plays_on_without_selecting_what_it_plays(page: Page, server):
+    """While the New subtask panel is open, Space plays the marked span, or on freely until one is marked: playback
+    from outside the selection selects nothing there."""
+    open_video(page, server)
+    wait_paused(page)  # 89
+    page.get_by_role("button", name="Add a step below").click()  # 1.1.1 and 1.1.2 touch: nothing is marked
+    expect(panel(page)).to_be_visible()
+    page.keyboard.press("Shift+ArrowRight")  # frame 99, inside 1.1.2
+    page.keyboard.press(" ")
+    page.wait_for_function("() => Math.floor(document.querySelector('video').currentTime * 30) > 185")  # on into 1.1.3
+    page.keyboard.press(" ")
+    expect(panel(page)).to_have_attribute("aria-label", "New subtask in Episode 1.1")
+    page.keyboard.press("Escape")
+    expect(head(page)).to_have_text("Subtask 1.1.1")
 
 
 def test_a_segment_ending_at_frame_50_pauses_on_its_last_frame_49(page: Page, server):

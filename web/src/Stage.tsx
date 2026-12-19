@@ -4,7 +4,7 @@ import { blockClass, blockTitle, cropGuides, hoverTitle, paintOrder, pushPreview
 import { formatFrame, frameAt, playRange, timecode, timeOf } from "./frames";
 import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
 import { slide } from "./motion";
-import { followPlayhead, followReset, scrollWindow, zoomWindow, type Follow } from "./nav";
+import { followPlayhead, followReset, playSpan, scrollWindow, zoomWindow, type Follow } from "./nav";
 import type { ReviewFile, Segment, View } from "./types";
 
 export interface PlayerHandle {
@@ -34,6 +34,8 @@ interface Props {
   playhead: number;
   onPlayhead: (frame: number) => void;
   onSelect: (id: string) => void;
+  /** Playback from outside the selection reached another segment: select it without playing it from its start. */
+  onFollow: (id: string) => void;
   onBounds: (id: string, start: number, end: number) => void;
   /** A bounds edit on its way to the server: drawn and played at once (plan 2026-10-11 #2, F3). */
   pending: { id: string; start: number; end: number } | null;
@@ -64,7 +66,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
   const shownRef = useRef<number | null>(null);
   // The reviewer moved the playhead (a step or click-to-seek) since the segment last played or reached its end.
   const movedRef = useRef(false);
-  // Playback started past the segment's end, so it runs on instead of pausing there.
+  // Playback started past the end of the New subtask panel's span, so it runs on instead of pausing there.
   const freeRef = useRef(false);
   // The newest frame asked for while a scrub seek was still running.
   const scrubRef = useRef<number | null>(null);
@@ -82,6 +84,9 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
   const lastRef = useRef(0);
   lastRef.current = p.doc.video.num_frames - 1;
   const covered = useMemo(() => new Set(p.view.covered), [p.view.covered]);
+  // The player handle keeps the functions of the render it was made in, so playback reads the latest props here.
+  const propsRef = useRef(p);
+  propsRef.current = p;
 
   loopRef.current = p.loop;
 
@@ -171,8 +176,22 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     };
   }, [fps, start, p.onPlayhead]);
 
-  // Space, the play button and a click on the video. At the segment's end Space replays the segment;
-  // after a step or click-to-seek it plays from the playhead, running on when that is past the end.
+  /** Playback starting at frame f outside the span it would play plays what is under the playhead, as a click there
+   *  would: the block of the selection's level, which becomes the selection, to its own end, or the gap there
+   *  (QA 2026-12-19). Not while the New subtask panel marks a span, nor with nothing selected. Whether it did. */
+  function playFrom(f: number): boolean {
+    const r = rangeRef.current, q = propsRef.current;
+    if (!r || !q.selected || q.panel) return false;
+    if (frameAt(r.from, fps, start) <= f && f <= frameAt(r.to, fps, start)) return false;
+    const span = playSpan(q.doc, new Set(q.view.covered), q.selected.id, q.selected.level, f);
+    rangeRef.current = { id: span.seg?.id ?? "gap", ...playRange(span.start, span.end, fps, start) };
+    freeRef.current = false;
+    if (span.seg) q.onFollow(span.seg.id);
+    return true;
+  }
+
+  // Space, the play button and a click on the video. At the segment's end Space replays the segment; after a step
+  // or click-to-seek it plays from the playhead, to the segment's end inside it, and from outside it what is there.
   function toggle() {
     const v = videoRef.current;
     const r = rangeRef.current;
@@ -182,7 +201,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     if (r && !movedRef.current && (past || v.currentTime < r.from)) {
       v.currentTime = r.from;
       freeRef.current = false;
-    } else {
+    } else if (!playFrom(shownRef.current ?? frameAt(v.currentTime, fps, start))) {
       freeRef.current = past;
     }
     void v.play().catch(() => {});
@@ -211,8 +230,8 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
   }
 
   /** Move the playhead from the timeline, keeping the video playing or paused as it was (plan 2026-10-12 #1, gate T1).
-   *  Playing on from past the segment's end runs on, instead of pausing (or looping back) at once; from before its
-   *  end it still pauses on the segment's last frame. The seek is direct, so a scrub seek still running is dropped. */
+   *  Playing on inside the segment still pauses on its last frame; outside it, what is there plays (playFrom). The
+   *  seek is direct, so a scrub seek still running is dropped. */
   function land(frame: number, resume: boolean) {
     const v = videoRef.current;
     if (!v) return;
@@ -222,8 +241,10 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
     shownRef.current = target;
     scrubRef.current = null;
     v.currentTime = timeOf(target, fps, start);
-    const r = rangeRef.current;
-    freeRef.current = r !== null && v.currentTime >= r.to - 0.5 / fps;
+    if (!playFrom(target)) {
+      const r = rangeRef.current;
+      freeRef.current = r !== null && v.currentTime >= r.to - 0.5 / fps;
+    }
     if (v.paused) void v.play().catch(() => {});
   }
 

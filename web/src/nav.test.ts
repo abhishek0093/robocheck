@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addRange, ancestors, besidePanel, draftEffects, firstChild, followPlayhead, followReset, gapAt, gapOffers,
-  idlePlacement, insertAction, markDraft, nextPending, scrollWindow, step, zoomWindow, type Follow } from "./nav";
+  idlePlacement, insertAction, markDraft, nextPending, playSpan, scrollWindow, step, zoomWindow, type Follow } from "./nav";
 import type { ReviewFile, Segment, Status } from "./types";
 
 function seg(id: string, level: Segment["level"], start: number, end: number, parent: string | null,
@@ -279,5 +279,24 @@ describe("the zoom strip follows the playhead and scrolls (plan 2026-10-12 #4, #
     const away = scrollWindow(armed, base, 1200, 500, 3000);
     expect(followPlayhead(away, base, 501, 3000)).toBe(away);
     expect(followPlayhead(away, base, 1700, 3000)).toEqual({ ...away, armed: true });
+  });
+});
+
+// Regression (QA 2026-12-19, ISSUE-001): playing on from past a subtask's end left the editor on that subtask while
+// the next ones played. Playback from outside the selection plays what is under the playhead instead.
+describe("what plays from a frame outside the selection", () => {
+  const byName = (id: string) => doc.segments.find((s) => s.id === id)!;
+
+  it("plays the block of the selection's level under the frame, as a click there would pick it", () => {
+    // x, rejected and not replaced, is drawn on top of s2; replaced (covered), it is a thin bar under s2.
+    expect(playSpan(doc, new Set(), "s1", "subtask", 310)).toEqual({ seg: byName("x"), start: 300, end: 600 });
+    expect(playSpan(doc, new Set(["x"]), "s1", "subtask", 310)).toEqual({ seg: byName("s2"), start: 300, end: 450 });
+    expect(playSpan(doc, new Set(["x"]), "s2", "subtask", 0)).toEqual({ seg: byName("s1"), start: 0, end: 300 });
+    expect(playSpan(doc, new Set(["x"]), "e1", "episode", 700)).toEqual({ seg: byName("e2"), start: 600, end: 1200 });
+  });
+
+  it("in a gap of that level, plays the gap: from the block before it to the next block or the video's end", () => {
+    expect(playSpan(doc, new Set(["x"]), "s1", "subtask", 500)).toEqual({ seg: null, start: 450, end: 600 });
+    expect(playSpan(doc, new Set(["x"]), "s1", "subtask", 2000)).toEqual({ seg: null, start: 900, end: 3000 });
   });
 });

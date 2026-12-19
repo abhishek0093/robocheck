@@ -74,14 +74,15 @@ def test_second_episode_opens_on_its_own_first_frame_and_plays_its_own_frames(pa
     assert abs(paused_at - (120 + 179.5) / FPS) <= 1 / FPS
 
 
-def test_playing_on_past_a_subtask_stops_on_the_episodes_last_frame_not_in_the_next_episode(page: Page, packed):
+def test_playing_past_a_subtask_stops_on_the_episodes_last_frame_not_in_the_next_episode(page: Page, packed):
     open_episode(page, packed, "ep 0")
     select_row(page, "Subtask 1.1")  # frames 0-40: plays, then pauses on frame 39
     expect(page.locator(".fbar .fr b")).to_have_text("39", timeout=15000)
     page.wait_for_function("() => document.querySelector('video').paused")
-    page.keyboard.press("ArrowRight")  # past the subtask's end, so Space plays on instead of replaying it
+    page.keyboard.press("ArrowRight")  # past the subtask's end, so Space plays Subtask 1.2 instead of replaying it
     expect(page.locator(".fbar .fr b")).to_have_text("40")
     page.keyboard.press("Space")
+    expect(page.locator(".ehead")).to_have_text("Subtask 1.2")
     paused_at = wait_paused(page)
     expect(page.locator(".fbar .fr b")).to_have_text("119")
     assert paused_at < 120 / FPS  # file frame 120 is the next episode's first frame

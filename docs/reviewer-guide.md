@@ -37,8 +37,10 @@ Every decision is reversible, and nothing is saved until you press ⌘S.
   six smaller buttons (Add above, Add below, Delete, Merge next, Pending, Span idle) and comments.
 
 Selecting a segment plays exactly that segment: it starts on the segment's first frame and pauses on its last
-frame. Space plays or pauses; at the end it replays the segment. To see what comes after the end, press → (one
-frame) or move the playhead past the end and press Space to play on. After you change the segment's start or end,
+frame. Space plays or pauses; at the end it replays the segment. Whatever plays is selected: press → past the end
+(or move the playhead anywhere outside the segment) and Space selects the segment there and plays it to its end, so
+the editor always describes what you are watching. While the video is paused, moving the playhead keeps the
+selection, so [ and ] can still move a boundary into the next segment. After you change the segment's start or end,
 the next Space replays it with the new start and end.
 
 ## Statuses and what they mean
@@ -268,7 +270,7 @@ Press C, type, Enter. Comments are kept with the segment and saved with the file
 
 | Key | Action |
 |---|---|
-| Space | Play or pause; at the segment's end, replay it |
+| Space | Play or pause; at the segment's end, replay it; outside it, select and play the step there |
 | J / K | Next / previous in the walk |
 | N | Next pending |
 | A / R / U | Approve / reject / back to pending (A also restores) |

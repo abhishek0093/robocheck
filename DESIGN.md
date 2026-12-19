@@ -211,7 +211,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 - **Stage, top to bottom:**
   - video
   - a 32px frame bar (play/pause button, counter, frame number, key hints); a click on the video also plays or pauses
-  - a click on the zoom-strip ruler, a lane gap or inside the selected block moves the playhead, and a drag there or on the playhead's cap scrubs it; either keeps the video playing or paused as it was; while dragging, the caps, line and counter follow the pointer
+  - a click on the zoom-strip ruler, a lane gap or inside the selected block moves the playhead, and a drag there or on the playhead's cap scrubs it; either keeps the video playing or paused as it was; while dragging, the caps, line and counter follow the pointer; playback that starts outside the selected segment (Space, the play button, a click on the video, or a move while playing) selects the segment under the playhead and plays it to its end, as a click on it does; paused moves keep the selection
   - three 24px lanes with 4px gaps
   - a one-line lane legend
   - a 64px zoom strip, with a 20px timecode ruler and the selected episode ±5 s; when the playhead leaves it, it turns to the next stretch with the playhead 2% in from the edge it crossed; a sideways swipe or the mouse wheel scrolls it along the video (no slide), and selecting a segment brings back its window
@@ -345,6 +345,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 | 2026-10-11 | New steps are marked in the New subtask panel under the video; right-click or double-click a gap to fill it | The automatic 2 s cut from (approved) neighbours confused reviewers; the panel shows both neighbours and what each loses before anything changes, and uses the main video (one decoder) (founder, plan 2026-10-11, gate approved as-is) |
 | 2026-10-18 | Wordmark and page title renamed from egoreview to roboreview | The project is the whole robot-data loop (download, model, review, export, report, retrain), not only egocentric review (founder, autoplan 2026-10-18) |
 | 2026-12-18 | Wordmark and page title renamed from roboreview to robocheck | The repo now checks subtask labels in LeRobot datasets; roboreview stays the egocentric demo (founder, repo name chosen 2026-12-18) |
+| 2026-12-19 | Playback selects what it plays: starting outside the selected segment selects the segment under the playhead and plays it to its end; paused moves keep the selection for [ and ] | Playing on past a subtask's end left the editor, outline and lane outline on the previous subtask while later ones played (founder, QA 2026-12-19) |
 | 2026-10-11 | Selecting a segment plays exactly the segment; no dimmed padding in the zoom strip | The 1 s lead-in and 0.5 s run-on (D13) made a new step look like it began inside the previous one and left the playhead in the next one (founder, 2026-10-11) |
 | 2026-10-11 | Insert, merge and delete live in a row menu and the editor's ghost grid; covered rows lose their number | Steps added from the side panels; numbers match the steps a reviewer sees; an inline row strip would shift the tree on every J/K (plan 2026-10-11 O2, T2) |
 | 2026-10-10 | Strike through only replaced rejected rows | An uncovered rejected row is still a live choice (A restores it); striking it read as gone (gate choice T-6) |
