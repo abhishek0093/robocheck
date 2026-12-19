@@ -32,7 +32,7 @@ cp .env.example .env    # then set REVIEW_USERNAME and REVIEW_PASSWORD (letters 
 make review             # the review app on http://127.0.0.1:8000
 ```
 
-The app lists the videos in its data folder: put each video in `egocentric_sample/` and run `make frames`, which checks its timing and writes `fps` and `num_frames` next to it ([Usage](docs/usage.md)). How to review, key by key: [reviewer guide](docs/reviewer-guide.md).
+The app lists the episodes in its data folder. Download a LeRobot v3 dataset into `downloads/` and import one camera's episodes with `make import`, which checks each episode's frames in its video file and writes one record per episode to `episodes/` ([Usage](docs/usage.md#the-data-folder)). How to review, key by key: [reviewer guide](docs/reviewer-guide.md).
 
 ## Prior work: roboreview
 

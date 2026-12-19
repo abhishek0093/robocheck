@@ -1,7 +1,7 @@
 # Usage: install, review, export and the model commands
 
-How to install robocheck, review a folder of videos in the app, export training data, and train, prelabel and score
-with the model. The LeRobot import, which will fill the data folder from a dataset, is being built.
+How to install robocheck, import a LeRobot dataset's episodes, review them in the app, export training data, and
+train, prelabel and score with the model.
 
 ## Install
 
@@ -12,22 +12,34 @@ cp .env.example .env    # set REVIEW_USERNAME and REVIEW_PASSWORD (letters and d
 make install            # Python dependencies, then builds the web app (web/dist)
 ```
 
-ffmpeg (installed in the env above) checks each video's timing (`make frames`) and runs the browser tests and the
-model commands.
+ffmpeg (installed in the env above) checks each episode's timing (`make import`, `make frames`) and runs the browser
+tests and the model commands.
 
 ## The data folder
 
-The commands read and write one data folder: the repo root, or any folder passed with `--root DIR`. Until the LeRobot
-import lands, prepare it by hand:
+The commands read and write one data folder: the repo root, or any folder passed with `--root DIR`. Fill it from a
+LeRobot v3 dataset on the Hugging Face Hub: download its metadata and one camera's videos into `downloads/`, then import
+that camera's episodes.
+
+```bash
+hf download OWNER/NAME --repo-type dataset --local-dir downloads/OWNER/NAME \
+  --include "meta/*" "videos/observation.images.top/*"
+make import ARGS="downloads/OWNER/NAME --camera observation.images.top"   # add --episodes 3 7 12 for some only
+```
+
+The `hf` command comes with `huggingface_hub` (`pip install huggingface_hub`). The import checks that each episode
+has one task and that its video file holds its frames at a constant rate, then writes one record per episode. Episodes
+whose file was not downloaded are left out and counted.
 
 | Path | What it holds |
 |---|---|
-| `egocentric_sample/<video_id>.mp4` | The video, read in place |
-| `egocentric_sample/<video_id>.json` | Its metadata: `make frames` checks the video (constant 30 fps from frame 0) and writes `fps` and `num_frames`; other fields are kept. A video that fails the check loses its `num_frames`, so the app won't open it |
-| `predictions/<video_id>.<model>.json` | Optional: labels to review, one file per video ([label format](data-formats.md#label-format)) |
+| `downloads/OWNER/NAME/` | The dataset as downloaded; its videos are read in place, never copied |
+| `episodes/<video_id>.json` | One record per episode: which frames of which file, its fps and task ([episode record](data-formats.md#episode-record)) |
+| `predictions/<video_id>.<model>.json` | Optional: labels to review, one file per episode ([label format](data-formats.md#label-format)) |
 | `reviews/<video_id>.json` | Saved reviews, written by the app |
 
-Run `make frames` again after adding or replacing a video. A video with no prediction file opens with no labels, ready to label from scratch. File formats:
+Run `make frames` to check every record against its file again, after replacing a file or editing a record by hand. An
+episode with no prediction file opens with no labels, ready to label from scratch. File formats:
 [data formats](data-formats.md).
 
 ## Review
@@ -47,8 +59,8 @@ make review             # open http://127.0.0.1:8000 and sign in with the .env a
 make export             # approved subtasks under approved episodes -> exports/<video_id>.jsonl
 ```
 
-A review saved for another frame count or fps than its video's metadata now gives, or whose video failed
-`make frames`, is not exported and stops `make train`: run `make frames`, then fix whichever file is wrong.
+A review saved for another frame count or fps than its episode record now gives is not exported and stops
+`make train`: run `make frames`, then fix whichever file is wrong.
 
 ## Train, prelabel and score
 

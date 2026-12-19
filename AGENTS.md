@@ -16,14 +16,17 @@ Labels: a LeRobot dataset holds **episodes**, one recording each, named by its t
   - `models.py`: pydantic schemas for prediction files and reviews files.
   - `reviews.py`: hierarchy rules, edits, review view and export. The one implementation the server, save and export share.
   - `server.py`: the review API and the built web app, on 127.0.0.1 only.
-  - `cli.py`: `review`, `export`, `add-user`, `train`, `prelabel`, `report`.
-  - `library.py`: data folder paths. `video.py`: frame timing checks. `accounts.py`: reviewer accounts (SQLite).
+  - `cli.py`: `review`, `import-lerobot`, `frames`, `export`, `add-user`, `train`, `prelabel`, `report`.
+  - `lerobot.py`: the LeRobot v3 import (one record per episode of one camera) and labels given in seconds.
+  - `library.py`: data folder paths and episode records. `video.py`: frame timing checks of files and episodes. `accounts.py`: reviewer accounts (SQLite).
   - Prelabeling (`train`, `prelabel`; needs `make install-ml`): `features.py` (frozen V-JEPA 2.1 features per 4-frame step, cached), `head.py` (the temporal network, torch), `segmenter.py` (labels from reviews and predictions, Viterbi decoding, the predicted hierarchy, scores; numpy only, so `report` runs without torch).
 - `web/src/`: the review app (React 19, TypeScript, Vite). Unit tests are `*.test.ts` (Vitest).
 - `tests/`: pytest. `tests/e2e/`: Playwright browser tests on a synthetic ffmpeg clip.
+- `benchmarks/armnet/run.py`: the Armnet subtask benchmark (Terra drafts to review, cross-validated training, Macrodata's grader).
 - `.github/workflows/ci.yml`: `make test` and `make test-e2e` on every push and pull request.
 - The data folder (the repo root, or `--root DIR`), local and not in git:
-  - `egocentric_sample/`: each video as `<video_id>.mp4` with `<video_id>.json` holding its `fps` and `num_frames`, written by `make frames`. The folder gets a LeRobot name with the import.
+  - `downloads/<owner>/<name>/`: LeRobot datasets as downloaded from the Hub; videos are read in place, never copied.
+  - `episodes/<video_id>.json`: one record per episode, written by `make import`: its video `file`, `start_frame`, `num_frames`, `fps`, `task`. Frames are 0-based within the episode.
   - `predictions/`: model output, one file per video, never modified by the app.
   - `reviews/` (saved reviews), `exports/`, `features/`, `models/`.
 - `docs/usage.md`: install, the data folder, review, export, the model commands, development. `docs/reviewer-guide.md`: task-by-task guide for reviewers. `docs/data-formats.md`: prediction, reviews, export, taxonomy and report formats. `DESIGN.md`: the design system.
@@ -37,7 +40,8 @@ make install     # pip install -r requirements.txt, then npm ci and build web/di
 make test        # pytest (not e2e) and Vitest
 make test-e2e    # Playwright browser tests; needs ffmpeg and a built web app
 make review      # review app on http://127.0.0.1:8000 for the repo's own data folder
-make frames      # check each video's timing (constant 30 fps from 0), store fps and num_frames in its JSON
+make import      # one camera of a downloaded LeRobot v3 dataset -> episodes/<video_id>.json (ARGS="DATASET --camera KEY")
+make frames      # check every episode record against its video file again
 make export      # approved subtasks -> exports/<video_id>.jsonl
 make install-ml  # torch, timm, einops for prelabeling (requirements-ml.txt)
 make train       # learn the prelabeling model from approved reviews -> models/vjepa21-tcn.pt (needs ARGS="--taxonomy FILE")

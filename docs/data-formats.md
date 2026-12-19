@@ -1,18 +1,39 @@
 # Data formats
 
-The files robocheck reads and writes. Frames are 0-based integers in the video, in half-open ranges `[start_frame, end_frame)`.
+The files robocheck reads and writes. Frames are 0-based integers within the episode, in half-open ranges `[start_frame, end_frame)`.
 
 ## Files
 
 `review`, `export`, `train`, `prelabel` and `report` read one data folder: the repo root, or any folder with the layout below, passed with `--root DIR`.
 
-- **`egocentric_sample/<video_id>.mp4` and `.json`.** The original video, read in place, and its metadata, with at least `fps` and `num_frames` (written by `make frames`). One episode per file, starting at t=0, until the LeRobot import adds per-episode start times.
+- **`downloads/<owner>/<name>/`.** A LeRobot v3 dataset as downloaded from the Hub. Its videos are read in place; LeRobot packs many episodes into one file.
+- **`episodes/<video_id>.json`.** One [episode record](#episode-record) per episode, written by `make import`. It says which frames of which video file are the episode.
 - **`predictions/<video_id>.<model>.json`.** Model output, never modified. A video opens as revision 0 built from its one prediction file.
 - **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
 - **`exports/<video_id>.jsonl`.** Training rows from `make export`.
 - **Taxonomy file (`<task>.json`).** The fixed list of cycle, episode and step names a model learns and predicts, with `aliases` for older free-text names; `train` and `report` take it with `--taxonomy FILE`.
 - **`models/`.** Trained models; `make train` writes `models/vjepa21-tcn.pt`. Local, not in git.
 - **`features/`.** Cached video features from `make train` and `make prelabel`; local, not in git.
+
+## Episode record
+
+`make import` writes one record per episode of one camera, after checking that the file holds the episode's frames at a
+constant rate:
+
+```json
+{"file": "downloads/armnet/armnetbench_v01_lerobot_bimanual_so101/videos/observation.images.top/chunk-000/file-000.mp4",
+ "start_frame": 1031, "num_frames": 209, "fps": 20.0, "task": "Insert the candle inside the lantern and close the door",
+ "dataset": "armnet/armnetbench_v01_lerobot_bimanual_so101", "episode_index": 1, "camera": "observation.images.top"}
+```
+
+- `file`: the video, relative to the data folder; it must stay inside it.
+- `start_frame`: the episode's first frame in the file. Episode frame `f` is file frame `start_frame + f`.
+- `num_frames`, `fps`: whole numbers of frames, and the file's frame rate. Every label in the episode's prediction and
+  review counts frames from 0 to `num_frames`.
+- `task`, `dataset`, `episode_index`, `camera`: from the dataset, shown in the app's episode list. A record written by
+  hand needs only the first four fields.
+- The `video_id`, the file name without `.json`, is `<owner>__<name>__ep<index>__<camera>`, for example
+  `armnet__armnetbench_v01_lerobot_bimanual_so101__ep000001__top`.
 
 ## Label format
 

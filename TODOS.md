@@ -6,13 +6,13 @@
 
 **What:** The app opens an episode only when its timing was checked against the file it plays from. A frame count typed by hand, or a video file replaced after the check, shows as not checked yet.
 
-**Why:** Today the app trusts `fps` and `num_frames` in the metadata JSON. `make frames` corrects them, but nothing stops a video opening before it runs or after its file changes (pre-landing review, 2026-12-18).
+**Why:** The import checks each episode against its file before it writes the record, and `make frames` checks again, but the app trusts the record on open: a record edited by hand, or a video file replaced after the import, opens unchecked (pre-landing review, 2026-12-18).
 
-**Context:** The LeRobot import packs many episodes into one file and takes fps and lengths from LeRobot's own metadata, so this check is rebuilt there rather than on today's one-file-per-episode layout. One way: store the checked file's size and modified time with the timing, and compare them on open.
+**Context:** One way: store the checked file's size and modified time in the record, and compare them on open (`robocheck/server.py` `episode()`).
 
 **Effort:** S
 **Priority:** P2
-**Depends on:** LeRobot import
+**Depends on:** None (the LeRobot import is built)
 
 ### Claim release with 30-minute expiry
 
