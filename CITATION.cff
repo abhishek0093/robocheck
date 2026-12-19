@@ -1,49 +1,34 @@
 cff-version: 1.2.0
-message: "If you use roboreview, please cite it as below."
-title: "roboreview: an open-source ecosystem for egocentric robot data, from raw video to model predictions and human review"
+message: "If you use robocheck, please cite it as below."
+title: "robocheck: review and fix subtask labels in LeRobot robot datasets"
 type: software
 authors:
   - given-names: Abhishek
     family-names: Mishra
-version: 0.2.0
-repository-code: "https://github.com/abhishek0093/roboreview"
-url: "https://github.com/abhishek0093/roboreview"
+repository-code: "https://github.com/abhishek0093/robocheck"
+url: "https://github.com/abhishek0093/robocheck"
 license: Apache-2.0
 abstract: >-
-  roboreview is an open-source ecosystem for egocentric (head-mounted camera)
-  robot data: one pipeline from raw video to model predictions, human review,
-  training data and scores. Videos from Egocentric-10K are preprocessed; a model
-  built on frozen V-JEPA 2.1 video features, a one-stage MS-TCN temporal network
-  and Viterbi decoding predicts every step; a person approves, rejects or fixes
-  each prediction in a local review app; approved steps export as JSONL training
-  rows; each model is scored against its review; and the model retrains on the
-  reviews. Trained on 30 minutes of reviewed factory video, the released 0.9 MB
-  model labels 92.5% of frames correctly on held-out video (F1@50 93.8), and
-  reviewing a 5-minute clip takes 5-8 minutes instead of 40-50 by hand.
+  robocheck is an open-source tool for checking the subtask labels in LeRobot
+  robot-learning datasets, many of which are written by a vision-language model
+  and never checked. A person approves, rejects or fixes each subtask of an
+  episode in a local review app that plays the original video frame-accurately;
+  approved subtasks export as JSONL training rows; a set of labels is scored
+  against its review; and a model built on frozen V-JEPA 2.1 video features, a
+  one-stage MS-TCN temporal network and Viterbi decoding learns from approved
+  reviews to label more episodes. It began as roboreview, the same pipeline for
+  egocentric factory video.
 keywords:
   - robotics
-  - egocentric video
-  - physical AI
+  - LeRobot
   - robot learning
   - imitation learning
+  - subtask labels
   - data labeling
   - video annotation
+  - label quality
   - human-in-the-loop
-  - action segmentation
   - temporal action segmentation
   - V-JEPA
-  - model-assisted labeling
-  - Egocentric-10K
-  - MS-TCN
-  - data pipeline
   - review tool
   - vision-language-action
-references:
-  - type: data
-    title: "Egocentric-10k"
-    authors:
-      - name: "Build AI"
-    year: 2025
-    publisher:
-      name: "Hugging Face Datasets"
-    url: "https://huggingface.co/datasets/builddotai/Egocentric-10K"

@@ -2,29 +2,29 @@
 
 ## Review App
 
+### Check each LeRobot episode's timing before review
+
+**What:** The app opens an episode only when its timing was checked against the file it plays from. A frame count typed by hand, or a video file replaced after the check, shows as not checked yet.
+
+**Why:** Today the app trusts `fps` and `num_frames` in the metadata JSON. `make frames` corrects them, but nothing stops a video opening before it runs or after its file changes (pre-landing review, 2026-12-18).
+
+**Context:** The LeRobot import packs many episodes into one file and takes fps and lengths from LeRobot's own metadata, so this check is rebuilt there rather than on today's one-file-per-episode layout. One way: store the checked file's size and modified time with the timing, and compare them on open.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** LeRobot import
+
 ### Claim release with 30-minute expiry
 
 **What:** Add per-video claims in the custom review app with a Release button and automatic expiry after 30 minutes without saves.
 
 **Why:** v1 has no claims, so two reviewers can work on the same video at once. The save-time revision check (review-screen eng review D3) stops a silent overwrite, but the second reviewer only learns of the collision at Save. They must then choose Overwrite or Reload, and one of them loses that session's work.
 
-**Context:** v1 ships with no claims (eng review D11, 2026-10-08). Each save records `saved_by` and the revision, and each segment records `review.reviewer`. The server listens on 127.0.0.1 only (D4), so this matters once sharing exists (see "Opt-in network sharing") or several reviewers share one machine. Start in the review app's video list and save path (`roboreview/server.py`, `web/src/Review.tsx`). Trigger: a second reviewer starts working in the same instance.
+**Context:** v1 ships with no claims (eng review D11, 2026-10-08). Each save records `saved_by` and the revision, and each segment records `review.reviewer`. The server listens on 127.0.0.1 only (D4), so this matters once sharing exists (see "Opt-in network sharing") or several reviewers share one machine. Start in the review app's video list and save path (`robocheck/server.py`, `web/src/Review.tsx`). Trigger: a second reviewer starts working in the same instance.
 
 **Effort:** S
 **Priority:** P2
 **Depends on:** None (the review app is built)
-
-### Boundary-accuracy scores in the report
-
-**What:** Add per-level boundary scores to `roboreview report`: start and end frame error for episodes and cycles (subtasks already get F1@10/25/50 and the median shift of moved edges).
-
-**Why:** Episodes and cycles are scored only through their subtasks today; a team splitting video into episodes for training needs their edges too.
-
-**Context:** `report` (2026-10-18) scores subtasks from per-step labels and counts changes from `review.original`. Matching predicted to reviewed episodes after merges and moves between cycles needs care.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
 
 ### Opt-in network sharing
 
@@ -134,7 +134,7 @@
 
 **Why:** `make train` uses only approved texts on the list (or aliases); free text such as "Cut out tape and seal the bag" is skipped and printed, so a reviewer's fix teaches the model nothing.
 
-**Context:** The model writes canonical texts from `taxonomies/<task>.json`; the server would need to know which taxonomy covers a video (its `videos` glob). Start in `web/src/Editor.tsx`.
+**Context:** The model writes canonical texts from the task's taxonomy file; the server would need to know which taxonomy covers a video (its `videos` glob). Start in `web/src/Editor.tsx`.
 
 **Effort:** S
 **Priority:** P2
@@ -144,7 +144,7 @@
 
 **What:** Replace the still-pending, unedited model or seed segments of an existing reviews file with a new model's predictions, keeping every decided segment.
 
-**Why:** `make prelabel` skips any video with a reviews file, so factory002_worker007_00000 keeps its hand-written seed after its first 4 minutes.
+**Why:** `make prelabel` skips any video with a reviews file, so a video reviewed only in part keeps its older labels in the rest.
 
 **Context:** Pending segments with `review.original` equal to their span and text are untouched predictions. The merge must keep the hierarchy rules (`reviews.refresh`) and record the new `prediction_set`.
 
@@ -152,21 +152,9 @@
 **Priority:** P2
 **Depends on:** None
 
-### Publish the reviewed labels
-
-**What:** Publish the 6 training reviews of factory002_worker007 (00000 clips 1-4, 00001 clips 1-2) with their frames mapped to the original videos, so anyone can retrain shirt-packing-v1 from `make download`.
-
-**Why:** The model and its test labels are published, but not the labels it learned from; reproducible training needs them.
-
-**Context:** Reviews are clip-relative; each clip's metadata JSON has `source_video` and `source_first_frame` (00000: 0, 7400, 16932, 26464; 00001: 0, 9000). Map frames with that offset and read the original videos in place; no command that cuts or copies video. First resolve the reviewer fields set by scripted renames in 00000 clips 1 and 2, so every published decision is the author's.
-
-**Effort:** M
-**Priority:** P2
-**Depends on:** None
-
 ### Insights per step: errors, coverage and where to focus
 
-**What:** Turn `report` into a view across videos: each step's recall and edge error next to how much reviewed data it has, per worker and task, and a ranked list of the steps that need more footage or review.
+**What:** Turn `report` into a view across videos: each step's recall and edge error next to how much reviewed data it has, per dataset and task, and a ranked list of the steps that need more footage or review.
 
 **Why:** A robot policy fails at the steps its data covers worst; today you read that from one video's report at a time.
 
@@ -182,7 +170,7 @@
 
 **Why:** The trained head needs approved examples of each step; a new task has none.
 
-**Context:** Researched 2026-10-15: VideoJev grounds one interval per query at 2 fps and needs CUDA; OneJev's video mode is PyTorch-only and has no video benchmarks. Trigger: the "any raw video" roadmap item.
+**Context:** Researched 2026-10-15: VideoJev grounds one interval per query at 2 fps and needs CUDA; OneJev's video mode is PyTorch-only and has no video benchmarks. Trigger: a task with no reviewed episodes and no VLM labels.
 
 **Effort:** M
 **Priority:** P3
@@ -190,27 +178,68 @@
 
 ## Known issues (pre-publish review, 2026-10-14)
 
-- `roboreview/server.py:106`: save trusts the page's `video.fps` (0 crashes export); take fps from the metadata, reject non-finite numbers.
-- `roboreview/models.py:110`: duplicate segment ids are accepted; reject them in a `ReviewFile` validator.
-- `roboreview/reviews.py:312`: an id like `h²` makes every add 500; validate ids as `^[a-z][0-9]+$`.
-- `roboreview/server.py:94`: a prediction's `video_id` is not checked against the video opened; refuse a mismatch.
-- `roboreview/server.py:133`: one bad metadata JSON makes `/api/videos` 500 and the list silently empty; set that video's `problem`.
-- `roboreview/cli.py:125`: export trusts stored `validation_error`/`parent_id`; call `reviews.refresh(doc)` first.
-- `roboreview/reviews.py:537`: an approved step's text can be emptied (blank training row); block it.
-- `roboreview/server.py:46`: no Host-header check (DNS rebinding); add `TrustedHostMiddleware` for 127.0.0.1 and localhost.
-- `Makefile:32`: `ls-start` listens on 0.0.0.0 and puts the password in argv; add `--internal-host 127.0.0.1`, pass secrets by env.
+- `robocheck/models.py:110`: duplicate segment ids are accepted; reject them in a `ReviewFile` validator.
+- `robocheck/reviews.py:312`: an id like `h²` makes every add 500; validate ids as `^[a-z][0-9]+$`.
+- `robocheck/server.py:94`: a prediction's `video_id` is not checked against the video opened; refuse a mismatch.
+- `robocheck/cli.py:125`: export trusts stored `validation_error`/`parent_id`; call `reviews.refresh(doc)` first.
+- `robocheck/reviews.py:537`: an approved step's text can be emptied (blank training row); block it.
+- `robocheck/server.py:46`: no Host-header check (DNS rebinding); add `TrustedHostMiddleware` for 127.0.0.1 and localhost.
 - `web/src/editQueue.ts:51`: an edit in flight while switching video lands in the new video; drop answers from an older generation.
 - `web/src/Review.tsx:331`: the New subtask panel sticks on "Adding…" when the queue is stopped; set busy only once queued.
 - `web/src/blocks.ts:160`: the drag preview doesn't push cycle and episode neighbours like the server; preview every level.
 - `web/src/nav.ts:197`: the panel for an other segment can span a cycle; clamp it to `room()`.
-- `roboreview/reviews.py:328`: "sits between the cycles" shows for any other-segment overlap; reword it.
+- `robocheck/reviews.py:328`: "sits between the cycles" shows for any other-segment overlap; reword it.
 - `web/src/Review.tsx:237`: undoing an add leaves the selection on a removed id; delete outside the walk (`:141`) jumps to the first item.
 - `web/src/main.tsx:30`: Sign out drops unsaved work without asking; show the leave prompt.
 - `web/src/Editor.tsx:102`: a merged segment says "split from"; the `+` toast (`Review.tsx:525`) reads "Added a episode at frame N".
 - Stale docs and comments: `docs/reviewer-guide.md` ("Fixing a span", "An episode in the wrong cycle"), `web/src/Outline.tsx:102`, `web/src/nav.ts:129`, `tests/e2e/test_stage_controls.py` ("padded end").
 - Exact-frame e2e asserts can flake: `tests/e2e/test_timeline_edits.py:116,139`, `tests/e2e/test_scrub.py:96`; allow ±1 frame or poll.
 
-## Infrastructure
+## Benchmarks
+
+### Armnet: train on VLM labels only
+
+**What:** Train the head on the VLM's labels for the ~1,059 Armnet episodes outside the 160 gold ones and score it on the same 140 rollouts with Macrodata's grader.
+
+**Why:** Tests whether review is needed at all: VLM labels in, better labels out.
+
+**Pros:** Reuses the top-camera Armnet run's pipeline; answers whether review is needed at all. **Cons:** about 10 h of top-camera video to download and encode; one more arm to explain.
+
+**Context:** Deferred (eng review D4, D7, 2026-12-17) until the gold-trained head beats the VLM labels (the D6 gate). The Armnet run isn't in this repo yet; start from the benchmark's grader (`macrodata/armnet-subtask-benchmark` on Hugging Face) and the VLM's JSONL.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** the D6 gate passing
+
+### Armnet: wrist cameras
+
+**What:** Add the `observation.images.left_wrist` and `right_wrist` features, joined per step, to the Armnet run.
+
+**Why:** The wrist views show fine steps (insertion, grasps) the top view may miss.
+
+**Pros:** Closer to what Macrodata's model sees. **Cons:** about 3 h more features, joining code (human ~1 day / CC ~1 h), 25.6 GB more video.
+
+**Context:** Eng review D13 (2026-12-17): top camera first, more cameras later. If added after the top-camera result is known, publish both runs.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** the top-camera Armnet result
+
+### FineART learning curve
+
+**What:** The FineART learning curve as first planned, with its open questions answered first: same-class neighbours, step grouping and VLM windowing.
+
+**Why:** FineART's scale (533,913 human-written subtask labels), if the Armnet result or an outside request calls for it.
+
+**Pros:** A larger test on human labels. **Cons:** needs its own VLM baseline and the open questions answered first.
+
+**Context:** Eng review D6 (2026-12-17) made FineART optional after Armnet. Same-class neighbours matter because `segmenter.runs` merges adjacent steps that share a label before scoring.
+
+**Effort:** L
+**Priority:** P3
+**Depends on:** the Armnet result, or an outside request
+
+## Completed
 
 ### CI for pytest, Vitest and Playwright
 
@@ -228,7 +257,7 @@
 **Priority:** P2
 **Depends on:** Git repo on GitHub; review app test suites
 
-## Completed
+**Completed:** 2026-12-18: `.github/workflows/ci.yml` runs `make test` and `make test-e2e` (ffmpeg and Playwright's Chromium on the runner) on every push and pull request, plus the train and prelabel tests with CPU-only torch in a second job.
 
 ### `roboreview report` and one real model run
 

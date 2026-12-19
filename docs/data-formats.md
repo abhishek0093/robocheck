@@ -1,23 +1,24 @@
 # Data formats
 
-The files roboreview reads and writes. Frames are 0-based integers in the original video, in half-open ranges `[start_frame, end_frame)`.
+The files robocheck reads and writes. Frames are 0-based integers in the video, in half-open ranges `[start_frame, end_frame)`.
 
 ## Files
 
-- **`egocentric_sample/<video_id>.mp4` and `.json`.** The original video and its metadata. `make frames` adds the verified `num_frames` and `fps` to the JSON, and creates the JSON for a video that came without one. A video cut from a longer one also records `source_video` and `source_first_frame` (the frame in the original video where it starts).
+`review`, `export`, `train`, `prelabel` and `report` read one data folder: the repo root, or any folder with the layout below, passed with `--root DIR`.
+
+- **`egocentric_sample/<video_id>.mp4` and `.json`.** The original video, read in place, and its metadata, with at least `fps` and `num_frames` (written by `make frames`). One episode per file, starting at t=0, until the LeRobot import adds per-episode start times.
 - **`predictions/<video_id>.<model>.json`.** Model output, never modified. A video opens as revision 0 built from its one prediction file.
 - **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
 - **`exports/<video_id>.jsonl`.** Training rows from `make export`.
-- **`taxonomies/<task>.json`.** The fixed list of cycle, episode and step names a model learns and predicts, with `aliases` for older free-text names.
-- **`models/`.** Trained models. `models/shirt-packing-v1.pt` is the released model and is in git; `make train` writes `models/vjepa21-tcn.pt`, which stays local.
+- **Taxonomy file (`<task>.json`).** The fixed list of cycle, episode and step names a model learns and predicts, with `aliases` for older free-text names; `train` and `report` take it with `--taxonomy FILE`.
+- **`models/`.** Trained models; `make train` writes `models/vjepa21-tcn.pt`. Local, not in git.
 - **`features/`.** Cached video features from `make train` and `make prelabel`; local, not in git.
-- **`examples/`.** A reviewed example with the same folders. `make demo` serves it; `review`, `export`, `train`, `prelabel` and `report` take `--root DIR` for any folder laid out this way.
 
 ## Label format
 
 A prediction file holds `video_id`, `model`, `version` and a flat list of segments. Each segment has:
 - `level`: `cycle`, `episode`, `subtask` or `other`
-- `start_frame` and `end_frame`: 0-based frames in the original video; the end is exclusive
+- `start_frame` and `end_frame`: 0-based frames in the video; the end is exclusive
 - `text`
 - `confidence`: optional
 
@@ -50,10 +51,10 @@ Rolling back to code from before the idle label: that code ignores `idle`, so ap
 
 ## Taxonomy file
 
-`taxonomies/<task>.json` is the fixed label list for one task. `make train` learns these steps and `make prelabel` writes their texts. [`taxonomies/shirt-packing.json`](../taxonomies/shirt-packing.json) is the example:
+A taxonomy file is the fixed label list for one task. `make train` learns these steps and `make prelabel` writes their texts. It holds:
 
 - `name` and `description`: what the task is.
-- `videos`: a glob of the video ids it labels, for example `factory002_worker007_0000[01]*`. `train`, `prelabel` and `report` skip other videos.
+- `videos`: a glob of the video ids it labels, for example `pick_cup_*`. `train`, `prelabel` and `report` skip other videos.
 - `cycles` > `episodes` > `subtasks`: the names, in the order they happen. A cycle is one full round of work, an episode one unit of it, and the subtasks are its steps. The order matters: the model starts a new episode when the steps go back to the first one.
 - `aliases`: older or free-text step names, mapped to a listed step. Case, spacing and a final full stop never matter.
 
@@ -61,7 +62,7 @@ A reviewer's approved subtask teaches the model only if its text is a listed ste
 
 ## Report output
 
-`make report` prints one block per reviewed video: the prediction it scores, the scores, recall per step, and what the reviewer changed.
+`make report` prints one block per reviewed video: the prediction it scores, the scores, recall per step, and what the reviewer changed. This example comes from roboreview's shirt-packing model:
 
 ```
 factory002_worker007_00001_chunk3: review revision 7, made from this prediction

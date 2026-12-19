@@ -1,76 +1,76 @@
-# Usage: install, demo and the full loop
+# Usage: install, review, export and the model commands
 
-How to install roboreview, reproduce the results, try the review app, and run the whole loop on your own machine:
-download, label with the model, review, export training data, score and retrain.
+How to install robocheck, review a folder of videos in the app, export training data, and train, prelabel and score
+with the model. The LeRobot import, which will fill the data folder from a dataset, is being built.
 
 ## Install
 
 ```bash
-git clone https://github.com/abhishek0093/roboreview.git && cd roboreview
-conda create -n roboreview -c conda-forge python=3.13 nodejs   # once
+git clone https://github.com/abhishek0093/robocheck.git && cd robocheck
+conda create -n robocheck -c conda-forge python=3.13 nodejs ffmpeg   # once
 cp .env.example .env    # set REVIEW_USERNAME and REVIEW_PASSWORD (letters and digits)
 make install            # Python dependencies, then builds the web app (web/dist)
 ```
 
-From a clean clone on an Apple M1 Pro, creating the conda env and `make install` took about 3.5 minutes.
+ffmpeg (installed in the env above) checks each video's timing (`make frames`) and runs the browser tests and the
+model commands.
 
-## Reproduce the results
+## The data folder
+
+The commands read and write one data folder: the repo root, or any folder passed with `--root DIR`. Until the LeRobot
+import lands, prepare it by hand:
+
+| Path | What it holds |
+|---|---|
+| `egocentric_sample/<video_id>.mp4` | The video, read in place |
+| `egocentric_sample/<video_id>.json` | Its metadata: `make frames` checks the video (constant 30 fps from frame 0) and writes `fps` and `num_frames`; other fields are kept. A video that fails the check loses its `num_frames`, so the app won't open it |
+| `predictions/<video_id>.<model>.json` | Optional: labels to review, one file per video ([label format](data-formats.md#label-format)) |
+| `reviews/<video_id>.json` | Saved reviews, written by the app |
+
+Run `make frames` again after adding or replacing a video. A video with no prediction file opens with no labels, ready to label from scratch. File formats:
+[data formats](data-formats.md).
+
+## Review
 
 ```bash
-make report ARGS="--root examples factory002_worker007_00001_chunk3"
+make review             # open http://127.0.0.1:8000 and sign in with the .env account
 ```
 
-This scores the released model's prediction for the held-out clip against its review, from the files in
-`examples/` alone (no video, GPU or ML dependencies). It prints frame accuracy 92.5%, Edit 93.9 and F1@50 93.8, the
-recall per step, and what the reviewer changed. More in [Results](results.md).
-
-## Try the review app
-
-```bash
-make demo               # open http://127.0.0.1:8000 and sign in with the .env account
-```
-
-The demo opens a hand-labelled example: the first 4 minutes of video 00000. The model's predictions on the held-out
-clip are in the [README's screenshots](../README.md#screenshots).
-
-- The videos are H.265, so use Chrome, Edge or Safari.
 - The server listens on 127.0.0.1 only.
 - Every start makes the `.env` reviewer account match `.env`. Add more reviewers with
-  `conda run -n roboreview python -m roboreview.cli add-user NAME`.
+  `conda run -n robocheck python -m robocheck.cli add-user NAME`.
 - How to review, key by key: [reviewer guide](reviewer-guide.md).
 
-## Run the full loop
+## Export
 
-You need ffmpeg (`brew install ffmpeg`) and access to
-[Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K): accept its conditions on Hugging Face,
-then log in once.
+```bash
+make export             # approved subtasks under approved episodes -> exports/<video_id>.jsonl
+```
 
-| Step | Command | Time and disk |
+A review saved for another frame count or fps than its video's metadata now gives, or whose video failed
+`make frames`, is not exported and stops `make train`: run `make frames`, then fix whichever file is wrong.
+
+## Train, prelabel and score
+
+The model learns a fixed list of steps for one task, written as a taxonomy file
+([taxonomy format](data-formats.md#taxonomy-file)).
+
+| Step | Command | Notes |
 |---|---|---|
 | ML dependencies | `make install-ml` | torch, timm, einops |
-| Log in | `hf auth login` (or set `HF_TOKEN`) | once |
-| Download | `make download` | the two shirt-packing videos, about 600 MB each |
-| Check timing | `make frames` | about 0.2 s per video |
-| Auto-label | `make prelabel ARGS="--model models/shirt-packing-v1.pt factory002_worker007_00001"` | the first run downloads the V-JEPA 2.1 checkpoint (5.2 GB); features take a few minutes per 5 minutes of video, once, cached in `features/` |
-| Review | `make review` | open http://127.0.0.1:8000 |
-| Export | `make export` | `exports/<video_id>.jsonl` |
-| Score | `make report` | seconds |
-| Retrain | `make train` | writes `models/vjepa21-tcn.pt`; then `make prelabel` uses it |
+| Train | `make train ARGS="--taxonomy my-task.json"` | learns from approved subtasks whose text is on the list; writes `models/vjepa21-tcn.pt`. The first run downloads the V-JEPA 2.1 checkpoint (5.2 GB); features are computed once per video and cached in `features/` |
+| Prelabel | `make prelabel` | predictions for the videos the taxonomy covers that have no review yet, as `predictions/<video_id>.vjepa21-tcn.json` |
+| Score | `make report ARGS="--taxonomy my-task.json"` | scores each review's prediction and counts what the reviewer changed; numpy only |
 
-- Egocentric-10K has no other shirt-packing footage for this worker, and the first 10 minutes of video 00001 are
-  training data, so this reproduces what the model does rather than testing it. Video 00000 is skipped by
-  prelabel because it already has hand-written seed labels
-  (`predictions/factory002_worker007_00000.seed-v0.json`); move that file aside to label it.
-- The model only labels the videos its step list covers: `taxonomies/shirt-packing.json`, videos
-  `factory002_worker007_0000[01]*`. It writes the list's texts and groups steps by their order.
-- `make train` learns only from approved steps whose text is on the list (or an alias), and prints the ones it
-  skipped. A review with nothing pending counts its unmarked footage as "no step". Each round of review, train and
-  prelabel makes the next prediction better ([results](results.md#each-review-round-made-the-next-model-better)).
 - `make prelabel` skips a video that has a review, or another model's prediction file, because the app opens one of
   each per video.
-- For another worker: `make download ARGS="--worker worker_008 --count 5"`. To label your own task, review a few
-  clips, write a step list and train: [train on your own task](model.md#train-on-your-own-task).
-- File formats (predictions, reviews, export rows, step lists): [data formats](data-formats.md).
+- The first `make train` or `make prelabel` also has torch.hub fetch and run the
+  [facebookresearch/vjepa2](https://github.com/facebookresearch/vjepa2) code at the commit pinned in
+  `robocheck/features.py` (`trust_repo=True`). The checkpoint (`vjepa2_1_vitl_dist_vitG_384.pt`, SHA-256
+  `7ea9b7cb4a75d10644a8a8d42cff9e177b10dca8f02173f0eaf2b0bed82838c6`) is loaded with `weights_only=True`; nothing
+  checks its hash for you. Set `TORCH_HOME` to choose where both are cached.
+- `make train` prints the approved steps it skipped because their text is not on the list; split or rename them in
+  the app, or add an alias.
 
 ## Development
 
@@ -79,17 +79,16 @@ make test         # pytest and Vitest
 make test-e2e     # Playwright browser tests on a synthetic clip (needs ffmpeg and make install)
 ```
 
-Every `make` target runs in the `roboreview` conda env: `make test CONDA_ENV=other` picks another env, and
+Every `make` target runs in the `robocheck` conda env: `make test CONDA_ENV=other` picks another env, and
 `make test ENV=` uses the Python you have active (for example a venv). `ARGS` passes arguments to the command:
-`make export ARGS="--verbose"`. Code layout and conventions: [AGENTS.md](../AGENTS.md).
+`make export ARGS="--verbose"`. GitHub Actions runs `make test` and `make test-e2e` on every push and pull request.
+Code layout and conventions: [AGENTS.md](../AGENTS.md).
 
-The Label Studio setup from the first version still works for comparison: set the `LABEL_STUDIO_*` values in
-`.env`, then run `make ls-start` and, in a second terminal, `make ls-setup`. Its timeline lists one row per segment,
-so the review app is the recommended interface.
+## Upgrading from roboreview
 
-## Upgrading from egoreview
-
-roboreview was called egoreview until 2026-10-18. Rename your conda env (run `conda deactivate` first, then
-`conda rename -n egoreview roboreview`) and use `python -m roboreview.cli`. Your `reviews/`, `predictions/`,
-`features/`, `models/` and `app.db` carry over unchanged. You'll be signed out of the app once, and Hide deleted
-resets.
+The package is now `robocheck`: use `python -m robocheck.cli`. Your `reviews/`, `predictions/`, `features/`,
+`models/` and `app.db` carry over unchanged. `train` and `report` now need `--taxonomy FILE`: copy the taxonomy
+file your reviews used (roboreview's `taxonomies/shirt-packing.json`). You'll be signed out of the app once, and
+Hide deleted resets. The
+egocentric download and clip commands, the Label Studio setup, the example and the released model stay in
+[roboreview](https://github.com/abhishek0093/roboreview).

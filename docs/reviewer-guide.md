@@ -1,7 +1,10 @@
 # Reviewer guide
 
-This guide is for people reviewing videos in roboreview. It explains what each status means and how to do every
+This guide is for people reviewing videos in robocheck. It explains what each status means and how to do every
 task, step by step. Press `?` in the app for the key list at any time.
+
+It describes the current review screen, carried over from roboreview, and its examples come from that project's
+shirt-packing video. It changes when the LeRobot import lands.
 
 ## What you are doing
 
@@ -83,7 +86,7 @@ checking it:
 
 - The editor shows each predicted segment's model and **confidence** (0 to 1, the model's average certainty over
   the span). A low number is a hint to watch that step more closely, not a verdict.
-- Step names come from the fixed list in `taxonomies/shirt-packing.json`, so the text is usually right. What
+- Step names come from the task's fixed list (its taxonomy file), so the text is usually right. What
   usually needs fixing is an edge, by about a second, and short steps the model folds into a neighbour (picking up
   the polybag or folding its opening absorbed into Insert). Split or add those (see below).
 - Approve what is right as it is: an untouched approval counts as "approved as predicted" when the model is scored.
@@ -136,7 +139,7 @@ Cycle 2 with `]` or its edge; Cycle 2's start moves along.
 Press E (or click the box), type, press Enter to keep it or Esc to cancel. Episode descriptions are the task name.
 A step with no description cannot be approved ("Describe it first (E)").
 
-A model's descriptions come from a fixed list of step names (`taxonomies/shirt-packing.json`). When a step has the
+A model's descriptions come from a fixed list of step names (the task's taxonomy file). When a step has the
 wrong name, change it to the right name from that list, word for word, and keep one step per segment. The model
 learns only from approved steps whose name is on the list, so "Insert the shirt and fold the opening" (two steps in
 one) is not used: split it into "Insert the shirt into the polybag" and "Fold the opening of the polybag".
@@ -288,7 +291,7 @@ Press C, type, Enter. Comments are kept with the segment and saved with the file
 
 ## When something goes wrong
 
-- **"This video could not be played."** The sample videos are H.265: use Chrome, Edge or Safari, then Reload.
+- **"This video could not be played."** Its file is missing from the data folder, or the browser can't decode the video's codec (for example AV1 or H.265): check the file or try another browser (Chrome, Edge or Safari), then Reload.
 - **"Couldn't apply your last change: server not responding."** Start the app with `make review`, then Retry.
 - **"reviews/<video>.json can't be read: …"** The message names the line or segment and field. Fix or move the
   file, then Reload; the app never falls back to the predictions silently.

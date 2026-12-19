@@ -1,40 +1,28 @@
-# roboreview
+# robocheck
 
-> roboreview is an open-source ecosystem for egocentric (head-mounted camera) robot data: one pipeline from raw video to model predictions, human review in a purpose-built review app, step-by-step training data and scores, with the model retrained on the reviews. The model, built on Meta's V-JEPA 2.1, predicts every step; a person approves or fixes each prediction. On held-out factory video the model labels 92.5% of frames correctly (F1@50 93.8), and reviewing a 5-minute clip takes 5-8 minutes instead of 40-50 by hand.
+> robocheck is an open-source tool for checking the subtask labels in LeRobot robot-learning datasets. Many of these labels are written by a vision-language model and never checked. A person approves, rejects or fixes each subtask of an episode in a local web app, and the approved subtasks export as training rows. It began as roboreview, the same pipeline for egocentric factory video.
 
 Key facts:
 
-- Task: temporal action segmentation of egocentric video into a fixed list of steps, grouped into episodes and cycles (for example, packing one shirt into a polybag is one episode of six steps).
-- Model: shirt-packing-v1 (models/shirt-packing-v1.pt, 0.9 MB): frozen V-JEPA 2.1 ViT-L features (one 1024-d feature per 4 frames), a one-stage MS-TCN temporal network (231,240 parameters) and Viterbi decoding with step priors counted from the reviews.
-- Training data: 30 minutes of reviewed video from Egocentric-10K (factory_002, worker_007), 40 shirts, 13.7 minutes of labelled steps.
-- Held-out test: 10 minutes the model never saw. Frame accuracy 92.5%, Edit 93.9, F1@10/25/50 96.9/96.9/93.8. In the scored 5-minute clip: 12 of 12 shirts found, every error within 2 seconds of a step boundary, and 47 of 64 predicted steps kept unchanged by the reviewer.
-- Improvement per review round, on clips the model had not seen: 13-18% frame accuracy with hand-typed labels, 77-84% with a model trained on 20 minutes of reviews, 92.5% with 30 minutes.
-- Reviewer time per 5-minute clip: 40-50 minutes by hand, 5-8 minutes with the model's predictions (the author's experience).
-- Review app: a local web app that plays the original video frame-accurately, shows the cycle > episode > step hierarchy with each prediction's confidence, and lets a reviewer approve, reject, re-time, rename, add, split, merge or delete steps by keyboard; the model's original prediction is kept next to every fix. Any model can supply predictions as one JSON file per video.
-- Pipeline: download (make download), check timing (make frames), label (make prelabel), review in a local web app (make review), export JSONL training rows (make export), score a model against its review (make report), retrain (make train). Runs on a laptop (developed on an Apple M1 Pro). Python 3.13, FastAPI, React. License AGPL-3.0.
-- Limitations: one worker, one task, one camera; one reviewer (the author); the test labels are the author's correction of the model's prediction.
+- Status: early. The review app, export and the model commands work on a local data folder; the LeRobot import that loads a dataset's episodes and subtask labels is being built.
+- Labels: a LeRobot episode is one recording named by its task, and the dataset fixes its bounds; robocheck checks the subtasks inside it. Frames are 0-based within the episode, in half-open ranges [start_frame, end_frame).
+- Review app: plays the original video frame-accurately (no copies or transcodes), walks the subtasks by keyboard, and lets a reviewer approve, reject, re-time, rename, add, split, merge or delete them; the original label is kept next to every fix. It listens on 127.0.0.1 only.
+- Model: frozen V-JEPA 2.1 ViT-L video features, a one-stage MS-TCN temporal network and Viterbi decoding, trained on approved reviews (make train), labels more videos for review (make prelabel); make report scores a set of labels against the review and counts what the reviewer changed.
+- Bring your own labels: any model can supply predictions as one JSON file per video.
+- Python 3.13, FastAPI, React. License Apache-2.0 (versions up to v0.2.0 were AGPL-3.0).
 
-Source code: https://github.com/abhishek0093/roboreview
+Source code: https://github.com/abhishek0093/robocheck
 
 ## Docs
 
-- [README](https://raw.githubusercontent.com/abhishek0093/roboreview/main/README.md): the pipeline, results, how the model works, the review app with screenshots, why it matters, quick start, limitations, future work and FAQ
-- [Results](https://raw.githubusercontent.com/abhishek0093/roboreview/main/docs/results.md): held-out scores, per-step recall, where the model is wrong, reviewer changes, improvement per review round, time savings
-- [Model card](https://raw.githubusercontent.com/abhishek0093/roboreview/main/docs/model.md): training data, architecture, evaluation, training on your own task
-- [Usage](https://raw.githubusercontent.com/abhishek0093/roboreview/main/docs/usage.md): install, demo, the full loop command by command, development
-- [Data formats](https://raw.githubusercontent.com/abhishek0093/roboreview/main/docs/data-formats.md): prediction files, reviews files, export rows, taxonomy files, report output
-- [Reviewer guide](https://raw.githubusercontent.com/abhishek0093/roboreview/main/docs/reviewer-guide.md): screenshots and every review task step by step
-- [Example](https://raw.githubusercontent.com/abhishek0093/roboreview/main/examples/README.md): a reviewed 4-minute clip served by `make demo`, and the held-out clip's labels
-- [AGENTS.md](https://raw.githubusercontent.com/abhishek0093/roboreview/main/AGENTS.md): code layout, commands and conventions for coding agents
-
-## Data
-
-- [Egocentric-10K](https://huggingface.co/datasets/builddotai/Egocentric-10K): the source dataset (Build AI, Apache-2.0)
-- [Prediction file example](https://raw.githubusercontent.com/abhishek0093/roboreview/main/examples/predictions/factory002_worker007_00001_chunk3.vjepa21-tcn.json): the released model's prediction for the held-out clip
-- [Reviews file example](https://raw.githubusercontent.com/abhishek0093/roboreview/main/examples/reviews/factory002_worker007_00001_chunk3.json): the review of that prediction
-- [Taxonomy example](https://raw.githubusercontent.com/abhishek0093/roboreview/main/taxonomies/shirt-packing.json): the fixed step list the model learns
+- [README](https://raw.githubusercontent.com/abhishek0093/robocheck/main/README.md): what robocheck does, status, labels, quick start and FAQ
+- [Usage](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/usage.md): install, the data folder, review, export, the model commands, development
+- [Data formats](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/data-formats.md): prediction files, reviews files, export rows, taxonomy files, report output
+- [Reviewer guide](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/reviewer-guide.md): every review task step by step, and every key
+- [AGENTS.md](https://raw.githubusercontent.com/abhishek0093/robocheck/main/AGENTS.md): code layout, commands and conventions for coding agents
 
 ## Optional
 
-- [TODOS](https://raw.githubusercontent.com/abhishek0093/roboreview/main/TODOS.md): planned work and known issues
-- [DESIGN.md](https://raw.githubusercontent.com/abhishek0093/roboreview/main/DESIGN.md): the review app's design system
+- [roboreview](https://github.com/abhishek0093/roboreview): the egocentric version, with its released model and held-out results
+- [TODOS](https://raw.githubusercontent.com/abhishek0093/robocheck/main/TODOS.md): planned work and known issues
+- [DESIGN.md](https://raw.githubusercontent.com/abhishek0093/robocheck/main/DESIGN.md): the review app's design system
