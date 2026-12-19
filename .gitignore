@@ -16,6 +16,7 @@ exports/
 # Prelabeling: cached video features and trained models, rebuilt by make prelabel and make train
 features/
 /models/
-reviews/*.json
-reviews/*.tmp
+# Labels: model predictions and saved reviews in the default data folder (the repo root)
+/predictions/
+/reviews/
 self_notes.txt

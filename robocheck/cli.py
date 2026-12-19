@@ -2,12 +2,13 @@
 
     python -m robocheck.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
     python -m robocheck.cli add-user NAME          add a reviewer account (asks for the password)
+    python -m robocheck.cli frames [VIDEO_ID ...]  check each video's timing, store fps and num_frames in its JSON
     python -m robocheck.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
     python -m robocheck.cli train                  learn the prelabeling model from approved reviews
     python -m robocheck.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
     python -m robocheck.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
 
-review, export, train, prelabel and report take --root DIR to use another data folder; train and report take
+review, frames, export, train, prelabel and report take --root DIR to use another data folder; train and report take
 --taxonomy FILE, the label list. train and prelabel need the ML dependencies (make install-ml); report needs only numpy.
 """
 import argparse
@@ -23,6 +24,7 @@ from pathlib import Path
 from . import reviews, video
 from .library import ROOT
 from .models import PredictionFile, Taxonomy, live
+
 
 def cmd_review(args) -> int:
     import uvicorn
@@ -59,6 +61,38 @@ def cmd_add_user(args) -> int:
     return 0
 
 
+def cmd_frames(args) -> int:
+    """Check every video, not only new ones, so a frame count typed by hand is corrected."""
+    videos_dir = args.root / "egocentric_sample"
+    video_ids = args.video_ids or sorted(p.stem for p in videos_dir.glob("*.mp4"))
+    if not video_ids:
+        sys.exit("no videos in egocentric_sample/ yet; put each video there as <video_id>.mp4")
+    failed = 0
+    for video_id in video_ids:
+        try:
+            print(f"{video_id}: {video.write_timing(videos_dir / f'{video_id}.mp4')} frames, ready")
+        except (ValueError, subprocess.CalledProcessError, FileNotFoundError) as err:
+            print(f"{video_id}: FAILED: {err}")
+            failed += 1
+    return 1 if failed else 0
+
+
+def timing_problem(root: Path, doc) -> str | None:
+    """Why a saved review can't be used with its video's metadata, ending with the fix, or None. A video with no
+    metadata file can't be compared (reviews copied without their videos), so its review is used as saved."""
+    src = root / "egocentric_sample" / f"{doc.video.video_id}.mp4"
+    try:
+        info = video.read_timing(src)
+    except ValueError as err:
+        return str(err)
+    if info is None and video.meta_path(src).exists():
+        return "frames not checked yet; run make frames"
+    mismatch = reviews.timing_mismatch(doc, info)
+    if mismatch is None:
+        return None
+    return f"{mismatch}; run make frames to check the video and fix whichever file is wrong"
+
+
 def cmd_export(args) -> int:
     reviews_dir = args.root / "reviews"
     paths = [reviews_dir / f"{v}.json" for v in args.video_ids] or sorted(reviews_dir.glob("*.json"))
@@ -76,6 +110,11 @@ def cmd_export(args) -> int:
             continue
         except reviews.LoadError as err:
             print(f"{path.name}: FAILED, can't be read: {err}")
+            failed += 1
+            continue
+        problem = timing_problem(args.root, doc)
+        if problem:
+            print(f"{path.name}: FAILED, {problem}")
             failed += 1
             continue
         rows, skipped = reviews.export_rows(doc)
@@ -112,6 +151,9 @@ def cmd_train(args) -> int:
         if not fnmatch(video_id, taxonomy.videos):
             print(f"{video_id}: not a {taxonomy.name} video ({taxonomy.videos}), not used")
             continue
+        problem = timing_problem(args.root, doc)
+        if problem:
+            sys.exit(f"{problem}, then train again")
         labels, unmapped = segmenter.labels_from_review(doc, taxonomy)
         for seg_id, text in unmapped:
             print(f"{video_id}: approved {seg_id} {text!r} is not a label in {args.taxonomy.name}, so it is not "
@@ -192,10 +234,13 @@ def cmd_prelabel(args) -> int:
     failed = 0
     for video_id in video_ids:
         src = videos_dir / f"{video_id}.mp4"
-        info = video.read_timing(src) if src.exists() else None
-        reason = ("not found in egocentric_sample/" if not src.exists()
-                  else "its metadata has no frame count yet" if info is None
-                  else prelabel_blocker(args.root, video_id))
+        try:
+            info = video.read_timing(src) if src.exists() else None
+            reason = ("not found in egocentric_sample/" if not src.exists()
+                      else "frames not checked yet; run make frames" if info is None
+                      else prelabel_blocker(args.root, video_id))
+        except ValueError as err:
+            reason = str(err)
         if reason:
             print(f"{video_id}: skipped, {reason}")
             failed += bool(args.video_ids)  # a video asked for by name is never skipped quietly
@@ -337,6 +382,10 @@ def main() -> int:
     u = sub.add_parser("add-user", help="add a reviewer account")
     u.add_argument("username")
     u.set_defaults(func=cmd_add_user)
+    f = sub.add_parser("frames", parents=[data_root],
+                       help="check each video's timing and store fps and num_frames in its metadata JSON")
+    f.add_argument("video_ids", nargs="*", help="default: every egocentric_sample/*.mp4 in the data folder")
+    f.set_defaults(func=cmd_frames)
     e = sub.add_parser("export", parents=[data_root], help="write approved subtasks under approved episodes as JSONL")
     e.add_argument("video_ids", nargs="*", help="default: every reviews/*.json in the data folder")
     e.add_argument("--verbose", action="store_true", help="list the ids of skipped subtasks")

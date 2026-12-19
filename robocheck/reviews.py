@@ -130,6 +130,15 @@ def save_atomic(doc: ReviewFile, path: Path) -> None:
 
 # ---------------------------------------------------------------- rules
 
+def timing_mismatch(doc: ReviewFile, info: dict | None) -> str | None:
+    """Why a saved review no longer fits its video's checked timing ({"num_frames", "fps"}), or None. Shared by the
+    server and the CLI, so a review the app refuses is never exported or trained on."""
+    if info is None or (doc.video.num_frames, doc.video.fps) == (info["num_frames"], info["fps"]):
+        return None
+    return (f"reviews/{doc.video.video_id}.json was saved for {doc.video.num_frames} frames at {doc.video.fps} fps, "
+            f"but the video's metadata now says {info['num_frames']} frames at {info['fps']} fps")
+
+
 def assign_parents(doc: ReviewFile) -> dict[str, list[tuple[str, str | None]]]:
     """Set parent_id by containment for live segments and return the issues found, as (code, other_id) per id.
 

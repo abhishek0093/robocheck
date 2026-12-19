@@ -603,6 +603,28 @@ def test_export_reports_a_bad_file_writes_the_others_and_fails(tmp_path, monkeyp
     assert "gone.json: FAILED, not found; review and save that video first" in out and "v: " in out
 
 
+def test_export_refuses_a_review_saved_for_other_timing_than_the_videos_metadata(tmp_path, monkeypatch, capsys):
+    """Regression (review 2026-12-18): after make frames corrected a typed count, export still wrote rows past the end."""
+    save_atomic(doc_of(*BASE), tmp_path / "reviews" / "v.json")
+    meta = tmp_path / "egocentric_sample" / "v.json"
+    meta.parent.mkdir()
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    for written, fault in ((json.dumps({"fps": 30.0, "num_frames": N - 5}),
+                            f"reviews/v.json was saved for {N} frames at 30.0 fps, but the video's metadata now says "
+                            f"{N - 5} frames at 30.0 fps; run make frames to check the video and fix whichever file is "
+                            "wrong"),
+                           ("{", "v.json is not valid JSON"),
+                           # the check failed (make frames removed num_frames): the app won't open it either
+                           (json.dumps({"task": "pick cup", "fps": 30.0}), "frames not checked yet; run make frames")):
+        meta.write_text(written)
+        assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 1
+        assert f"v.json: FAILED, {fault}" in capsys.readouterr().out
+        assert not (tmp_path / "exports" / "v.jsonl").exists()
+    meta.write_text(json.dumps({"fps": 30, "num_frames": N}))  # the same timing, written as an int, still matches
+    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 0
+    assert (tmp_path / "exports" / "v.jsonl").exists()
+
+
 def test_export_root_reads_and_writes_inside_that_data_folder(tmp_path, monkeypatch, capsys):
     data = tmp_path / "examples"
     save_atomic(doc_of(*BASE), data / "reviews" / "v.json")

@@ -1,4 +1,4 @@
-// Frame and time math. Videos are constant frame rate from 0 (checked before review, eng D10/D12),
+// Frame and time math. Videos are constant frame rate from 0 (checked by make frames before review, eng D10/D12),
 // so frame i covers [i/fps, (i+1)/fps).
 
 /** The frame shown at media time t (seconds). The tolerance absorbs float error such as 0.1 * 30 and the player's

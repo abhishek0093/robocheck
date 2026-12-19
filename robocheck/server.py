@@ -74,10 +74,14 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     def timing(video_id: str) -> dict:
         source = videos_dir / f"{video_id}.mp4"
         if not source.exists() or source.stat().st_size == 0:
-            raise Unavailable(f"{source.name} is missing or empty (0 bytes); download it again")
-        info = video.read_timing(source)
+            raise Unavailable(f"{source.name} is missing or empty (0 bytes); put the original video back in "
+                              f"egocentric_sample/, then Reload")
+        try:
+            info = video.read_timing(source)
+        except ValueError as err:
+            raise Unavailable(f"{err}, then Reload") from err
         if info is None:
-            raise Unavailable("This video's metadata has no frame count or fps yet, so it can't be reviewed")
+            raise Unavailable("This video's frames haven't been checked yet: run make frames, then Reload")
         return info
 
     def reviews_path(video_id: str) -> Path:
@@ -92,9 +96,17 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
         except reviews.LoadError as err:  # eng D8: never fall back to predictions
             raise Unavailable(f"reviews/{video_id}.json can't be read: {err}. Fix or move the file, then Reload")
 
+    def saved_for(video_id: str, info: dict) -> ReviewFile | None:
+        """The saved review, refused if it was saved for other timing than the video's metadata gives now."""
+        saved = read_saved(video_id)
+        mismatch = reviews.timing_mismatch(saved, info) if saved is not None else None
+        if mismatch:
+            raise Unavailable(f"{mismatch}. Run make frames to check the video, fix whichever file is wrong, then Reload")
+        return saved
+
     def open_review(video_id: str) -> ReviewFile:
         info = timing(video_id)
-        saved = read_saved(video_id)
+        saved = saved_for(video_id, info)
         if saved is not None:
             return saved
         try:
@@ -116,8 +128,8 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
         if doc.video.video_id != video_id:
             raise HTTPException(422, "This document belongs to another video")
         info = timing(video_id)
-        if doc.video.num_frames != info["num_frames"]:
-            raise HTTPException(422, "Frame count does not match this video; reload the video")
+        if (doc.video.num_frames, doc.video.fps) != (info["num_frames"], info["fps"]):
+            raise HTTPException(422, "Frame count or fps does not match this video; reload the video")
         reviews.refresh(doc)
         return doc
 
@@ -143,12 +155,16 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     def list_videos(user: str = Depends(current_user)):
         out = []
         for meta_path in sorted(videos_dir.glob("*.json")):
-            meta, video_id = json.loads(meta_path.read_text()), meta_path.stem
+            video_id = meta_path.stem
+            try:
+                meta = json.loads(meta_path.read_text())
+            except ValueError:
+                meta = None
+            meta = meta if isinstance(meta, dict) else {}  # timing() below names what's wrong with the file
             item = {"video_id": video_id, "factory_id": meta.get("factory_id"), "worker_id": meta.get("worker_id"),
                     "clip": clip_label(video_id, meta), "problem": None, "revision": 0, "counts": None}
             try:
-                timing(video_id)
-                saved = read_saved(video_id)
+                saved = saved_for(video_id, timing(video_id))
                 if saved is not None:
                     item["revision"], item["counts"] = saved.revision, reviews.counts(saved)
             except Unavailable as err:
@@ -171,7 +187,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
         known(video_id)
         source = videos_dir / f"{video_id}.mp4"
         if not source.exists():
-            raise HTTPException(404, f"{source.name} is missing; re-download it")
+            raise HTTPException(404, f"{source.name} is missing; put the original video back in egocentric_sample/")
         return FileResponse(source, media_type="video/mp4")
 
     @app.post("/api/videos/{video_id}/apply")

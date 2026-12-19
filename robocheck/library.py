@@ -1,12 +1,10 @@
-"""Where videos, predictions and reviews live, shared by the CLI and the review server."""
+"""The default data folder (the repo root) and the prediction-file lookup, shared by the CLI and the review server."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PREDICTIONS = ROOT / "predictions"
-REVIEWS = ROOT / "reviews"
 
 
-def prediction_for(video_id: str, predictions_dir: Path = PREDICTIONS) -> Path | None:
+def prediction_for(video_id: str, predictions_dir: Path) -> Path | None:
     """The one prediction file for a video, or None. Several files is an error the caller must surface."""
     files = sorted(predictions_dir.glob(f"{video_id}.*.json"))
     if len(files) > 1:

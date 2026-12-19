@@ -1,6 +1,5 @@
 import json
 import os
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,7 +9,6 @@ from robocheck import cli, features, reviews, segmenter
 from robocheck.models import PredictionFile, Taxonomy
 from robocheck.segmenter import BACKGROUND, IGNORE, OTHER
 
-ROOT = Path(__file__).resolve().parent.parent
 STEP = features.FRAMES_PER_STEP
 
 # Two cycle-level episode types around a three-step episode; subtask class ids 2..6 in this order.
@@ -345,3 +343,29 @@ def test_train_then_prelabel_writes_a_prediction_the_app_opens(tmp_path, monkeyp
     assert [s.text for s in pred.segments if s.level == "subtask"][:3] == ["take", "insert", "seal"]
     doc = reviews.from_prediction(pred, num_frames, 30.0, "w.json")
     assert [s.validation_error for s in doc.segments if s.validation_error] == []
+
+    # A video asked for by name is never skipped quietly: each reason names the fix.
+    for video_id, meta in (("u", {"fps": 30.0}), ("y", {"fps": 0, "num_frames": num_frames})):
+        (tmp_path / "egocentric_sample" / f"{video_id}.mp4").write_bytes(b"not read")
+        (tmp_path / "egocentric_sample" / f"{video_id}.json").write_text(json.dumps(meta))
+    monkeypatch.setattr("sys.argv", ["robocheck", "prelabel", "--root", str(tmp_path), "u", "y", "gone"])
+    assert cli.main() == 1
+    out = capsys.readouterr().out
+    assert "u: skipped, frames not checked yet; run make frames" in out
+    assert "y: skipped, y.json needs a positive whole num_frames and a positive fps; run make frames" in out
+    assert "gone: skipped, not found in egocentric_sample/" in out
+
+
+def test_train_refuses_a_review_saved_for_other_timing_than_the_videos_metadata(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    doc = review_doc(seg("subtask", 0, 40, "take"), num_frames=120)
+    doc.segments[0].review.status = "approved"
+    reviews.save_atomic(doc, tmp_path / "reviews" / "v.json")
+    (tmp_path / "egocentric_sample").mkdir()
+    (tmp_path / "egocentric_sample" / "v.json").write_text(json.dumps({"fps": 30.0, "num_frames": 100}))
+    taxonomy = tmp_path / "t.json"
+    taxonomy.write_text(TAX.model_dump_json())
+    monkeypatch.setattr("sys.argv", ["robocheck", "train", "--root", str(tmp_path), "--taxonomy", str(taxonomy)])
+    with pytest.raises(SystemExit, match="reviews/v.json was saved for 120 frames at 30.0 fps, but the video's metadata "
+                                         "now says 100 frames at 30.0 fps; run make frames .*, then train again"):
+        cli.main()

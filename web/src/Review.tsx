@@ -103,7 +103,10 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     if (s && play) player.current?.playSegment(s);
   }, []);
 
-  const refreshVideos = useCallback(() => api.videos().then(setVideos).catch(() => {}), []);
+  const [videosError, setVideosError] = useState<string | null>(null);
+  const refreshVideos = useCallback(() => api.videos()
+    .then((v) => { setVideos(v); setVideosError(null); })
+    .catch((err: unknown) => setVideosError(err instanceof Error ? err.message : String(err))), []);
   useEffect(() => { void refreshVideos(); }, [refreshVideos]);
 
   const show = useCallback((s: Snapshot) => {
@@ -689,7 +692,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
 
   return (
     <div className={`app${insert ? " inserting" : ""}`} ref={appRef}>
-      <Header user={user} videos={videos} current={current} view={view} unsaved={unsaved} saveState={saveState}
+      <Header user={user} videos={videos} videosError={videosError} current={current} view={view} unsaved={unsaved} saveState={saveState}
         pickerOpen={pickerOpen} onPicker={setPickerOpen} onOpen={openVideo} onSave={() => void save()}
         onNextError={nextError} onSignOut={onSignOut} />
       {ready && doc && view ? (

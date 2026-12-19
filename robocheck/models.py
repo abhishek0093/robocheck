@@ -91,8 +91,8 @@ class Segment(BaseModel):
 
 class VideoInfo(BaseModel):
     video_id: str
-    fps: float
-    num_frames: int
+    fps: float = Field(gt=0, allow_inf_nan=False)
+    num_frames: int = Field(gt=0)
 
 
 class PredictionSet(BaseModel):
@@ -115,7 +115,7 @@ def live(segments: list[Segment]) -> list[Segment]:
     return [s for s in segments if s.review.status != "rejected"]
 
 
-# Taxonomy file: taxonomies/<task>.json, the fixed label list a model trains on and predicts.
+# Taxonomy file (passed with --taxonomy): the fixed label list a model trains on and predicts.
 
 class EpisodeType(BaseModel):
     text: str
@@ -130,7 +130,7 @@ class CycleType(BaseModel):
 class Taxonomy(BaseModel):
     name: str
     description: str = ""
-    videos: str = "*"  # which video ids this list labels, as a glob ("factory002_worker007_*")
+    videos: str = "*"  # which video ids this list labels, as a glob ("pick_cup_*")
     cycles: list[CycleType] = Field(min_length=1)
     aliases: dict[str, str] = {}  # reviewer text -> subtask label, for reviews written before this list
 

@@ -94,6 +94,19 @@ def test_second_save_on_a_stale_revision_asks_before_overwriting(browser, server
     assert saved["revision"] == 2 and saved["saved_by"] == "bo"
 
 
+@pytest.mark.parametrize("status_code, body, message", [
+    (200, [], "No videos yet. Put each video in egocentric_sample/, run make frames, then Reload."),
+    (500, {"detail": "disk unreadable"}, "Couldn't load the video list: disk unreadable. Reload the page."),
+])
+def test_picker_tells_an_empty_folder_and_a_failed_list_apart_from_filters(page: Page, server, status_code, body, message):
+    page.route("**/api/videos", lambda route: route.fulfill(status=status_code, content_type="application/json",
+                                                            body=json.dumps(body)))
+    sign_in(page, server)
+    picker = page.get_by_role("dialog", name="Pick a video")
+    expect(picker).to_contain_text(message)
+    expect(picker).not_to_contain_text("No videos match these filters")
+
+
 def test_switching_video_with_unsaved_changes_asks_and_cancel_keeps_them(page: Page, server):
     open_video(page, server)
     page.keyboard.press("a")

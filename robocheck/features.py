@@ -90,7 +90,7 @@ def extract(src: Path, num_frames: int) -> np.ndarray:
             clip = []
     if decoded != expected:
         raise ValueError(f"{src.name}: decoded {decoded} frames, expected {expected} "
-                         f"(every {SAMPLE_EVERY}nd of {num_frames}); check the frame count in its metadata")
+                         f"(every {SAMPLE_EVERY}nd of {num_frames}); run make frames to check its frame count")
     if clip:  # pad the last clip with its last frame; the padded steps are cut below
         run(clip + [clip[-1]] * (CLIP - len(clip)))
     return np.concatenate(out)[:n_steps(num_frames)].astype(np.float16)

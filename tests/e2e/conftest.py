@@ -7,6 +7,7 @@ the idle tests, and the clip once more as vid_00003 with no prediction file (an 
 web app (web/dist) is linked in, so the tests drive the same page reviewers use.
 """
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -78,10 +79,13 @@ class LiveServer:
 
 @pytest.fixture(scope="session")
 def clip(tmp_path_factory):
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("needs ffmpeg")
-    if not (REPO / "web" / "dist" / "index.html").exists():
-        pytest.skip("web app not built; run make install")
+    missing = ("needs ffmpeg" if shutil.which("ffmpeg") is None
+               else "web app not built; run make install" if not (REPO / "web" / "dist" / "index.html").exists()
+               else None)
+    if missing and os.environ.get("CI"):  # on CI, skipping would pass the browser tests with none of them run
+        pytest.fail(missing)
+    if missing:
+        pytest.skip(missing)
     path = tmp_path_factory.mktemp("clip") / "clip.mp4"
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
                     "-i", "testsrc2=size=320x240:rate=30", "-frames:v", "600", "-c:v", "libx264",

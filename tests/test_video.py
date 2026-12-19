@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from robocheck import cli
 from robocheck.video import check_timing, read_timing, write_timing
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
@@ -52,3 +53,57 @@ def test_empty_video_is_refused_and_gets_no_json(tmp_path):
     with pytest.raises(ValueError, match="0 bytes"):
         write_timing(src)
     assert not (tmp_path / "empty.json").exists()
+
+
+def test_frames_command_names_each_bad_file_keeps_going_and_unchecks_a_failed_video(tmp_path, monkeypatch, capsys):
+    """Regression (review 2026-12-18): a non-object metadata file or an mp4 with no video stream stopped the run with a
+    traceback, and a video that failed the check kept the frame count typed into its metadata, so the app opened it."""
+    videos = tmp_path / "egocentric_sample"
+    videos.mkdir()
+    clip(videos / "late.mp4", "-output_ts_offset", "1")
+    (videos / "late.json").write_text(json.dumps({"task": "pick cup", "fps": 30.0, "num_frames": 45}))
+    clip(videos / "listed.mp4")
+    (videos / "listed.json").write_text("[1, 2]")
+    clip(videos / "broken.mp4")
+    (videos / "broken.json").write_text("{")
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=duration=1",
+                    "-c:a", "aac", str(videos / "sound.mp4")], check=True)
+    clip(videos / "zlast.mp4")
+    monkeypatch.setattr("sys.argv", ["robocheck", "frames", "--root", str(tmp_path)])
+    assert cli.main() == 1
+    out = capsys.readouterr().out
+    assert "late: FAILED: late.mp4: starts at 1.000 s, not 0" in out
+    assert json.loads((videos / "late.json").read_text()) == {"task": "pick cup", "fps": 30.0}
+    assert read_timing(videos / "late.mp4") is None  # the app shows it as not checked instead of opening it
+    assert "listed: FAILED: listed.json is not a JSON object; fix the file" in out
+    assert "broken: FAILED: broken.json is not valid JSON" in out
+    assert "sound: FAILED: sound.mp4: no video stream" in out
+    assert "zlast: 45 frames, ready" in out
+
+
+@pytest.mark.parametrize("make_folder", [True, False])
+def test_frames_command_with_no_videos_says_where_to_put_them(tmp_path, monkeypatch, make_folder):
+    if make_folder:
+        (tmp_path / "egocentric_sample").mkdir()
+    monkeypatch.setattr("sys.argv", ["robocheck", "frames", "--root", str(tmp_path)])
+    with pytest.raises(SystemExit, match=r"no videos in egocentric_sample/ yet; put each video there as "
+                                         r"<video_id>\.mp4"):
+        cli.main()
+
+
+def test_frames_command_checks_every_video_corrects_a_typed_count_and_reports_failures(tmp_path, monkeypatch, capsys):
+    videos = tmp_path / "egocentric_sample"
+    videos.mkdir()
+    clip(videos / "new.mp4")
+    clip(videos / "typed.mp4")
+    (videos / "typed.json").write_text(json.dumps({"task": "pick cup", "fps": 30.0, "num_frames": 50}))
+    (videos / "empty.mp4").write_bytes(b"")
+    monkeypatch.setattr("sys.argv", ["robocheck", "frames", "--root", str(tmp_path)])
+    assert cli.main() == 1
+    out = capsys.readouterr().out
+    assert "new: 45 frames, ready" in out
+    assert "typed: 45 frames, ready" in out
+    assert "empty: FAILED: empty.mp4 is empty (0 bytes)" in out
+    assert json.loads((videos / "typed.json").read_text()) == {"task": "pick cup", "fps": 30.0, "num_frames": 45}
+    monkeypatch.setattr("sys.argv", ["robocheck", "frames", "--root", str(tmp_path), "new", "typed"])
+    assert cli.main() == 0

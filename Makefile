@@ -1,11 +1,11 @@
-# All commands run in the roboreview conda env (CONDA_ENV=... picks another; ENV= uses the current Python).
+# All commands run in the robocheck conda env (CONDA_ENV=... picks another; ENV= uses the current Python).
 # Settings come from .env (copy .env.example). ARGS passes arguments on: make report ARGS="--taxonomy my-task.json".
-CONDA_ENV ?= roboreview
+CONDA_ENV ?= robocheck
 ENV := conda run --no-capture-output -n $(CONDA_ENV)
 -include .env
 export
 
-.PHONY: install install-ml test test-e2e review export train prelabel report
+.PHONY: install install-ml test test-e2e review frames export train prelabel report
 
 install:
 	$(ENV) python -m pip install -r requirements.txt
@@ -24,6 +24,9 @@ test-e2e:
 
 review:
 	$(ENV) python -m robocheck.cli review $(ARGS)
+
+frames:
+	$(ENV) python -m robocheck.cli frames $(ARGS)
 
 export:
 	$(ENV) python -m robocheck.cli export $(ARGS)

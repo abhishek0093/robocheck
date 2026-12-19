@@ -7,6 +7,7 @@ export type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" 
 interface Props {
   user: string;
   videos: VideoItem[];
+  videosError: string | null;
   current: VideoItem | null;
   view: View | null;
   unsaved: number;
@@ -55,7 +56,7 @@ export function Header(p: Props) {
           {p.current ? `${p.current.factory_id} · ${p.current.worker_id} · ${p.current.clip}` : "Pick a video"}
           <span aria-hidden="true">▾</span>
         </button>
-        {p.pickerOpen && <VideoPicker videos={p.videos} currentId={p.current?.video_id ?? null} onOpen={p.onOpen} />}
+        {p.pickerOpen && <VideoPicker videos={p.videos} error={p.videosError} currentId={p.current?.video_id ?? null} onOpen={p.onOpen} />}
       </div>
       {p.view && (
         <div className="counts" aria-label="Decided per level">
@@ -95,8 +96,8 @@ function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void 
   return null;
 }
 
-function VideoPicker({ videos, currentId, onOpen }: {
-  videos: VideoItem[]; currentId: string | null; onOpen: (id: string) => void;
+function VideoPicker({ videos, error, currentId, onOpen }: {
+  videos: VideoItem[]; error: string | null; currentId: string | null; onOpen: (id: string) => void;
 }) {
   const [factory, setFactory] = useState("all");
   const [worker, setWorker] = useState("all");
@@ -135,7 +136,14 @@ function VideoPicker({ videos, currentId, onOpen }: {
           </select>
         </label>
       </div>
-      {shown.length === 0 && <p className="meta pad">No videos match these filters.</p>}
+      {error ? (
+        <p className="meta pad" role="alert">Couldn't load the video list: {error}. Reload the page.</p>
+      ) : videos.length === 0 ? (
+        <p className="meta pad">
+          No videos yet. Put each video in <span className="mono">egocentric_sample/</span>, run{" "}
+          <span className="mono">make frames</span>, then Reload.
+        </p>
+      ) : shown.length === 0 && <p className="meta pad">No videos match these filters.</p>}
       {[...groups.entries()].map(([group, items]) => (
         <div key={group} className="group">
           <div className="group-name">{group}</div>

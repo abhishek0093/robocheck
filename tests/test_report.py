@@ -1,4 +1,8 @@
 """robocheck report: a prediction scored against its review, and the reviewer's changes (numpy only, no torch)."""
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -118,6 +122,18 @@ def test_report_scores_a_review_against_its_prediction(root, monkeypatch, capsys
     assert "MoF 100.0" in out and "(30 steps)" in out
     assert "      -  other  (0 steps)" in out  # no true steps: no recall, no division by zero
     assert "approved as predicted 3, edited 0" in out
+
+
+def test_report_runs_without_loading_torch(root):
+    # report needs numpy only (AGENTS.md); a fresh interpreter, so torch imported by other tests can't hide an import.
+    save(root, reviewed(), PRED)
+    code = ("import sys; from robocheck import cli; "
+            f"sys.argv = ['robocheck', 'report', '--root', {str(root)!r}, '--taxonomy', {str(root / 't.json')!r}]; "
+            "rc = cli.main(); assert 'torch' not in sys.modules, 'report loaded torch'; sys.exit(rc)")
+    done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent.parent,
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert "MoF 100.0" in done.stdout
 
 
 def test_a_review_with_nothing_approved_is_not_scored(root, monkeypatch, capsys):

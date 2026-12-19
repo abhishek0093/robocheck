@@ -1,1 +1,1 @@
-"""Review machine predictions on egocentric robot video."""
+"""Check and fix the subtask labels of robot-learning video."""

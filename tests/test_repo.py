@@ -1,5 +1,6 @@
 """Repository hygiene: what the tracked files must never hold."""
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,3 +24,11 @@ def test_prediction_format_has_no_idle_field():
     formats = (ROOT / "docs" / "data-formats.md").read_text()
     section = formats.split("## Label format", 1)[1].split("\n## ", 1)[0]
     assert "`idle`" not in section
+
+
+def test_data_folders_stay_out_of_git():
+    """The data folder defaults to the repo root, so reviewers' labels must never be one git add away from publishing."""
+    paths = ["predictions/v.m.json", "predictions/.v.m.json.tmp", "reviews/v.json", "reviews/aside/v.json",
+             "egocentric_sample/v.json", "features/v.npy", "models/m.pt", "exports/v.jsonl"]
+    done = subprocess.run(["git", "check-ignore", "--no-index", *paths], cwd=ROOT, capture_output=True, text=True)
+    assert sorted(done.stdout.split()) == sorted(paths)

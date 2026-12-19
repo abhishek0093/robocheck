@@ -111,11 +111,55 @@ def test_problem_videos_are_listed_with_their_reason(env):
     listed = {v["video_id"]: v for v in signed_in(env).get("/api/videos").json()}
     assert listed["v1"]["problem"] is None
     assert "empty (0 bytes)" in listed["v2"]["problem"]
-    assert "no frame count or fps yet" in listed["v3"]["problem"]
+    assert "frames haven't been checked yet: run make frames, then Reload" in listed["v3"]["problem"]
     assert "v5.mp4 is missing" in listed["v5"]["problem"]
+    assert all("download" not in v["problem"] and "Reload" in v["problem"] for v in listed.values() if v["problem"])
     r = signed_in(env).get("/api/videos/v3")
-    assert r.status_code == 409 and "no frame count or fps yet" in r.json()["detail"]["message"]
-    assert signed_in(env).get("/api/videos/v5/video").status_code == 404
+    assert r.status_code == 409 and "run make frames" in r.json()["detail"]["message"]
+    r = signed_in(env).get("/api/videos/v5/video")
+    assert r.status_code == 404 and "download" not in r.json()["detail"]
+
+
+@pytest.mark.parametrize("meta", [
+    "not json", "[1, 2]", {"num_frames": NUM_FRAMES}, {"fps": 0, "num_frames": NUM_FRAMES},
+    {"fps": -5, "num_frames": NUM_FRAMES}, {"fps": "30000/1001", "num_frames": NUM_FRAMES},
+    {"fps": 30, "num_frames": None}, {"fps": 30, "num_frames": "900"}, {"fps": 30, "num_frames": 0},
+    {"fps": 30, "num_frames": True},
+])
+def test_one_bad_metadata_file_is_that_videos_problem_not_a_failed_list(env, meta):
+    env.add_video("bad")
+    (env.root / "egocentric_sample" / "bad.json").write_text(meta if isinstance(meta, str) else json.dumps(meta))
+    client = signed_in(env)
+    r = client.get("/api/videos")
+    assert r.status_code == 200
+    listed = {v["video_id"]: v for v in r.json()}
+    assert listed["v1"]["problem"] is None
+    assert "bad.json" in listed["bad"]["problem"] and "Reload" in listed["bad"]["problem"]
+    r = client.get("/api/videos/bad")
+    assert r.status_code == 409 and "bad.json" in r.json()["detail"]["message"]
+
+
+def test_metadata_changed_after_a_save_names_both_frame_counts_instead_of_a_reload_loop(env):
+    client = signed_in(env)
+    doc = opened(client)["doc"]
+    assert client.put("/api/videos/v1", json={"doc": doc, "base_revision": 0}).status_code == 200
+    meta_path = env.root / "egocentric_sample" / "v1.json"
+    meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()), "num_frames": NUM_FRAMES - 50}))
+    r = client.get("/api/videos/v1")
+    assert r.status_code == 409
+    message = r.json()["detail"]["message"]
+    assert all(s in message for s in ("reviews/v1.json", str(NUM_FRAMES), str(NUM_FRAMES - 50), "make frames"))
+    listed = {v["video_id"]: v for v in client.get("/api/videos").json()}
+    assert listed["v1"]["problem"] == message
+
+
+@pytest.mark.parametrize("fps", [0, 25.0])
+def test_save_refuses_an_fps_that_is_not_the_videos(env, fps):
+    client = signed_in(env)
+    doc = opened(client)["doc"]
+    doc["video"]["fps"] = fps
+    assert client.put("/api/videos/v1", json={"doc": doc, "base_revision": 0}).status_code == 422
+    assert not (env.root / "reviews" / "v1.json").exists()
 
 
 def test_video_without_predictions_opens_empty(env):

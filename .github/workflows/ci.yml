@@ -6,6 +6,11 @@ on:
   push:
   pull_request:
 
+# A newer push to the same branch or pull request cancels the older run; every commit on main keeps its result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
@@ -15,6 +20,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # install scripts and tests never see the token
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -35,3 +42,27 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Browser tests
         run: make test-e2e ENV=
+
+  # train and prelabel need torch, which the test job leaves out so it keeps proving that report needs numpy only.
+  # Synthetic cached features: no V-JEPA download, no ffmpeg.
+  ml:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install Python packages with CPU-only torch
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install "torch>=2.14,<3" torchvision --index-url https://download.pytorch.org/whl/cpu  # timm needs torchvision
+          python -m pip install -r requirements-ml.txt
+      - name: Check torch imports (the tests below would skip without it)
+        run: python -c "import torch"
+      - name: Train and prelabel tests
+        run: python -m pytest -q -rs tests/test_segmenter.py
