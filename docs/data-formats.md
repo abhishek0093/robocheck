@@ -67,7 +67,7 @@ Rolling back to code from before the idle label: that code ignores `idle`, so ap
 ## Statuses and labels
 
 - **Pending:** not decided yet. Every prediction and every added segment starts here (idle segments start approved).
-- **Approved:** the span and the text are right. Approved subtasks under an approved episode are exported as training rows. A step without a description can't be approved.
+- **Approved:** the span and the text are right. Approved subtasks under an approved episode are exported as training rows. An episode is approved by A on it or its close-out row, or when an edit decides its last pending subtask (covered ones don't count). A step without a description can't be approved.
 - **Rejected:** wrong as given. It stays in the file for model scoring and is never exported; A restores it as approved and U as pending. Until something replaces it, it stays in the walk so you can fix it later.
 - **Deleted:** rejected because it is not a real step. It leaves the walk, loses its number and is struck through; A restores it. Rejecting a segment you added yourself deletes it.
 - **Idle:** a label, not a status, for a span where nothing useful happens. An approved idle subtask is a decided pause, not a training row.
