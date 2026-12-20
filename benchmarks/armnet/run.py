@@ -245,8 +245,6 @@ def start_model(train: list[str], data: dict, seed: int, head):
 def cmd_cv(args) -> int:
     from robocheck import head
 
-    if args.split and args.retries:
-        sys.exit("--split cuts each run into its attempts itself; use it without --retries")
     lines = gold_lines()
     names = sorted({key for x in lines for key in keys_of(x, args.retries)})  # name[1] is the label either way
     class_of = {name: i for i, name in enumerate(names)}
@@ -374,7 +372,7 @@ def cmd_failures(args) -> int:
     video_dims = 3 * next(iter(data.values()))[1].shape[1]
     folds, models = fold_of(lines), {}
     for folder in sorted((HERE / "predictions").iterdir()):
-        found = re.fullmatch(rf"{MODEL}(-retries|-split)?-(viterbi|argmax)-n(\d+)-s(\d+)", folder.name)
+        found = re.fullmatch(rf"{MODEL}(-retries|-split|-retries-split)?-(viterbi|argmax)-n(\d+)-s(\d+)", folder.name)
         if not found:
             continue
         size, seed = int(found[3]), int(found[4])
