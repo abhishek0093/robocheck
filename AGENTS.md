@@ -29,7 +29,7 @@ Labels: a LeRobot dataset holds **episodes**, one recording each, named by its t
   - `episodes/<video_id>.json`: one record per episode, written by `make import`: its video `file`, `start_frame`, `num_frames`, `fps`, `task`. Frames are 0-based within the episode.
   - `predictions/`: model output, one file per video, never modified by the app.
   - `reviews/` (saved reviews), `exports/`, `features/`, `models/`.
-- `docs/usage.md`: install, the data folder, review, export, the model commands, development. `docs/reviewer-guide.md`: task-by-task guide for reviewers. `docs/data-formats.md`: prediction, reviews, export, taxonomy and report formats. `DESIGN.md`: the design system.
+- `docs/usage.md`: install, the data folder, review, export, the model commands, development. `docs/reviewer-guide.md`: task-by-task guide for reviewers. `docs/data-formats.md`: prediction, reviews, export, taxonomy and report formats. `docs/benchmark.md`: Armnet benchmark scores (scores only; predictions and results stay local). `DESIGN.md`: the design system.
 
 ## Commands
 

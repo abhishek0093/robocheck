@@ -60,6 +60,7 @@ Not for reviewing. The model commands were developed on an Apple M1 Pro (Apple M
 - [Usage](docs/usage.md): install, the data folder, review, export, the model commands, development.
 - [Reviewer guide](docs/reviewer-guide.md): every review task in the app, step by step, and every key.
 - [Data formats](docs/data-formats.md): prediction files, reviews files, export rows, taxonomy files and report output.
+- [Armnet benchmark](docs/benchmark.md): the model against Macrodata's model and the Terra VLM, from the top camera alone.
 - [AGENTS.md](AGENTS.md): code layout and conventions for coding agents. [DESIGN.md](DESIGN.md): the review app's design system.
 
 ## License
