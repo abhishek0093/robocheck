@@ -6,6 +6,7 @@ cross-validation and writes predictions in the benchmark's own format, which Mac
 policy rollouts. Macrodata did not publish their folds, so ours are fixed here (seeded, stratified by task and cohort).
 
     python benchmarks/armnet/run.py drafts   # Terra's labels -> predictions/<video_id>.terra.json, to review in the app
+    python benchmarks/armnet/run.py drafts --ours  # our held-out predictions (OURS) -> predictions/<video_id>.vjepa21-tcn.json
     python benchmarks/armnet/run.py cv       # 4 folds x train sizes x seeds -> benchmarks/armnet/predictions/
     python benchmarks/armnet/run.py cv --split  # also cut each step into its attempts where a retry starts
     python benchmarks/armnet/run.py failures # rate each predicted attempt success or failed, in those files
@@ -40,6 +41,7 @@ ALL_FAILED = "-allfailed"  # the control: each variant's viterbi n16 and n30 see
 UPDATES = 6000  # head updates per fit, whatever the train size (epochs = UPDATES / episodes), fixed before scoring
 MIN_ATTEMPT_S = 0.5  # no cut leaves an attempt shorter than this (gold failed attempts: median 2.2 s), fixed before scoring
 CUT_TOL_S = 0.5  # a cut counts as right within this of a gold retry's start, when its threshold is chosen
+OURS = "vjepa21-tcn-retries-split-viterbi-n16-s0"  # docs/benchmark.md's model, the seed nearest its 3-seed mean
 
 
 def gold_lines() -> list[dict]:
@@ -66,30 +68,43 @@ def record_of(line: dict):
 # ---------------------------------------------------------------- drafts for the review app
 
 def cmd_drafts(args) -> int:
-    """Terra's labels (it labelled all 1,219 episodes) for each imported episode, as the prediction file the app opens
-    when there is no review."""
+    """The drafts the app opens when an episode has no review: Terra's labels (it labelled all 1,219 episodes), or with
+    --ours our cv predictions in OURS, each from a model that never trained on that episode (ratings are left out)."""
+    if args.ours:
+        folder = HERE / "predictions" / OURS
+        if not folder.is_dir():
+            sys.exit(f"no benchmarks/armnet/predictions/{OURS}; run cv --retries --split --sizes 16, then failures")
+        lines, model, version = lines_in(folder), MODEL, f"{OURS}, held out in 4-fold cross-validation"
+    else:
+        lines, model, version = (lines_in(BENCH / "baselines" / "terra"), "terra",
+                                 f"{BENCH_REPO}@{BENCH_REVISION[:8]} baselines/terra")
+    written, dropped = write_drafts(lines, model, version)
+    print(f"{written} episodes -> predictions/*.{model}.json; {dropped} labels shorter than a frame left out")
+    return 0
+
+
+def write_drafts(lines: list[dict], model: str, version: str) -> tuple[int, int]:
+    """Each imported episode's line as predictions/<video_id>.<model>.json, skipping episodes with a review (never
+    replace what it was made from); another model's file there stops it, as the app opens one prediction file per
+    episode. Returns (episodes written, labels shorter than a frame left out)."""
     out_dir = ROOT / "predictions"
     out_dir.mkdir(exist_ok=True)
     dropped = written = 0
-    for line in lines_in(BENCH / "baselines" / "terra"):
+    for line in lines:
         vid = video_id_of(line)
-        if library.read_record(ROOT, vid) is None:
-            continue  # not imported
-        record = record_of(line)
-        if (ROOT / "reviews" / f"{vid}.json").exists():
-            continue  # the app opens the review; never replace what it was made from
-        others = [p.name for p in out_dir.glob(f"{vid}.*.json") if p.name != f"{vid}.terra.json"]
+        record = library.read_record(ROOT, vid)
+        if record is None or (ROOT / "reviews" / f"{vid}.json").exists():
+            continue  # not imported, or reviewed
+        others = [p.name for p in out_dir.glob(f"{vid}.*.json") if p.name != f"{vid}.{model}.json"]
         if others:
             sys.exit(f"predictions/{others[0]} exists; the app opens one prediction file per episode")
         subtasks, n = lerobot.segments_from_seconds(
             [(s["label"], s["start_sec"], s["end_sec"]) for s in line["subtasks"]], record.fps, record.num_frames)
         dropped += n
-        pred = lerobot.episode_prediction(vid, record, subtasks, "terra",
-                                          f"{BENCH_REPO}@{BENCH_REVISION[:8]} baselines/terra")
-        (out_dir / f"{vid}.terra.json").write_text(pred.model_dump_json(indent=1))
+        pred = lerobot.episode_prediction(vid, record, subtasks, model, version)
+        (out_dir / f"{vid}.{model}.json").write_text(pred.model_dump_json(indent=1))
         written += 1
-    print(f"{written} episodes -> predictions/*.terra.json; {dropped} labels shorter than a frame left out")
-    return 0
+    return written, dropped
 
 
 # ---------------------------------------------------------------- cross-validation
@@ -449,7 +464,9 @@ def cmd_grade(args) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="armnet")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("drafts").set_defaults(func=cmd_drafts)
+    drafts = sub.add_parser("drafts")
+    drafts.add_argument("--ours", action="store_true", help="our held-out predictions (OURS) instead of Terra's")
+    drafts.set_defaults(func=cmd_drafts)
     cv = sub.add_parser("cv")
     cv.add_argument("--sizes", type=int, nargs="+", default=[8, 16, 24, 30], help="train episodes per task")
     cv.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])

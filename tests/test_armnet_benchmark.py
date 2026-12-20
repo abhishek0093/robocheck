@@ -4,6 +4,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
+
+from robocheck import models
 
 spec = importlib.util.spec_from_file_location("armnet_run", Path(__file__).parents[1] / "benchmarks" / "armnet" / "run.py")
 run = importlib.util.module_from_spec(spec)
@@ -106,3 +109,35 @@ def test_the_cut_threshold_is_the_one_that_finds_the_held_out_retry_starts():
 def test_an_attempt_the_next_one_retries_is_failed_whatever_the_classifier_says():
     tries = [{"label": "grasp"}, {"label": "grasp"}, {"label": "insert"}, {"label": "insert"}]
     assert run.ratings(tries, [0.1, 0.1, 0.9, 0.1], 0.5) == ["failed", "excellent", "failed", "excellent"]
+
+
+def test_drafts_are_written_under_the_models_name_for_imported_unreviewed_episodes_only(tmp_path, monkeypatch):
+    def line(n):
+        return {"episode": f"armnet-bimanual-{n:04d}", "subtasks": [
+            {"start_sec": 0.0, "end_sec": 4.0, "label": "Pick up the candle.", "rating": "failed"},
+            {"start_sec": 4.0, "end_sec": 4.01, "label": "Pick up the candle."},  # shorter than a frame at 20 fps
+            {"start_sec": 4.01, "end_sec": 10.0, "label": "End"}]}
+    reviewed = run.video_id_of(line(2))
+    (tmp_path / "reviews").mkdir()
+    (tmp_path / "reviews" / f"{reviewed}.json").write_text("{}")
+    imported = {run.video_id_of(line(n)) for n in (1, 2)}  # episode 3 is not imported
+    record = SimpleNamespace(fps=20.0, num_frames=200, task="Insert the candle")
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(run.library, "read_record", lambda root, vid: record if vid in imported else None)
+    assert run.write_drafts([line(1), line(2), line(3)], "vjepa21-tcn", "held out") == (1, 1)
+    assert sorted(p.name for p in (tmp_path / "predictions").iterdir()) == [f"{run.video_id_of(line(1))}.vjepa21-tcn.json"]
+    pred = models.PredictionFile.model_validate_json(next((tmp_path / "predictions").iterdir()).read_text())
+    assert (pred.model, pred.version) == ("vjepa21-tcn", "held out")
+    assert [(s.level, s.start_frame, s.end_frame, s.text) for s in pred.segments] == [
+        ("episode", 0, 200, "Insert the candle"), ("subtask", 0, 80, "Pick up the candle."), ("subtask", 80, 200, "End")]
+
+
+def test_another_models_draft_for_an_episode_stops_drafts_rather_than_leave_two(tmp_path, monkeypatch):
+    line = {"episode": "armnet-bimanual-0001", "subtasks": [{"start_sec": 0.0, "end_sec": 10.0, "label": "End"}]}
+    (tmp_path / "predictions").mkdir()
+    (tmp_path / "predictions" / f"{run.video_id_of(line)}.terra.json").write_text("{}")
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(run.library, "read_record", lambda root, vid: SimpleNamespace(fps=20.0, num_frames=200, task="t"))
+    with pytest.raises(SystemExit, match="terra.json exists"):
+        run.write_drafts([line], "vjepa21-tcn", "held out")
+    assert len(list((tmp_path / "predictions").iterdir())) == 1

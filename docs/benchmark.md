@@ -88,3 +88,5 @@ python benchmarks/armnet/run.py grade                            # Macrodata's g
 ```
 
 One fit takes about 90 s on an Apple M1 Pro.
+
+To review these predictions in the app, `python benchmarks/armnet/run.py drafts --ours` writes each episode's held-out prediction (seed 0, the seed nearest the 3-seed mean) as the draft the app opens; then run `make review`. Without `--ours` it writes Terra's labels instead. An episode keeps one draft, so remove the other model's files first.

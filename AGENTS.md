@@ -22,7 +22,7 @@ Labels: a LeRobot dataset holds **episodes**, one recording each, named by its t
   - Prelabeling (`train`, `prelabel`; needs `make install-ml`): `features.py` (frozen V-JEPA 2.1 features per 4-frame step, cached), `head.py` (the temporal network, torch), `segmenter.py` (labels from reviews and predictions, Viterbi decoding, the predicted hierarchy, scores; numpy only, so `report` runs without torch).
 - `web/src/`: the review app (React 19, TypeScript, Vite). Unit tests are `*.test.ts` (Vitest).
 - `tests/`: pytest. `tests/e2e/`: Playwright browser tests on a synthetic ffmpeg clip.
-- `benchmarks/armnet/run.py`: the Armnet subtask benchmark (Terra drafts to review, cross-validated training, Macrodata's grader).
+- `benchmarks/armnet/run.py`: the Armnet subtask benchmark (drafts to review from our held-out predictions or Terra's, cross-validated training, Macrodata's grader).
 - `.github/workflows/ci.yml`: `make test` and `make test-e2e` on every push and pull request.
 - The data folder (the repo root, or `--root DIR`), local and not in git:
   - `downloads/<owner>/<name>/`: LeRobot datasets as downloaded from the Hub; videos are read in place, never copied.
