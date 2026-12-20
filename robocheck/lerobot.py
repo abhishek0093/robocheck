@@ -9,7 +9,7 @@ import os
 import re
 from pathlib import Path
 
-from .models import EpisodeRecord, PredictedSegment, PredictionFile
+from .models import EpisodeRecord, Outcome, PredictedSegment, PredictionFile
 from .video import check_episode
 
 
@@ -74,18 +74,18 @@ def records(root: Path, dataset_dir: Path, camera: str, episodes: set[int] | Non
     return out, problems, missing
 
 
-def segments_from_seconds(rows: list[tuple[str, float, float]], fps: float, num_frames: int
+def segments_from_seconds(rows: list[tuple[str, float, float, Outcome | None]], fps: float, num_frames: int
                           ) -> tuple[list[PredictedSegment], int]:
-    """Labels given as (text, start s, end s) -> subtask segments, and how many were dropped (R10): start =
+    """Labels given as (text, start s, end s, outcome) -> subtask segments, and how many were dropped (R10): start =
     round(start x fps), end = round(end x fps), half-open, kept inside the episode; a span that rounds to no frames
     can't be shown, so it is counted instead."""
     out, dropped = [], 0
-    for text, start_s, end_s in rows:
+    for text, start_s, end_s, outcome in rows:
         start, end = max(0, round(start_s * fps)), min(num_frames, round(end_s * fps))
         if end <= start:
             dropped += 1
             continue
-        out.append(PredictedSegment(level="subtask", start_frame=start, end_frame=end, text=text))
+        out.append(PredictedSegment(level="subtask", start_frame=start, end_frame=end, text=text, outcome=outcome))
     return out, dropped
 
 

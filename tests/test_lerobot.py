@@ -84,15 +84,16 @@ def test_import_refuses_what_it_cannot_read(tmp_path, change, reason):
 
 
 def test_labels_in_seconds_round_to_frames_and_the_unshowable_are_counted():
-    rows = [("a", 0.0, 1.24), ("b", 1.24, 1.26), ("c", 1.26, 3.0), ("d", 2.9, 9.0)]
+    rows = [("a", 0.0, 1.24, "failed"), ("b", 1.24, 1.26, None), ("c", 1.26, 3.0, None), ("d", 2.9, 9.0, None)]
     segments, dropped = lerobot.segments_from_seconds(rows, 20, 50)
-    assert [(s.text, s.start_frame, s.end_frame) for s in segments] == [("a", 0, 25), ("c", 25, 50)]
+    assert [(s.text, s.start_frame, s.end_frame, s.outcome) for s in segments] == [("a", 0, 25, "failed"),
+                                                                                  ("c", 25, 50, None)]
     assert dropped == 2  # b rounds to no frames; d starts past the episode's end
 
 
 def test_episode_prediction_is_one_locked_episode_with_its_subtasks_inside():
     record = EpisodeRecord(file="v.mp4", start_frame=100, num_frames=50, fps=20, task="Fold the towel")
-    subtasks, _ = lerobot.segments_from_seconds([("Grasp", 0, 1), ("End", 1, 2.5)], 20, 50)
+    subtasks, _ = lerobot.segments_from_seconds([("Grasp", 0, 1, None), ("End", 1, 2.5, None)], 20, 50)
     pred = lerobot.episode_prediction("v", record, subtasks, "terra", "1")
     assert [(s.level, s.start_frame, s.end_frame, s.text) for s in pred.segments] == [
         ("episode", 0, 50, "Fold the towel"), ("subtask", 0, 20, "Grasp"), ("subtask", 20, 50, "End")]

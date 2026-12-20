@@ -116,7 +116,8 @@ def test_drafts_are_written_under_the_models_name_for_imported_unreviewed_episod
         return {"episode": f"armnet-bimanual-{n:04d}", "subtasks": [
             {"start_sec": 0.0, "end_sec": 4.0, "label": "Pick up the candle.", "rating": "failed"},
             {"start_sec": 4.0, "end_sec": 4.01, "label": "Pick up the candle."},  # shorter than a frame at 20 fps
-            {"start_sec": 4.01, "end_sec": 10.0, "label": "End"}]}
+            {"start_sec": 4.01, "end_sec": 8.0, "label": "Insert the candle into the lantern.", "rating": "ok"},
+            {"start_sec": 8.0, "end_sec": 10.0, "label": "End"}]}
     reviewed = run.video_id_of(line(2))
     (tmp_path / "reviews").mkdir()
     (tmp_path / "reviews" / f"{reviewed}.json").write_text("{}")
@@ -129,7 +130,9 @@ def test_drafts_are_written_under_the_models_name_for_imported_unreviewed_episod
     pred = models.PredictionFile.model_validate_json(next((tmp_path / "predictions").iterdir()).read_text())
     assert (pred.model, pred.version) == ("vjepa21-tcn", "held out")
     assert [(s.level, s.start_frame, s.end_frame, s.text) for s in pred.segments] == [
-        ("episode", 0, 200, "Insert the candle"), ("subtask", 0, 80, "Pick up the candle."), ("subtask", 80, 200, "End")]
+        ("episode", 0, 200, "Insert the candle"), ("subtask", 0, 80, "Pick up the candle."),
+        ("subtask", 80, 160, "Insert the candle into the lantern."), ("subtask", 160, 200, "End")]
+    assert [s.outcome for s in pred.segments] == [None, "failed", "success", None]  # ok counts as success; End unrated
 
 
 def test_another_models_draft_for_an_episode_stops_drafts_rather_than_leave_two(tmp_path, monkeypatch):

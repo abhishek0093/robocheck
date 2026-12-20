@@ -3,6 +3,7 @@
 export type Level = "cycle" | "episode" | "subtask" | "other";
 export type Status = "pending" | "approved" | "rejected";
 export type WalkLevel = "cycle" | "episode" | "subtask";
+export type Outcome = "success" | "failed";
 
 export interface Segment {
   id: string;
@@ -16,13 +17,14 @@ export interface Segment {
     status: Status;
     reviewer: string | null;
     reviewed_at: string | null;
-    original: { start_frame: number; end_frame: number; text: string } | null;
+    original: { start_frame: number; end_frame: number; text: string; outcome: Outcome | null } | null;
     derived_from: string[];
     comments: { author: string; at: string; text: string }[];
     deleted: boolean; // rejected because it is not a real step (Delete), not just wrong as given
   };
   validation_error: string | null;
   idle: boolean; // a subtask or other segment where nothing useful happens; a label, not a rejection
+  outcome: Outcome | null; // a subtask's attempt succeeded or failed; null: not rated
 }
 
 export interface ReviewFile {
@@ -60,6 +62,7 @@ export type Edit =
   | { op: "set_status"; id: string; status: Status }
   | { op: "set_text"; id: string; text: string }
   | { op: "comment"; id: string; text: string }
+  | { op: "set_outcome"; id: string; outcome: Outcome }
   | { op: "set_bounds"; id: string; start_frame: number; end_frame: number; push?: boolean }
   | { op: "add"; level: Level; start_frame: number; end_frame: number; text: string; idle?: boolean;
       status?: "pending" | "approved"; trim?: boolean } // trim: take only the frames it covers from its live siblings

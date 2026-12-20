@@ -188,7 +188,7 @@ function OutlineRow({ row, view, selected, covered, onSelect, onToggle, menu, me
   return (
     <div {...common} aria-expanded={row.hasKids ? row.open : undefined} data-id={s.id}
       className={`row ${s.review.status}${covered ? " covered" : ""}${flagged ? " flagged" : ""}${selected ? " selected" : ""}`}
-      aria-label={`${name}${view.edited[s.id] ? ", edited" : ""}`}
+      aria-label={`${name}${s.outcome === "failed" ? ", failed attempt" : ""}${view.edited[s.id] ? ", edited" : ""}`}
       onContextMenu={menu ? (e) => { e.preventDefault(); onMenu(s.id, e.currentTarget.getBoundingClientRect()); } : undefined}>
       {row.hasKids ? (
         <button className="tw" tabIndex={-1} aria-label={row.open ? "Collapse" : "Expand"}
@@ -199,6 +199,7 @@ function OutlineRow({ row, view, selected, covered, onSelect, onToggle, menu, me
       <Glyph name={glyph} title={flagged ? "Error" : STATUS_WORD[s.review.status]} />
       <span className="rname">{s.level === "cycle" || s.level === "other" ? fullName : label}</span>
       {s.idle && <span className="idle-tag">Idle</span>}
+      {s.outcome === "failed" && <span className="failed-tag">Failed</span>}
       {!plainIdle && <span className="rtext">{s.text || <em className="meta">No description</em>}</span>}
       {/* A fixed slot, so the text never reflows: ✎ when edited, "⋯" on hover, selection or focus (design H7a). */}
       <span className="rslot">

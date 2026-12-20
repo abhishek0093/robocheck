@@ -20,10 +20,12 @@ describe("key map", () => {
     expect(actionFor(press("u"))).toBe("markPending");
     expect(actionFor(press("i"))).toBe("markIdle");
     expect(actionFor(press("I", { shiftKey: true }))).toBe("markSpanIdle");
+    expect(actionFor(press("f"))).toBe("toggleFailed");
+    expect(actionFor(press("f", { target: { tagName: "TEXTAREA" } }))).toBe(null); // typing an f in a description
   });
 
   it("mark pending and the idle actions are edit actions, paused with the others while the server is down", () => {
-    for (const action of ["approve", "reject", "markPending", "markIdle", "markSpanIdle", "add", "split"] as const) {
+    for (const action of ["approve", "reject", "markPending", "markIdle", "markSpanIdle", "add", "split", "toggleFailed"] as const) {
       expect(EDIT_ACTIONS.has(action)).toBe(true);
     }
     expect(EDIT_ACTIONS.has("next")).toBe(false);

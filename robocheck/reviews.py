@@ -62,9 +62,10 @@ def from_prediction(pred: PredictionFile, num_frames: int, fps: float, file_name
         counters[p.level] += 1
         segments.append(Segment(
             id=f"{p.level[0]}{counters[p.level]:03d}",
-            level=p.level, start_frame=p.start_frame, end_frame=p.end_frame, text=p.text,
+            level=p.level, start_frame=p.start_frame, end_frame=p.end_frame, text=p.text, outcome=p.outcome,
             provenance=Provenance(model=pred.model, version=pred.version, confidence=p.confidence),
-            review=Review(original=Original(start_frame=p.start_frame, end_frame=p.end_frame, text=p.text)),
+            review=Review(original=Original(start_frame=p.start_frame, end_frame=p.end_frame, text=p.text,
+                                            outcome=p.outcome)),
         ))
     doc = ReviewFile(video=VideoInfo(video_id=pred.video_id, fps=fps, num_frames=num_frames),
                      prediction_set={"file": file_name, "model": pred.model, "version": pred.version},
@@ -260,7 +261,8 @@ def display_names(doc: ReviewFile, hidden: set[str] | None = None) -> dict[str, 
 
 def is_edited(s: Segment) -> bool:
     o = s.review.original
-    return o is not None and (o.start_frame, o.end_frame, o.text) != (s.start_frame, s.end_frame, s.text)
+    return o is not None and (o.start_frame, o.end_frame, o.text, o.outcome) != (s.start_frame, s.end_frame, s.text,
+                                                                                 s.outcome)
 
 
 def covered(doc: ReviewFile) -> set[str]:
@@ -279,13 +281,13 @@ def covered(doc: ReviewFile) -> set[str]:
 def changes(doc: ReviewFile, label=lambda text: text) -> dict:
     """What the reviewer did to the predicted subtasks (those with review.original), each counted once:
     deleted, replaced (rejected and split or merged into others), rejected, pending, approved as predicted, or
-    edited (approved with other frames or text). An edited subtask also counts toward edges_moved and/or
-    renamed; label maps a text to its canonical label, so an alias is not a rename. shift_s: the median
+    edited (approved with other frames, text or outcome). An edited subtask also counts toward edges_moved, renamed
+    and/or rerated (its outcome changed); label maps a text to its canonical label, so an alias is not a rename. shift_s: the median
     |current - original| of the moved edges, in seconds. Live subtasks without an original are added by the
     reviewer, or pieces of a split or merge (derived_from set); idle marks are neither."""
     split_from = {d for s in doc.segments for d in s.review.derived_from}
     out = dict.fromkeys(["predicted", "as_predicted", "edited", "edges_moved", "renamed", "deleted", "replaced",
-                         "rejected", "pending", "added", "pieces"], 0)
+                         "rerated", "rejected", "pending", "added", "pieces"], 0)
     shifts = []
     for s in (s for s in doc.segments if s.level == "subtask"):
         o, status = s.review.original, s.review.status
@@ -296,14 +298,16 @@ def changes(doc: ReviewFile, label=lambda text: text) -> dict:
         out["predicted"] += 1
         moved = [abs(a - b) for a, b in ((s.start_frame, o.start_frame), (s.end_frame, o.end_frame)) if a != b]
         renamed = label(s.text) != label(o.text)
+        rerated = s.outcome != o.outcome
         if status == "rejected":
             out["deleted" if s.review.deleted else "replaced" if s.id in split_from else "rejected"] += 1
         elif status == "pending":
             out["pending"] += 1
-        elif moved or renamed:
+        elif moved or renamed or rerated:
             out["edited"] += 1
             out["edges_moved"] += bool(moved)
             out["renamed"] += renamed
+            out["rerated"] += rerated
             shifts += moved
         else:
             out["as_predicted"] += 1
@@ -369,8 +373,9 @@ def _next_human_id(doc: ReviewFile) -> str:
     return f"h{max(nums, default=0) + 1:03d}"
 
 
-def _human(doc, level, start, end, text, derived_from=(), idle=False):
+def _human(doc, level, start, end, text, derived_from=(), idle=False, outcome=None):
     return Segment(id=_next_human_id(doc), level=level, start_frame=start, end_frame=end, text=text, idle=idle,
+                   outcome=outcome,
                    provenance=Provenance(model="human", version=""),
                    review=Review(original=None, derived_from=list(derived_from)))
 
@@ -601,6 +606,19 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         decided_by_editor()
         refresh(new)
         return new
+    if op == "set_outcome":
+        outcome = _field(edit, "outcome", str)
+        if outcome not in ("success", "failed"):
+            raise BlockedEdit(f"Unknown outcome {outcome!r}; use success or failed")
+        if target.level != "subtask":
+            raise BlockedEdit("Only subtasks are attempts that succeed or fail")
+        if target.review.status == "rejected":
+            raise BlockedEdit("Restore it first")
+        if outcome == target.outcome:
+            return new
+        target.outcome = outcome
+        decided_by_editor()
+        return new
     if op == "comment":
         text = _field(edit, "text", str).strip()
         if not text:
@@ -657,9 +675,11 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         if target.review.status == "rejected":
             raise BlockedEdit("Crop it with [ and ] instead, then approve it; "
                               "to keep two parts, approve one and add the other with +")
-        left = _human(new, target.level, target.start_frame, at, target.text, [target.id], idle=target.idle)
+        left = _human(new, target.level, target.start_frame, at, target.text, [target.id], idle=target.idle,
+                      outcome=target.outcome)
         new.segments.append(left)
-        right = _human(new, target.level, at, target.end_frame, target.text, [target.id], idle=target.idle)
+        right = _human(new, target.level, at, target.end_frame, target.text, [target.id], idle=target.idle,
+                       outcome=target.outcome)
         new.segments.append(right)
         target.review.status, target.review.reviewer, target.review.reviewed_at = "rejected", user, now()
         renamed = {left.id: {target.id}, right.id: {target.id}}
@@ -677,7 +697,8 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
             raise BlockedEdit(f"{names[other.id]} is not the next segment after {names[target.id]}")
         texts = list(dict.fromkeys(t.strip() for t in (target.text, other.text) if t.strip()))
         merged = _human(new, target.level, target.start_frame, other.end_frame, "; ".join(texts),
-                        [target.id, other.id], idle=target.idle and other.idle)
+                        [target.id, other.id], idle=target.idle and other.idle,
+                        outcome=target.outcome if target.outcome == other.outcome else None)
         for original in (target, other):
             original.review.status, original.review.reviewer, original.review.reviewed_at = "rejected", user, now()
         new.segments.append(merged)
@@ -729,6 +750,6 @@ def export_rows(doc: ReviewFile) -> tuple[list[dict], dict]:
             "start_frame": s.start_frame, "end_frame": s.end_frame,
             "start_s": round(s.start_frame / fps, 6), "end_s": round(s.end_frame / fps, 6),
             "subtask_text": s.text, "episode_id": ep.id, "episode_task": ep.text,
-            "cycle_id": ep.parent_id, "model": s.provenance.model, "edited": is_edited(s),
+            "cycle_id": ep.parent_id, "model": s.provenance.model, "edited": is_edited(s), "outcome": s.outcome,
         })
     return rows, {"flagged": flagged, "skipped_parent": skipped_parent, "idle": idle}

@@ -3,11 +3,12 @@
 import { LEVEL_NAMES, type ReviewFile, type Segment, type Snapshot, type View } from "./types";
 
 /** CSS classes for a block: its status (a flagged block shows "error"; a rejected one keeps "rejected" too, so
- *  its hatch still shows), "other", "idle" and "sel". */
+ *  its hatch still shows), "other", "idle", "failed" (a failed attempt) and "sel". */
 export function blockClass(s: Segment, selectedId: string | null): string {
   const flagged = s.validation_error !== null;
   const status = flagged ? (s.review.status === "rejected" ? "rejected error" : "error") : s.review.status;
-  return [status, s.level === "other" && "other", s.idle && "idle", s.id === selectedId && "sel"]
+  return [status, s.level === "other" && "other", s.idle && "idle", s.outcome === "failed" && "failed",
+    s.id === selectedId && "sel"]
     .filter(Boolean).join(" ");
 }
 
@@ -28,10 +29,12 @@ export function paintOrder(segs: Segment[], selectedId: string | null, covered: 
   return [...segs].sort((a, b) => r(a) - r(b) || a.start_frame - b.start_frame || a.end_frame - b.end_frame);
 }
 
-/** Tooltip and accessible name: the description, with "Idle" for idle segments and "Deleted" for deleted ones. */
+/** Tooltip and accessible name: the description, with "Idle" for idle segments, "Failed" for failed attempts and
+ *  "Deleted" for deleted ones. */
 export function blockTitle(s: Segment): string {
   if (s.review.deleted) return `Deleted: ${s.text}`;
-  return s.idle && s.text !== "Idle" ? `Idle: ${s.text}` : s.text;
+  const text = s.idle && s.text !== "Idle" ? `Idle: ${s.text}` : s.text;
+  return s.outcome === "failed" ? `Failed: ${text}` : text;
 }
 
 /** "Subtask 2.3.4", "Other 3": the same names the server's messages use (ENG-11). */

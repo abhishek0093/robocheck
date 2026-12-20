@@ -9,6 +9,13 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 Level = Literal["cycle", "episode", "subtask", "other"]
+Outcome = Literal["success", "failed"]  # how an attempt went: a label on subtasks, like idle, not a review status
+
+
+def _outcome_on_subtask(level: str, outcome: str | None) -> None:
+    if outcome is not None and level != "subtask":
+        name = {"cycle": "a cycle", "episode": "an episode", "other": "an other segment"}[level]
+        raise ValueError(f"outcome can only rate a subtask, not {name}")
 
 
 class PredictedSegment(BaseModel):
@@ -17,11 +24,13 @@ class PredictedSegment(BaseModel):
     end_frame: int
     text: str
     confidence: float | None = None
+    outcome: Outcome | None = None  # subtasks only; None: not rated
 
     @model_validator(mode="after")
     def _end_after_start(self):
         if self.end_frame <= self.start_frame:
             raise ValueError(f"end_frame {self.end_frame} must be greater than start_frame {self.start_frame}")
+        _outcome_on_subtask(self.level, self.outcome)
         return self
 
 
@@ -43,6 +52,7 @@ class Original(BaseModel):
     start_frame: int
     end_frame: int
     text: str
+    outcome: Outcome | None = None
 
 
 class Comment(BaseModel):
@@ -78,6 +88,7 @@ class Segment(BaseModel):
     review: Review = Review()
     validation_error: str | None = None
     idle: bool = False  # a span where nothing useful happens: a label on subtask and other segments, not a status
+    outcome: Outcome | None = None  # a subtask's attempt succeeded or failed; None: not rated
 
     @model_validator(mode="after")
     def _end_after_start(self):
@@ -87,6 +98,7 @@ class Segment(BaseModel):
         if self.idle and self.level not in IDLE_LEVELS:
             article = "an" if self.level == "episode" else "a"
             raise ValueError(f"idle can only mark a subtask or an other segment, not {article} {self.level}")
+        _outcome_on_subtask(self.level, self.outcome)
         return self
 
 

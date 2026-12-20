@@ -41,6 +41,7 @@ ALL_FAILED = "-allfailed"  # the control: each variant's viterbi n16 and n30 see
 UPDATES = 6000  # head updates per fit, whatever the train size (epochs = UPDATES / episodes), fixed before scoring
 MIN_ATTEMPT_S = 0.5  # no cut leaves an attempt shorter than this (gold failed attempts: median 2.2 s), fixed before scoring
 CUT_TOL_S = 0.5  # a cut counts as right within this of a gold retry's start, when its threshold is chosen
+OUTCOME = {"excellent": "success", "ok": "success", "failed": "failed"}  # the benchmark's attempt ratings
 OURS = "vjepa21-tcn-retries-split-viterbi-n16-s0"  # docs/benchmark.md's model, the seed nearest its 3-seed mean
 
 
@@ -69,7 +70,8 @@ def record_of(line: dict):
 
 def cmd_drafts(args) -> int:
     """The drafts the app opens when an episode has no review: Terra's labels (it labelled all 1,219 episodes), or with
-    --ours our cv predictions in OURS, each from a model that never trained on that episode (ratings are left out)."""
+    --ours our cv predictions in OURS, each from a model that never trained on that episode. Each attempt's rating
+    becomes its outcome (OUTCOME); an unrated one (End) has none."""
     if args.ours:
         folder = HERE / "predictions" / OURS
         if not folder.is_dir():
@@ -99,7 +101,8 @@ def write_drafts(lines: list[dict], model: str, version: str) -> tuple[int, int]
         if others:
             sys.exit(f"predictions/{others[0]} exists; the app opens one prediction file per episode")
         subtasks, n = lerobot.segments_from_seconds(
-            [(s["label"], s["start_sec"], s["end_sec"]) for s in line["subtasks"]], record.fps, record.num_frames)
+            [(s["label"], s["start_sec"], s["end_sec"], OUTCOME.get(s.get("rating"))) for s in line["subtasks"]],
+            record.fps, record.num_frames)
         dropped += n
         pred = lerobot.episode_prediction(vid, record, subtasks, model, version)
         (out_dir / f"{vid}.{model}.json").write_text(pred.model_dump_json(indent=1))

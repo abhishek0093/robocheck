@@ -359,7 +359,8 @@ def report_video(doc, args, taxonomy) -> bool:
         shift = f", median {c['shift_s']:.1f} s" if c["shift_s"] is not None else ""
         print(f"  changes to the {c['predicted']} predicted subtasks"
               f"{f' of {made_from.file}' if made_from else ''}: approved as predicted {c['as_predicted']}, "
-              f"edited {c['edited']} (edges moved {c['edges_moved']}{shift}; renamed {c['renamed']}), "
+              f"edited {c['edited']} (edges moved {c['edges_moved']}{shift}; renamed {c['renamed']}; "
+              f"rerated {c['rerated']}), "
               f"deleted {c['deleted']}, replaced {c['replaced']}, rejected {c['rejected']}, pending {c['pending']}; "
               f"added {c['added']}, pieces of splits and merges {c['pieces']}")
     return True

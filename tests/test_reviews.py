@@ -1027,3 +1027,56 @@ def test_numbering_skips_covered_segments_and_a_covered_parent_does_not_break_it
     assert view(with_cycle)["labels"][by_start(with_cycle, "episode", 200).id] == "–.1"  # outside the doc's cycles
     split = edit(doc_of(*BASE), "split", sub_at(doc_of(*BASE), 0).id, at_frame=50)
     assert sorted(labels_of(split).values()) == ["", "1.1.1", "1.1.2", "1.1.3", "1.2.1"]
+
+
+# ---------------------------------------------------------------- attempt outcomes (failed attempts, 2026-12-20)
+
+def test_a_models_outcome_is_kept_on_the_subtask_and_as_its_original():
+    doc = doc_of(seg("episode", 0, 300), seg("subtask", 0, 100, outcome="failed"), seg("subtask", 100, 200))
+    failed, unrated = sub_at(doc, 0), sub_at(doc, 100)
+    assert (failed.outcome, failed.review.original.outcome) == ("failed", "failed")
+    assert unrated.outcome is None and view(doc)["edited"][failed.id] is False
+
+
+@pytest.mark.parametrize("level, name", [("cycle", "a cycle"), ("episode", "an episode"), ("other", "an other segment")])
+def test_only_subtasks_have_an_outcome(level, name):
+    with pytest.raises(ValidationError, match=f"outcome can only rate a subtask, not {name}"):
+        doc_of(seg(level, 0, 300, outcome="failed"))
+
+
+def test_set_outcome_flips_a_subtask_records_who_marks_it_edited_and_exports_it():
+    doc = doc_of(seg("episode", 0, 300), seg("subtask", 0, 100, outcome="failed"))
+    sub, ep = sub_at(doc, 0), by_start(doc, "episode", 0)
+    doc = edit(edit(doc, "set_status", sub.id, user="a", status="approved"), "set_status", ep.id, status="approved")
+    assert edit(doc, "set_outcome", sub.id, outcome="failed") == doc  # unchanged: no new revision
+    new = edit(doc, "set_outcome", sub.id, outcome="success")
+    changed = sub_at(new, 0)
+    assert (changed.outcome, changed.review.original.outcome, changed.review.reviewer) == ("success", "failed", "ann")
+    assert view(new)["edited"][sub.id] is True and export_rows(new)[0][0]["outcome"] == "success"
+    c = reviews.changes(new)
+    assert (c["edited"], c["rerated"], c["as_predicted"]) == (1, 1, 0)
+    back = edit(new, "set_outcome", sub.id, outcome="failed")
+    assert view(back)["edited"][sub.id] is False and reviews.changes(back)["as_predicted"] == 1
+
+
+def test_set_outcome_is_refused_off_subtasks_on_rejected_ones_and_for_unknown_values():
+    doc = doc_of(seg("episode", 0, 300), seg("subtask", 0, 100), seg("subtask", 100, 200))
+    with pytest.raises(BlockedEdit, match="^Only subtasks are attempts that succeed or fail$"):
+        edit(doc, "set_outcome", by_start(doc, "episode", 0).id, outcome="failed")
+    with pytest.raises(BlockedEdit, match="^Unknown outcome 'maybe'; use success or failed$"):
+        edit(doc, "set_outcome", sub_at(doc, 0).id, outcome="maybe")
+    rejected = edit(doc, "set_status", sub_at(doc, 0).id, status="rejected")
+    with pytest.raises(BlockedEdit, match="^Restore it first$"):
+        edit(rejected, "set_outcome", sub_at(doc, 0).id, outcome="failed")
+    assert sub_at(edit(doc, "set_outcome", sub_at(doc, 100).id, outcome="failed"), 100).outcome == "failed"  # unrated
+
+
+def test_split_pieces_keep_the_outcome_and_a_merge_keeps_it_only_when_both_agree():
+    doc = doc_of(seg("episode", 0, 300), seg("subtask", 0, 100, outcome="failed"),
+                 seg("subtask", 100, 200, outcome="failed"), seg("subtask", 200, 300, outcome="success"))
+    split = edit(doc, "split", sub_at(doc, 0).id, at_frame=50)
+    assert [s.outcome for s in split.segments if s.review.derived_from] == ["failed", "failed"]
+    agree = edit(doc, "merge", sub_at(doc, 0).id, with_id=sub_at(doc, 100).id)
+    assert merged_of(agree).outcome == "failed"
+    differ = edit(doc, "merge", sub_at(doc, 100).id, with_id=sub_at(doc, 200).id)
+    assert merged_of(differ).outcome is None  # the reviewer rates the merged attempt

@@ -522,6 +522,12 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         return edit({ op: "add", level: s.level, text: "Idle", idle: true, status: "approved",
           start_frame: s.start_frame, end_frame: s.end_frame }, `Marked the span of ${nameOf(s)} idle`);
       }
+      case "toggleFailed": {
+        if (!s) return;
+        const outcome = s.outcome === "failed" ? "success" : "failed";
+        return edit({ op: "set_outcome", id: s.id, outcome },
+          outcome === "failed" ? `Marked ${nameOf(s)} a failed attempt` : `Marked ${nameOf(s)} a success`);
+      }
       case "editText": return editor.current?.focusText();
       case "comment": return editor.current?.focusComment();
       case "setStart": case "setEnd": {
@@ -723,6 +729,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
             onStatus={(status) => run(status === "approved" ? "approve" : status === "rejected" ? "reject" : "markPending")}
             onSpanIdle={() => run("markSpanIdle")}
             onAdd={addBeside} onMerge={() => mergeNext(true)} onDelete={remove}
+            onToggleFailed={() => run("toggleFailed")}
             onText={(text) => sel && edit({ op: "set_text", id: sel.id, text }, `Edited the text of ${nameOf(sel)}`)}
             onComment={(text) => sel && edit({ op: "comment", id: sel.id, text }, `Commented on ${nameOf(sel)}`)}
             onSetStart={() => run("setStart")} onSetEnd={() => run("setEnd")} />

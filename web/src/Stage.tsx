@@ -424,7 +424,7 @@ function Lanes({ doc, view, selected, covered, playhead, onSelect, onScrubStart,
       </div>
       <div className="legend" aria-hidden="true">
         <span><i className="lp" />Pending</span><span><i className="la" />Approved</span>
-        <span><i className="lr" />Rejected</span><span><i className="le" />Error</span><span><i className="li" />Idle</span>
+        <span><i className="lr" />Rejected</span><span><i className="le" />Error</span><span><i className="li" />Idle</span><span><i className="lf" />Failed</span>
         <span>Half height: other</span>
       </div>
     </>
@@ -587,7 +587,7 @@ function ZoomStrip({ doc, view, selected, covered, playhead, fps, pending, onSel
             <div key={s.id} className={`zblk ${blockClass(s, selectedId)} ${zoomBlockKind(s, selectedId, covered)}`}
               onClick={() => s.id !== selectedId && onSelect(s.id)} title={hoverTitle(view, s)} data-seg={s.id}
               style={{ left: pct(start), width: pct(from + end - start) }}>
-              <span className="zlab"><Glyph name={glyphFor(s.review.status, s.validation_error !== null)} title={STATUS_WORD[glyphFor(s.review.status, s.validation_error !== null)]} /><span className="mono">{view.labels[s.id]}</span>{s.idle && <span className="zidle">Idle</span>}</span>
+              <span className="zlab"><Glyph name={glyphFor(s.review.status, s.validation_error !== null)} title={STATUS_WORD[glyphFor(s.review.status, s.validation_error !== null)]} /><span className="mono">{view.labels[s.id]}</span>{s.idle && <span className="zidle">Idle</span>}{s.outcome === "failed" && <span className="zfail">Failed</span>}</span>
               {selected?.id === s.id && handles(s)}
             </div>
           );

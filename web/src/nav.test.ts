@@ -9,7 +9,7 @@ function seg(id: string, level: Segment["level"], start: number, end: number, pa
     id, level, parent_id: parent, start_frame: start, end_frame: end, text: id,
     provenance: { model: "m", version: "1", confidence: null },
     review: { status, reviewer: null, reviewed_at: null, original: null, derived_from: [], comments: [], deleted: false },
-    validation_error: null, idle: false,
+    validation_error: null, idle: false, outcome: null,
   };
 }
 

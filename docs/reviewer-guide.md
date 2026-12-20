@@ -55,7 +55,11 @@ the next Space replays it with the new start and end.
 **Idle** is a label, not a status: a span where nothing useful happens (waiting, a pause between steps). Idle
 segments are created approved and are never exported as steps.
 
-**Edited (✎)** means the span or text differs from what the model predicted. **Error (⚠)** means a segment
+**Failed attempt** is a label too: a subtask whose attempt did not work (the robot dropped the cube, missed the
+slot) and that is usually retried right after. It shows as a red strip along the bottom of the block and a
+**Failed** tag in the outline. It is still a real step, so approve it as usual; export marks it failed.
+
+**Edited (✎)** means the span, text or outcome differs from what the model predicted. **Error (⚠)** means a segment
 breaks a rule, for example a subtask that sits outside every episode; the editor says what is wrong.
 
 ### Which one do I choose?
@@ -92,9 +96,13 @@ every step; then it shows ✓ Reviewed.
 - Step names come from the task's fixed list (its taxonomy file), so the text is usually right. What
   usually needs fixing is an edge, by about a second, and short steps the model folds into a neighbour (picking up
   the polybag or folding its opening absorbed into Insert). Split or add those (see below).
+- A model that rates attempts marks the ones it thinks failed: red strip, **Failed** tag, and "Failed attempt"
+  next to **Outcome** in the editor ("Success" or "Not rated" otherwise). If the robot actually managed the
+  step, press F; if it failed and the model missed it, press F on that step too. The editor keeps the model's
+  verdict as "Original outcome".
 - Approve what is right as it is: an untouched approval counts as "approved as predicted" when the model is scored.
 - `make report` scores the model's prediction against your review and counts what you changed (approved as
-  predicted, edges moved, renamed, deleted, added). See [data formats](data-formats.md#report-output).
+  predicted, edges moved, renamed, rerated, deleted, added). See [data formats](data-formats.md#report-output).
 - When you finish a video, `make train` learns from it and the next `make prelabel` gets better.
 
 ## Fixing a span
@@ -246,6 +254,13 @@ Press I with the playhead in the quiet span:
 To turn a wrongly predicted span into idle: select it, press R, then Shift+I (or **Span idle** in the editor). The
 idle segment takes its exact frames.
 
+## The robot failed a step: failed attempt
+
+Select the subtask and press F, or press **Failed** next to **Outcome** in the editor. F again marks it a success.
+When the robot tries a step again, the retry is its own subtask: split the span where the retry starts (S), then
+press F on the first part. Split pieces keep the outcome; a merge keeps it only when both parts agree, and
+otherwise leaves it for you to rate. Only subtasks have an outcome, and a rejected one must be restored first.
+
 ## Changing your mind
 
 - U puts a segment back to pending.
@@ -284,6 +299,7 @@ Press C, type, Enter. Comments are kept with the segment and saved with the file
 | M | Merge with the next segment |
 | ⌘⌫ | Delete (an episode goes with its subtasks) |
 | I / Shift+I | Idle at the playhead / over a rejected span |
+| F | Failed attempt, or a success again (subtasks) |
 | Shift+F10 | The selected row's menu |
 | Enter / Esc | Into the first child / up to the parent |
 | 1 / 2 / 3 | Walk cycles / episodes / subtasks |

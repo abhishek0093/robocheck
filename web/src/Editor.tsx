@@ -26,7 +26,10 @@ interface Props {
   onAdd: (side: "after" | "before") => void;
   onMerge: () => void;
   onDelete: () => void;
+  onToggleFailed: () => void;
 }
+
+const OUTCOME_WORD = { success: "Success", failed: "Failed attempt" } as const;
 
 export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -115,9 +118,20 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
         <label>Length</label>
         <div className="meta"><span className="mono">{((s.end_frame - s.start_frame) / fps).toFixed(2)}</span> s</div>
         <span />
+        {s.level === "subtask" && <>
+          <label>Outcome</label>
+          <div>{s.outcome === "failed" ? <span className="failed-tag">{OUTCOME_WORD.failed}</span>
+            : <span className="meta">{s.outcome ? OUTCOME_WORD[s.outcome] : "Not rated"}</span>}</div>
+          <button className="btn" aria-pressed={s.outcome === "failed"} aria-label="Failed attempt"
+            title={s.outcome === "failed" ? "Mark it a success (F)" : "Mark it a failed attempt (F)"}
+            onClick={p.onToggleFailed} disabled={p.disabled}>Failed <kbd>F</kbd></button>
+        </>}
       </div>
       {original && (original.start_frame !== s.start_frame || original.end_frame !== s.end_frame) && (
         <div className="orig">Original frames: <s className="mono">{formatFrame(original.start_frame)}–{formatFrame(original.end_frame)}</s></div>
+      )}
+      {original && s.level === "subtask" && original.outcome !== s.outcome && (
+        <div className="orig">Original outcome: <s>{original.outcome ? OUTCOME_WORD[original.outcome] : "Not rated"}</s></div>
       )}
       <div>
         <label className="sr-only" htmlFor="desc">{s.level === "episode" ? "Task name" : "Description"}</label>

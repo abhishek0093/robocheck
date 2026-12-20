@@ -8,7 +8,7 @@ function seg(id: string, start: number, status: Status = "pending", extra: Parti
     id, level: "subtask", parent_id: null, start_frame: start, end_frame: start + 100, text: id,
     provenance: { model: "m", version: "1", confidence: null },
     review: { status, reviewer: null, reviewed_at: null, original: null, derived_from: [], comments: [], deleted: false },
-    validation_error: null, idle: false, ...extra,
+    validation_error: null, idle: false, outcome: null, ...extra,
   };
 }
 
@@ -18,12 +18,16 @@ describe("block classes", () => {
     expect(blockClass(seg("b", 0, "approved", { validation_error: "Overlaps" }), null)).toBe("error");
     expect(blockClass(seg("c", 0, "approved", { idle: true }), "c")).toBe("approved idle sel");
     expect(blockClass(seg("d", 0, "pending", { level: "other" }), null)).toBe("pending other");
+    expect(blockClass(seg("e", 0, "approved", { outcome: "failed" }), null)).toBe("approved failed");
+    expect(blockClass(seg("f", 0, "approved", { outcome: "success" }), null)).toBe("approved");
   });
 
   it("names idle blocks", () => {
     expect(blockTitle(seg("x", 0, "approved", { idle: true, text: "Idle" }))).toBe("Idle");
     expect(blockTitle(seg("x", 0, "approved", { idle: true, text: "waiting for tape" }))).toBe("Idle: waiting for tape");
     expect(blockTitle(seg("x", 0))).toBe("x");
+    expect(blockTitle(seg("x", 0, "approved", { outcome: "failed" }))).toBe("Failed: x");
+    expect(blockTitle(seg("x", 0, "approved", { outcome: "success" }))).toBe("x");
   });
 });
 

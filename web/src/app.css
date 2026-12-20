@@ -294,6 +294,18 @@ textarea {
 .zlab .zidle { color: var(--stage-ink-2); }
 .idle-tag { flex: none; font-size: 14px; line-height: 18px; padding: 0 4px; border: 1px dotted var(--ink-3); border-radius: 2px; color: var(--ink-2); }
 
+/* Failed attempt (a label, not a status, like idle; founder 2026-12-19): a solid strip along the bottom of the block
+   over whatever status shape it has, plus the word "Failed" in tags, titles and the legend. */
+.blk.failed::before, .zblk.failed::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; pointer-events: none;
+  background: var(--rejected-dark);
+}
+.zblk.failed::before { height: 4px; }
+.legend .lf { background: linear-gradient(to top, var(--rejected-dark) 3px, var(--stage-lane) 3px); }
+.zlab .zfail { color: var(--rejected-dark); }
+.failed-tag { flex: none; font-size: 14px; line-height: 18px; padding: 0 4px; border: 1px solid var(--rejected); border-radius: 2px; color: var(--rejected); }
+.btn[aria-pressed="true"] { background: var(--rejected-tint); border-color: var(--rejected); color: var(--rejected); }
+
 /* The outline row menu: a floating surface like the video picker (DESIGN.md elevation). */
 .row-menu { position: fixed; z-index: 20; min-width: 220px; padding: 4px; background: var(--chrome-field);
   border: 1px solid var(--chrome-rule); border-radius: 6px; box-shadow: 0 4px 12px rgba(23, 32, 27, .16); display: grid; }

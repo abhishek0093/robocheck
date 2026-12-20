@@ -42,6 +42,7 @@ A prediction file holds `video_id`, `model`, `version` and a flat list of segmen
 - `start_frame` and `end_frame`: 0-based frames in the video; the end is exclusive
 - `text`
 - `confidence`: optional
+- `outcome`: optional, on subtasks only: `success` or `failed`, how that attempt went. A retry of a step is a new subtask, so a failed attempt and the retry after it are two subtasks.
 
 Any model can supply predictions by writing this file; `make prelabel` writes one per video as `predictions/<video_id>.vjepa21-tcn.json`.
 
@@ -50,13 +51,16 @@ Any model can supply predictions by writing this file; `make prelabel` writes on
 `reviews/<video_id>.json` holds the video's timing, the prediction file it came from, the revision with who saved it and when, and every segment, rejected ones included. Each segment has its `level`, `parent_id`, frames and `text`, plus:
 - `review.status`: `pending`, `approved` or `rejected`. Rejected means the segment is wrong as predicted; it can be restored.
 - `review.reviewer` and `review.reviewed_at`: the last decision made through the app, not a tamper-proof audit trail (the page sends the whole document). A status change sets them, and so does a boundary or text edit on an approved or rejected segment; a pending segment with a reviewer was returned to pending.
-- `review.original`: the model's frames and text, kept while the reviewer edits; none for segments a reviewer added.
+- `review.original`: the model's frames, text and outcome, kept while the reviewer edits; none for segments a reviewer added.
 - `review.derived_from`: for split pieces, the segment they were split from; for a merge, both.
 - `idle`: `true` on a subtask or other segment where nothing useful happens. A file with `idle` on a cycle or episode can't be read.
+- `outcome`: `success` or `failed` on a subtask, how that attempt went; `null` when nobody rated it. Split pieces keep it; a merge keeps it only when both parts agree. A file with an outcome on a cycle, episode or other segment can't be read.
 - `review.deleted`: `true` on a rejected segment the reviewer deleted (not a real step), as opposed to one rejected as wrong.
 - `provenance`: the model, version and confidence the segment came from (`human` for reviewer-added ones).
 
-An export row (`exports/<video_id>.jsonl`) has `video_id`, `subtask_id`, `start_frame`, `end_frame`, `start_s`, `end_s`, `subtask_text`, `episode_id`, `episode_task`, `cycle_id`, `model` and `edited`.
+An export row (`exports/<video_id>.jsonl`) has `video_id`, `subtask_id`, `start_frame`, `end_frame`, `start_s`, `end_s`, `subtask_text`, `episode_id`, `episode_task`, `cycle_id`, `model`, `edited` and `outcome`.
+
+Rolling back to code from before the outcome field: that code ignores `outcome` and drops it from every review it saves.
 
 Rolling back to code from before the idle label: that code ignores `idle`, so approved idle subtasks would export as task rows named "Idle". Reject or remove idle subtasks first, and check that `grep -l '"idle": true' reviews/*.json` prints nothing.
 
@@ -67,7 +71,8 @@ Rolling back to code from before the idle label: that code ignores `idle`, so ap
 - **Rejected:** wrong as given. It stays in the file for model scoring and is never exported; A restores it as approved and U as pending. Until something replaces it, it stays in the walk so you can fix it later.
 - **Deleted:** rejected because it is not a real step. It leaves the walk, loses its number and is struck through; A restores it. Rejecting a segment you added yourself deletes it.
 - **Idle:** a label, not a status, for a span where nothing useful happens. An approved idle subtask is a decided pause, not a training row.
-- **Edited (✎)** marks a segment whose span or text differs from the model's; **Error (⚠)** marks one that breaks a rule (for example a subtask outside every episode).
+- **Failed attempt:** a label, not a status, for a subtask whose attempt failed (the robot dropped the cube, missed the slot). It is still a real step, so an approved failed attempt is exported, with `outcome` saying it failed.
+- **Edited (✎)** marks a segment whose span, text or outcome differs from the model's; **Error (⚠)** marks one that breaks a rule (for example a subtask outside every episode).
 - Numbers count only segments that are not out of the way, so after a merge, split or delete the steps you see stay numbered 1, 2, 3.
 
 ## Taxonomy file
@@ -95,9 +100,9 @@ factory002_worker007_00001_chunk3: review revision 7, made from this prediction
         -  other  (0 steps)
      76.3  Take the top folded shirt from the unpacked stack and place it on the table  (139 steps)
      ...
-  changes to the 64 predicted subtasks of factory002_worker007_00001_chunk3.vjepa21-tcn.json: approved as predicted 47, edited 16 (edges moved 16, median 1.0 s; renamed 0), deleted 1, replaced 0, rejected 0, pending 0; added 3, pieces of splits and merges 0
+  changes to the 64 predicted subtasks of factory002_worker007_00001_chunk3.vjepa21-tcn.json: approved as predicted 47, edited 16 (edges moved 16, median 1.0 s; renamed 0; rerated 0), deleted 1, replaced 0, rejected 0, pending 0; added 3, pieces of splits and merges 0
 ```
 
 - **Scores** compare the prediction with the review, one sample per 4 frames: frame accuracy (MoF, the share of samples with the right step or no step), Edit (how well the order of steps matches) and F1 at 10, 25 and 50% overlap (steps found, balancing missed and extra ones). Edit and F1 leave out "no step". Only the reviewed stretch counts: a review with pending steps says how much was scored.
-- **Changes** count each predicted subtask once: approved as predicted, edited (an edge moved and/or renamed to another step; an alias is not a rename), deleted (not a real step), replaced (split or merged into others), rejected or pending. Added steps are ones the reviewer drew; pieces come from splits and merges.
+- **Changes** count each predicted subtask once: approved as predicted, edited (an edge moved, renamed to another step and/or rerated, its outcome changed; an alias is not a rename), deleted (not a real step), replaced (split or merged into others), rejected or pending. Added steps are ones the reviewer drew; pieces come from splits and merges.
 - `--prediction FILE` scores another prediction against the same review, for example a held-out model on a review made from a later model's prediction.
