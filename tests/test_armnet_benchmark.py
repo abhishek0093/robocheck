@@ -73,3 +73,36 @@ def test_back_to_back_retries_get_alternating_classes_so_the_decoder_can_split_t
     keys = sorted(set(run.keys_of(line, True)))
     steps = run.step_labels(line, SimpleNamespace(fps=20.0, num_frames=100), {k: i for i, k in enumerate(keys)}, True)
     assert len(run.segmenter.runs(steps)) == 5  # three inserts stay three attempts
+
+
+def test_the_start_head_target_marks_the_two_steps_around_each_attempt_start_but_not_the_episodes_own():
+    record = SimpleNamespace(fps=20.0, num_frames=100)  # 25 steps of 0.2 s
+    line = {"subtasks": [{"start_sec": 0, "end_sec": 2, "label": "grasp"}, {"start_sec": 2, "end_sec": 5, "label": "grasp"}]}
+    assert list(np.flatnonzero(run.start_labels(line, record))) == [9, 10]
+
+
+def test_a_run_is_cut_at_its_likeliest_start_above_the_threshold_leaving_no_short_attempt():
+    prob = np.zeros(30)
+    prob[[3, 12, 14, 20]] = [0.9, 0.8, 0.95, 0.4]
+    # 3 is too close to the run's start, 12 too close to the stronger 14, and 20 is below the threshold
+    assert run.cut_runs([(0, 0, 30)], prob, 0.5, 5) == [(0, 0, 14), (0, 14, 30)]
+    assert run.cut_runs([(0, 0, 30)], prob, 0.3, 5) == [(0, 0, 14), (0, 14, 20), (0, 20, 30)]
+    assert run.cut_runs([(0, 0, 30), (1, 30, 40)], np.zeros(40), 0.5, 5) == [(0, 0, 30), (1, 30, 40)]  # nothing likely
+
+
+def test_gold_retries_merge_into_one_run_that_lists_where_each_retry_starts():
+    record = SimpleNamespace(fps=20.0, num_frames=100)
+    line = {"subtasks": [{"start_sec": 0, "end_sec": 1, "label": "grasp"}, {"start_sec": 1, "end_sec": 2, "label": "insert"},
+                         {"start_sec": 2, "end_sec": 4, "label": "insert"}, {"start_sec": 4, "end_sec": 5, "label": "End"}]}
+    assert run.retry_starts(line, record) == ([(0, 0, 5), (0, 5, 20), (0, 20, 25)], [10])
+
+
+def test_the_cut_threshold_is_the_one_that_finds_the_held_out_retry_starts():
+    prob = np.full(40, 0.2)
+    prob[[10, 30]] = [0.7, 0.45]  # a true retry start at 10; a false bump at 30
+    assert 0.45 < run.cut_threshold([([(0, 0, 40)], [10], prob)], min_steps=3, tol_steps=2) <= 0.7
+
+
+def test_an_attempt_the_next_one_retries_is_failed_whatever_the_classifier_says():
+    tries = [{"label": "grasp"}, {"label": "grasp"}, {"label": "insert"}, {"label": "insert"}]
+    assert run.ratings(tries, [0.1, 0.1, 0.9, 0.1], 0.5) == ["failed", "excellent", "failed", "excellent"]

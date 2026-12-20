@@ -7,6 +7,7 @@ policy rollouts. Macrodata did not publish their folds, so ours are fixed here (
 
     python benchmarks/armnet/run.py drafts   # Terra's labels -> predictions/<video_id>.terra.json, to review in the app
     python benchmarks/armnet/run.py cv       # 4 folds x train sizes x seeds -> benchmarks/armnet/predictions/
+    python benchmarks/armnet/run.py cv --split  # also cut each step into its attempts where a retry starts
     python benchmarks/armnet/run.py failures # rate each predicted attempt success or failed, in those files
     python benchmarks/armnet/run.py grade    # the grader on the rollouts -> benchmarks/armnet/results/
 
@@ -35,8 +36,10 @@ BENCH = ROOT / "downloads" / BENCH_REPO
 HERE = Path(__file__).resolve().parent
 MODEL = "vjepa21-tcn"
 FOLDS = 4
-ALL_FAILED = "-allfailed"  # the control: each variant's viterbi n30 seed 0 segments, every attempt marked failed
+ALL_FAILED = "-allfailed"  # the control: each variant's viterbi n16 and n30 seed 0 segments, every attempt failed
 UPDATES = 6000  # head updates per fit, whatever the train size (epochs = UPDATES / episodes), fixed before scoring
+MIN_ATTEMPT_S = 0.5  # no cut leaves an attempt shorter than this (gold failed attempts: median 2.2 s), fixed before scoring
+CUT_TOL_S = 0.5  # a cut counts as right within this of a gold retry's start, when its threshold is chosen
 
 
 def gold_lines() -> list[dict]:
@@ -148,28 +151,111 @@ def training_set(by_episode: dict, folds: dict, fold: int, size: int, seed: int)
     return train
 
 
-def to_line(line: dict, path: np.ndarray, record, names: list) -> dict:
-    """A decoded path as the benchmark's line: one subtask per run, contiguous from 0 to the episode's end."""
+def to_line(line: dict, path: np.ndarray, record, names: list, cut=None) -> dict:
+    """A decoded path as the benchmark's line: one subtask per run, contiguous from 0 to the episode's end. With
+    `cut` (a function of the runs), each run is first cut into its attempts."""
     end = record.num_frames / record.fps
+    runs = segmenter.runs(path)
     subtasks = [{"start_sec": round(min(s * features.FRAMES_PER_STEP / record.fps, end), 3),
                  "end_sec": round(min(e * features.FRAMES_PER_STEP / record.fps, end), 3), "label": names[c][1]}
-                for c, s, e in segmenter.runs(path)]
+                for c, s, e in (cut(runs) if cut else runs)]
     subtasks[-1]["end_sec"] = end
     return {"source": line["source"], "episode": line["episode"], "task": line["task"], "subtasks": subtasks}
+
+
+# ---------------------------------------------------------------- retries cut into attempts
+
+def start_labels(line: dict, record) -> np.ndarray:
+    """1 at the two steps either side of where an attempt starts (the episode's own start left out), else 0: the
+    target of the start head, which finds the start of a retry inside a run of one step."""
+    sec = features.FRAMES_PER_STEP / record.fps
+    out = np.zeros(features.n_steps(record.num_frames), dtype=np.int64)
+    for x in line["subtasks"][1:]:
+        k = min(round(x["start_sec"] / sec), len(out) - 1)
+        out[max(0, k - 1):k + 1] = 1
+    return out
+
+
+def cut_runs(runs: list[tuple], start_prob: np.ndarray, threshold: float, min_steps: int) -> list[tuple]:
+    """Each run (class, start, end) cut into attempts where a retry starts: at the most likely start steps first,
+    each at or above the threshold and leaving no attempt shorter than min_steps."""
+    out = []
+    for c, s, e in runs:
+        cuts = []
+        for k in sorted(range(s + min_steps, e - min_steps + 1), key=lambda k: -start_prob[k]):
+            if start_prob[k] < threshold:
+                break
+            if all(abs(k - j) >= min_steps for j in cuts):
+                cuts.append(k)
+        edges = [s, *sorted(cuts), e]
+        out += [(c, a, b) for a, b in zip(edges, edges[1:])]
+    return out
+
+
+def retry_starts(line: dict, record) -> tuple[list[tuple], list[int]]:
+    """The gold steps merged into runs of one label, and the steps where a retry starts inside them."""
+    sec = features.FRAMES_PER_STEP / record.fps
+    n = features.n_steps(record.num_frames)
+    runs, starts, prev = [], [], None
+    for x in line["subtasks"]:
+        a, b = min(round(x["start_sec"] / sec), n), min(round(x["end_sec"] / sec), n)
+        if x["label"] == prev and runs:
+            starts.append(a)
+            runs[-1] = (0, runs[-1][1], b)
+        elif b > a:
+            runs.append((0, a, b))
+        prev = x["label"]
+    return runs, starts
+
+
+def cut_threshold(held: list[tuple[list, list, np.ndarray]], min_steps: int, tol_steps: int) -> float:
+    """The threshold whose cuts of held-out gold runs best find the gold retry starts (F1 within tol_steps),
+    from probabilities of a start head that did not train on those episodes."""
+    def f1(t):
+        hit = n_cut = n_gold = 0
+        for runs, starts, prob in held:
+            run_starts = {a for _, a, _ in runs}
+            cuts = [a for _, a, _ in cut_runs(runs, prob, t, min_steps) if a not in run_starts]
+            free = list(starts)
+            for k in cuts:
+                near = [j for j in free if abs(j - k) <= tol_steps]
+                if near:
+                    free.remove(min(near, key=lambda j: abs(j - k)))
+                    hit += 1
+            n_cut, n_gold = n_cut + len(cuts), n_gold + len(starts)
+        return 2 * hit / max(1, n_cut + n_gold)
+    return max(np.arange(0.05, 0.96, 0.05), key=f1)
+
+
+def start_model(train: list[str], data: dict, seed: int, head):
+    """The start head on the training episodes, and its threshold from 2 inner folds of them, so test episodes
+    never touch either."""
+    held = []
+    for k in range(2):
+        fit_on = [e for i, e in enumerate(train) if i % 2 != k]
+        model = head.fit([(data[e][2], data[e][4]) for e in fit_on], 2, steps=-(-UPDATES // len(fit_on)), seed=seed)
+        for e in (e for i, e in enumerate(train) if i % 2 == k):
+            held.append((*retry_starts(data[e][0], data[e][1]), head.predict(model, data[e][2])[:, 1]))
+    per_s = data[train[0]][1].fps / features.FRAMES_PER_STEP
+    threshold = cut_threshold(held, round(MIN_ATTEMPT_S * per_s), round(CUT_TOL_S * per_s))
+    model = head.fit([(data[e][2], data[e][4]) for e in train], 2, steps=-(-UPDATES // len(train)), seed=seed)
+    return model, threshold
 
 
 def cmd_cv(args) -> int:
     from robocheck import head
 
+    if args.split and args.retries:
+        sys.exit("--split cuts each run into its attempts itself; use it without --retries")
     lines = gold_lines()
     names = sorted({key for x in lines for key in keys_of(x, args.retries)})  # name[1] is the label either way
     class_of = {name: i for i, name in enumerate(names)}
-    variant = MODEL + ("-retries" if args.retries else "")
+    variant = MODEL + ("-retries" if args.retries else "") + ("-split" if args.split else "")
     data = {}
     for x in lines:
         record = record_of(x)
         feats = features.load_or_extract(ROOT, video_id_of(x))
-        data[x["episode"]] = (x, record, feats, step_labels(x, record, class_of, args.retries))
+        data[x["episode"]] = (x, record, feats, step_labels(x, record, class_of, args.retries), start_labels(x, record))
     folds = fold_of(lines)
     tasks = sorted({x["task"] for x in lines})
     for size in args.sizes:
@@ -181,14 +267,20 @@ def cmd_cv(args) -> int:
                 model = head.fit(seqs, len(names), steps=-(-UPDATES // len(seqs)), seed=seed)
                 priors = segmenter.fit_priors([y for _, y in seqs], len(names))
                 trans = segmenter.log_transitions(priors)
+                starts, threshold, cut = (*start_model(train, data, seed, head), None) if args.split else (None, None, None)
                 for e in sorted(e for e, f in folds.items() if f == fold):
-                    x, record, feats, _ = data[e]
+                    x, record, feats = data[e][:3]
                     probs = head.predict(model, feats)
                     allowed = np.array([n[0] == x["task"] for n in names]) & (np.array(priors["steps"]) > 0)
                     log_e = np.where(allowed, np.log(np.maximum(probs, 1e-12)), -np.inf)
-                    out["viterbi"][x["task"]].append(to_line(x, segmenter.viterbi(log_e, trans), record, names))
-                    out["argmax"][x["task"]].append(to_line(x, log_e.argmax(axis=1), record, names))
-                print(f"{variant} n{size} seed {seed} fold {fold}: trained on {len(seqs)} episodes", flush=True)
+                    if args.split:
+                        prob = head.predict(starts, feats)[:, 1]
+                        min_steps = round(MIN_ATTEMPT_S * record.fps / features.FRAMES_PER_STEP)
+                        cut = lambda runs: cut_runs(runs, prob, threshold, min_steps)  # noqa: E731
+                    out["viterbi"][x["task"]].append(to_line(x, segmenter.viterbi(log_e, trans), record, names, cut))
+                    out["argmax"][x["task"]].append(to_line(x, log_e.argmax(axis=1), record, names, cut))
+                print(f"{variant} n{size} seed {seed} fold {fold}: trained on {len(seqs)} episodes"
+                      + (f", cut threshold {threshold:.2f}" if args.split else ""), flush=True)
             for decode, by_task in out.items():
                 folder = HERE / "predictions" / f"{variant}-{decode}-n{size}-s{seed}"
                 folder.mkdir(parents=True, exist_ok=True)
@@ -261,9 +353,17 @@ def failure_model(rows: dict, video_dims: int):
     return fit_failed(np.array([v for v, _ in every]), np.array([f for _, f in every], float), video_dims), threshold
 
 
+def ratings(tries: list[dict], probs, threshold: float) -> list[str]:
+    """Each attempt's rating: failed when the next attempt retries the same step (98% of such attempts are failed in
+    the gold rollouts), else by the classifier's probability against its threshold."""
+    after = [x["label"] for x in tries[1:]] + [None]
+    return ["failed" if q >= threshold or nxt == x["label"] else "excellent" for x, nxt, q in zip(tries, after, probs)]
+
+
 def cmd_failures(args) -> int:
     """Rate every predicted attempt in the cv folders: a classifier per fold, trained on the gold attempts of the same
-    training subset as the segmenter, rates each predicted subtask (End stays unrated, which counts as success)."""
+    training subset as the segmenter, rates each predicted subtask, and an attempt the next one retries is failed
+    (ratings; End stays unrated, which counts as success)."""
     lines = gold_lines()
     by_episode = {x["episode"]: x for x in lines}
     names = sorted({(x["task"], s["label"]) for x in lines for s in x["subtasks"]})
@@ -274,7 +374,7 @@ def cmd_failures(args) -> int:
     video_dims = 3 * next(iter(data.values()))[1].shape[1]
     folds, models = fold_of(lines), {}
     for folder in sorted((HERE / "predictions").iterdir()):
-        found = re.fullmatch(rf"{MODEL}(-retries)?-(viterbi|argmax)-n(\d+)-s(\d+)", folder.name)
+        found = re.fullmatch(rf"{MODEL}(-retries|-split)?-(viterbi|argmax)-n(\d+)-s(\d+)", folder.name)
         if not found:
             continue
         size, seed = int(found[3]), int(found[4])
@@ -287,11 +387,12 @@ def cmd_failures(args) -> int:
             predict, threshold = models[size, seed, fold]
             rows = attempt_rows(line, *data[line["episode"]], class_of)
             p = predict(np.array([v for v, _ in rows])) if rows else []
-            for x, q in zip([x for x in line["subtasks"] if x["label"] != "End"], p):
-                x["rating"] = "failed" if q >= threshold else "excellent"
+            tries = [x for x in line["subtasks"] if x["label"] != "End"]
+            for x, rating in zip(tries, ratings(tries, p, threshold)):
+                x["rating"] = rating
         write_lines(folder, preds)
         print(f"{folder.name}: rated", flush=True)
-        if found[2] == "viterbi" and size == 30 and seed == 0:
+        if found[2] == "viterbi" and size in (16, 30) and seed == 0:
             for line in preds:
                 for x in line["subtasks"]:
                     if x["label"] != "End":
@@ -355,6 +456,7 @@ def main() -> int:
     cv.add_argument("--sizes", type=int, nargs="+", default=[8, 16, 24, 30], help="train episodes per task")
     cv.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     cv.add_argument("--retries", action="store_true", help="alternate classes along retries of one step (keys_of)")
+    cv.add_argument("--split", action="store_true", help="cut each run into attempts with a start head (start_model)")
     cv.set_defaults(func=cmd_cv)
     sub.add_parser("failures").set_defaults(func=cmd_failures)
     g = sub.add_parser("grade")
