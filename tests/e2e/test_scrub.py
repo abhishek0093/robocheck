@@ -4,6 +4,7 @@
 # [300, 600) holding 1.2.1 (300-450) and 1.2.2 (450-600). With a subtask of Episode 1.1 selected, the zoom strip
 # shows frames 0-450.
 import re
+import sys
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -125,7 +126,11 @@ def test_right_click_and_ctrl_click_open_menus_without_moving_the_playhead(page:
     page.keyboard.down("Control")
     page.mouse.click(*zoom_point(page, 130))
     page.keyboard.up("Control")
-    page.keyboard.press("Escape")
+    if sys.platform == "darwin":  # the browser makes a Ctrl+click a right-click on a Mac only
+        expect(page.get_by_role("menu")).to_have_attribute("aria-label", "Actions for Subtask 1.1.2")
+        page.keyboard.press("Escape")
+    else:  # elsewhere it opens nothing (an Escape now would select the episode, which plays it)
+        expect(page.get_by_role("menu")).to_have_count(0)
     page.wait_for_timeout(300)
     assert shown(page) == before
 
