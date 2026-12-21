@@ -130,8 +130,9 @@ outcomes yet.
 3. Press J for the next subtask (K goes back). N jumps to the next pending one.
 4. When you decide an episode's last open subtask (approve, reject or delete it), the episode is approved too and
    the message says so; its approved subtasks then export. ⌘Z undoes both. To keep the episode out of the export,
-   reject it (R on the episode); an episode you set back to pending (U) stays pending until you decide a subtask
-   again. J still lands on the close-out row after the last subtask.
+   reject it (R on the episode); an episode you set back to pending (U), from approved or rejected, stays pending
+   until you decide a subtask again, and an episode you split, merge or add starts pending. J still lands on the
+   close-out row after the last subtask.
 5. Press ⌘S to save.
 
 ## Reviewing model predictions

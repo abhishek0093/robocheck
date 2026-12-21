@@ -550,8 +550,10 @@ def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
 
 def _close_out(before: ReviewFile, after: ReviewFile, user: str) -> None:
     """Approve each pending episode whose subtasks this edit left all decided, approved or rejected, as its
-    close-out row counts them (founder, QA 2026-12-20). Only on that change, so an episode the reviewer sets back
-    to pending stays pending until a step is decided again, and a rejected (unusable) one is never touched."""
+    close-out row counts them (founder, QA 2026-12-20). Only on that change, and only for an episode that was
+    already pending before the edit: one the reviewer sets back to pending (U, even from rejected) stays pending
+    until a step is decided again, a rejected (unusable) one is never touched, and an episode the edit creates
+    (split, merge, add) starts pending."""
     def episode_counts(doc):
         doc = doc.model_copy(deep=True)
         refresh(doc)  # parents as the rules see them
@@ -560,8 +562,9 @@ def _close_out(before: ReviewFile, after: ReviewFile, user: str) -> None:
         done, total = counts.get(seg_id, [0, 0])
         return total > 0 and done == total
     was, is_ = episode_counts(before), episode_counts(after)
+    pending_before = {s.id for s in before.segments if s.level == "episode" and s.review.status == "pending"}
     for e in after.segments:
-        if (e.level == "episode" and e.review.status == "pending" and all_decided(is_, e.id)
+        if (e.id in pending_before and e.review.status == "pending" and all_decided(is_, e.id)
                 and not all_decided(was, e.id)):
             e.review.status, e.review.reviewer, e.review.reviewed_at = "approved", user, now()
 

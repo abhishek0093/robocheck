@@ -1130,3 +1130,27 @@ def test_split_pieces_keep_the_outcome_and_a_merge_keeps_it_only_when_both_agree
     assert merged_of(agree).outcome == "failed"
     differ = edit(doc, "merge", sub_at(doc, 100).id, with_id=sub_at(doc, 200).id)
     assert merged_of(differ).outcome is None  # the reviewer rates the merged attempt
+
+
+# Regression (pre-landing review, 2026-12-21): close-out approved episodes it never saw pending. U on a rejected
+# episode whose steps were decided approved it in the same edit, and split, merged or newly drawn episodes around
+# decided steps came back approved, all with no toast.
+
+def test_u_on_a_rejected_episode_with_decided_steps_sets_it_pending_not_approved():
+    doc = doc_of(*BASE)
+    doc = edit(doc, "set_status", by_start(doc, "episode", 300).id, status="rejected")
+    doc = edit(doc, "set_status", by_start(doc, "subtask", 300).id, status="approved")
+    doc = edit(doc, "set_status", by_start(doc, "episode", 300).id, status="pending")
+    assert status(doc, "episode", 300) == "pending"
+    assert export_rows(doc)[0] == []
+
+
+def test_episodes_an_edit_creates_around_decided_steps_stay_pending():
+    doc = doc_of(*BASE)
+    for start in (0, 100):
+        doc = edit(doc, "set_status", by_start(doc, "subtask", start).id, status="approved")
+    doc = edit(doc, "set_status", by_start(doc, "episode", 0).id, status="pending")
+    doc = edit(doc, "split", by_start(doc, "episode", 0).id, at_frame=100)
+    pieces = [s for s in doc.segments if s.level == "episode" and s.review.original is None]
+    assert len(pieces) == 2 and all(p.review.status == "pending" for p in pieces)
+    assert export_rows(doc)[0] == []
