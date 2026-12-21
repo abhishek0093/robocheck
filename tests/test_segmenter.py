@@ -167,6 +167,22 @@ def test_nothing_inside_a_rejected_episode_is_learned():
     assert at(labels, 280) == BACKGROUND and at(labels, 399) == BACKGROUND  # finished: the rest is background
 
 
+def test_steps_inside_a_rejected_episode_neither_keep_the_review_open_nor_leak_out_of_it():
+    # Regression (pre-landing review, 2026-12-21): a pending step in an unusable episode kept the review unfinished,
+    # and an approved step that only partly overlaps one was learned inside it.
+    doc = review_doc(seg("episode", 0, 100, "Pack"), seg("subtask", 0, 40, "take"),
+                     seg("episode", 200, 300, "Pack"), seg("subtask", 200, 240, "take"),
+                     seg("subtask", 180, 220, "seal"))
+    decide(doc, 0)
+    decide(doc, 180)  # flagged layout: it starts before the unusable episode
+    for s in doc.segments:
+        if s.level == "episode":
+            s.review.status = "rejected" if s.start_frame == 200 else "approved"
+    labels, _ = segmenter.labels_from_review(doc, TAX)
+    assert at(labels, 220) == IGNORE and at(labels, 399) == BACKGROUND  # 200-240 waits, but nothing else does
+    assert at(labels, 190) == SEAL and at(labels, 210) == IGNORE
+
+
 def test_a_video_whose_only_episode_is_rejected_gives_no_labels():
     doc = review_doc(seg("episode", 0, 400, "Pack"), seg("subtask", 0, 200, "take"), seg("subtask", 200, 400, "seal"))
     for s in doc.segments:

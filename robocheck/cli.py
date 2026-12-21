@@ -336,13 +336,17 @@ def report_video(doc, args, taxonomy) -> bool:
         truth, unmapped = segmenter.labels_from_review(doc, taxonomy)
         predicted, unlisted = segmenter.prediction_labels(pred, taxonomy, doc.video.num_frames)
         known = truth != segmenter.IGNORE
+        replaced = reviews.covered(doc)
+        unusable = [x for x in doc.segments if x.level == "episode" and x.review.status == "rejected"
+                    and x.id not in replaced]  # never scored, nor are the steps inside them
         if not known.any():
             print("  nothing approved yet; not scored")
         else:
             s = segmenter.scores(predicted, truth)
             print(f"  MoF {s['MoF']:5.1f}  Edit {s['Edit']:5.1f}  F1@10/25/50 {s['F1@10']:5.1f} {s['F1@25']:5.1f} "
                   f"{s['F1@50']:5.1f}  ({int(known.sum())} steps)")
-            pending = sum(1 for x in live(doc.segments) if x.level in ("subtask", "other") and x.review.status == "pending")
+            pending = sum(1 for x in live(doc.segments) if x.level in ("subtask", "other") and x.review.status == "pending"
+                          and not any(reviews.contains(e, x) for e in unusable))
             if pending:
                 print(f"  partial: scored {int(known.sum())} of {len(truth)} steps; {pending} subtasks pending")
             print("  recall by step:")
@@ -352,11 +356,12 @@ def report_video(doc, args, taxonomy) -> bool:
                 print(f"    {recall}  {name}  ({n} steps)")
         if unmapped:
             print(f"  not scored: {len(unmapped)} approved subtasks with text not on the list")
-        replaced = reviews.covered(doc)
         unfixed = sum(1 for x in doc.segments if x.level in ("subtask", "other") and x.review.status == "rejected"
                       and x.id not in replaced)  # a model's step nothing replaced: skipped, like a pending one
         if unfixed:
             print(f"  not scored: {unfixed} rejected subtasks not fixed or deleted yet")
+        if unusable:
+            print(f"  not scored: {len(unusable)} rejected (unusable) episodes")
         if unlisted:
             print(f"  {len(unlisted)} predicted subtasks with text not on the list, scored as wrong")
     c = reviews.changes(doc, label)

@@ -235,6 +235,20 @@ def test_a_rejected_step_nobody_fixed_is_left_out_of_the_score_and_counted(root,
     assert "(30 steps)" in out and "not scored: 1 rejected subtasks not fixed or deleted yet" in out
 
 
+def test_a_rejected_episode_is_counted_as_not_scored_and_its_open_steps_are_not_pending(root, monkeypatch, capsys):
+    # Regression (pre-landing review, 2026-12-21): the report said nothing about unusable episodes and kept listing
+    # their undecided steps as pending, though they can never be scored.
+    two = prediction(seg("episode", 0, 60, "Pack"), seg("subtask", 0, 60, "take"),
+                     seg("episode", 60, 120, "Pack"), seg("subtask", 60, 120, "insert"))
+    doc = reviewed(two)
+    unusable = next(s for s in doc.segments if s.level == "episode" and s.start_frame == 60)
+    unusable.review.status = "rejected"
+    subtask(doc, 60).review.status = "pending"
+    save(root, doc, two)
+    _, out = run(monkeypatch, capsys, root)
+    assert "(15 steps)" in out and "not scored: 1 rejected (unusable) episodes" in out and "partial" not in out
+
+
 def test_off_list_texts_are_counted_and_a_named_video_is_never_skipped_quietly(root, monkeypatch, capsys):
     doc = reviewed()
     subtask(doc, 40).text = "Insert and fold"  # two steps in one: not a label

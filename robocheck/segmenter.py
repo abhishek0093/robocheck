@@ -55,8 +55,8 @@ def labels_from_review(doc: ReviewFile, taxonomy: Taxonomy) -> tuple[np.ndarray,
     replaced = reviews.covered(doc)
     unfixed = [s for s in doc.segments if s.review.status == "rejected" and s.id not in replaced]
     unusable = [e for e in unfixed if e.level == "episode"]
-    steps = [s for s in alive if s.level in ("subtask", "other")]
-    decided = [s for s in steps if s.review.status == "approved" and not any(reviews.contains(e, s) for e in unusable)]
+    steps = [s for s in alive if s.level in ("subtask", "other") and not any(reviews.contains(e, s) for e in unusable)]
+    decided = [s for s in steps if s.review.status == "approved"]
     if decided:
         finished = all(s.review.status == "approved" for s in steps)  # live steps are approved or pending
         frames[:n if finished else max(s.end_frame for s in decided)] = BACKGROUND
@@ -75,6 +75,8 @@ def labels_from_review(doc: ReviewFile, taxonomy: Taxonomy) -> tuple[np.ndarray,
             if cls == IGNORE:
                 unmapped.append((s.id, s.text))
         frames[s.start_frame:s.end_frame] = cls
+    for e in unusable:  # a step that only partly overlaps one (a flagged layout) is not learned inside it
+        frames[e.start_frame:e.end_frame] = IGNORE
     return at_step_centres(frames), unmapped
 
 
