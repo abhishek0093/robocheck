@@ -118,7 +118,9 @@ def test_a_finished_review_labels_the_whole_video_and_an_unfinished_one_stops_at
 
 def test_a_rejected_step_is_skipped_and_a_deleted_one_teaches_that_no_step_is_there():
     doc = review_doc(seg("episode", 0, 200, "Pack"), seg("subtask", 0, 40, "take"), seg("subtask", 40, 80, "seal"),
-                     seg("subtask", 80, 120, "insert"), seg("subtask", 120, 160, "insert"))
+                     seg("subtask", 80, 120, "insert"), seg("subtask", 120, 160, "insert"),
+                     seg("other", 200, 240, "Walk away"))
+    next(s for s in doc.segments if s.level == "other").review.status = "rejected"  # other segments too
     decide(doc, 0)
     decide(doc, 40, "rejected")     # wrong as given, not fixed yet
     decide(doc, 80, "rejected")
@@ -130,6 +132,7 @@ def test_a_rejected_step_is_skipped_and_a_deleted_one_teaches_that_no_step_is_th
     doc.segments.append(fixed)
     labels, _ = segmenter.labels_from_review(doc, TAX)
     assert at(labels, 60) == IGNORE and at(labels, 100) == INSERT and at(labels, 140) == BACKGROUND
+    assert at(labels, 220) == IGNORE and at(labels, 300) == BACKGROUND
 
 
 def test_a_split_or_merged_step_and_a_deleted_added_one_teach_that_no_step_is_there():

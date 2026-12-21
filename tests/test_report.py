@@ -227,6 +227,12 @@ def test_a_rejected_step_nobody_fixed_is_left_out_of_the_score_and_counted(root,
     save(root, doc, PRED)
     _, out = run(monkeypatch, capsys, root)
     assert "(30 steps)" in out and "rejected subtasks" not in out
+    with_other = prediction(*PRED.segments, seg("other", 120, 160, "Walk away"))
+    doc = reviewed(with_other, num_frames=160)
+    next(s for s in doc.segments if s.level == "other").review.status = "rejected"  # counted like a subtask
+    save(root, doc, with_other)
+    _, out = run(monkeypatch, capsys, root)
+    assert "(30 steps)" in out and "not scored: 1 rejected subtasks not fixed or deleted yet" in out
 
 
 def test_off_list_texts_are_counted_and_a_named_video_is_never_skipped_quietly(root, monkeypatch, capsys):
