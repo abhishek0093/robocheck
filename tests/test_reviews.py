@@ -236,7 +236,8 @@ def test_export_takes_approved_subtasks_under_approved_episodes_and_counts_the_r
     doc = doc_of(*BASE)
     for start in (0, 100, 300):
         doc = apply_edit(doc, {"op": "set_status", "id": by_start(doc, "subtask", start).id, "status": "approved"}, "a")
-    doc = apply_edit(doc, {"op": "set_status", "id": by_start(doc, "episode", 0).id, "status": "approved"}, "a")
+    # Deciding their last subtask approved both episodes; the second goes back to pending, so its subtask is skipped.
+    doc = apply_edit(doc, {"op": "set_status", "id": by_start(doc, "episode", 300).id, "status": "pending"}, "a")
     rows, skipped = export_rows(doc)
     assert [(r["start_frame"], r["end_frame"]) for r in rows] == [(0, 100), (100, 200)]
     assert rows[1]["start_s"] == pytest.approx(100 / 30) and rows[0]["episode_task"] == "episode 0"
@@ -1029,6 +1030,55 @@ def test_numbering_skips_covered_segments_and_a_covered_parent_does_not_break_it
     assert sorted(labels_of(split).values()) == ["", "1.1.1", "1.1.2", "1.1.3", "1.2.1"]
 
 
+# ---------------------------------------------------------------- episode close-out (QA 2026-12-20)
+
+def status(doc, level, start):
+    return by_start(doc, level, start).review.status
+
+
+def test_deciding_an_episodes_last_open_subtask_approves_the_episode_and_records_who():
+    doc = doc_of(*BASE)
+    doc = edit(doc, "set_status", by_start(doc, "subtask", 0).id, status="approved")
+    assert status(doc, "episode", 0) == "pending"  # Subtask 100 is still open
+    doc = edit(doc, "set_status", by_start(doc, "subtask", 100).id, user="bo", status="rejected")
+    ep = by_start(doc, "episode", 0)
+    assert ep.review.status == "approved" and ep.review.reviewer == "bo"  # all decided, a rejection included
+    assert status(doc, "episode", 300) == "pending"
+
+
+def test_replaced_and_deleted_subtasks_are_left_out_of_the_close_out_as_its_row_counts_them():
+    doc = doc_of(*BASE)
+    doc = edit(doc, "merge", by_start(doc, "subtask", 0).id, with_id=by_start(doc, "subtask", 100).id)
+    merged = next(s for s in doc.segments if s.level == "subtask" and (s.start_frame, s.end_frame) == (0, 200)
+                  and s.review.status == "pending")
+    doc = edit(doc, "set_status", merged.id, status="approved")
+    assert status(doc, "episode", 0) == "approved"  # the two merged originals are covered, not open
+    doc = edit(doc, "delete", by_start(doc, "subtask", 300).id)  # Episode 300's only step was not a real one
+    assert status(doc, "episode", 300) == "pending"  # nothing left to decide is not a decided episode
+
+
+def test_deleting_the_last_open_subtask_decides_it():
+    doc = doc_of(*BASE)
+    doc = edit(doc, "set_status", by_start(doc, "subtask", 0).id, status="approved")
+    doc = edit(doc, "delete", by_start(doc, "subtask", 100).id)
+    assert status(doc, "episode", 0) == "approved"
+
+
+def test_an_episode_set_back_to_pending_stays_so_until_a_step_is_decided_again_and_a_rejected_one_stays_rejected():
+    doc = doc_of(*BASE)
+    for start in (0, 100):
+        doc = edit(doc, "set_status", by_start(doc, "subtask", start).id, status="approved")
+    doc = edit(doc, "set_status", by_start(doc, "episode", 0).id, status="pending")
+    doc = edit(doc, "set_text", by_start(doc, "subtask", 0).id, text="Pick up the candle")
+    assert status(doc, "episode", 0) == "pending"  # every step was decided already: nothing new was decided
+    doc = edit(doc, "set_status", by_start(doc, "subtask", 0).id, status="pending")
+    doc = edit(doc, "set_status", by_start(doc, "subtask", 0).id, status="approved")
+    assert status(doc, "episode", 0) == "approved"
+    doc = edit(doc, "set_status", by_start(doc, "episode", 300).id, status="rejected")
+    doc = edit(doc, "set_status", by_start(doc, "subtask", 300).id, status="approved")
+    assert status(doc, "episode", 300) == "rejected"
+
+
 # ---------------------------------------------------------------- attempt outcomes (failed attempts, 2026-12-20)
 
 def test_a_models_outcome_is_kept_on_the_subtask_and_as_its_original():
@@ -1080,3 +1130,27 @@ def test_split_pieces_keep_the_outcome_and_a_merge_keeps_it_only_when_both_agree
     assert merged_of(agree).outcome == "failed"
     differ = edit(doc, "merge", sub_at(doc, 100).id, with_id=sub_at(doc, 200).id)
     assert merged_of(differ).outcome is None  # the reviewer rates the merged attempt
+
+
+# Regression (pre-landing review, 2026-12-21): close-out approved episodes it never saw pending. U on a rejected
+# episode whose steps were decided approved it in the same edit, and split, merged or newly drawn episodes around
+# decided steps came back approved, all with no toast.
+
+def test_u_on_a_rejected_episode_with_decided_steps_sets_it_pending_not_approved():
+    doc = doc_of(*BASE)
+    doc = edit(doc, "set_status", by_start(doc, "episode", 300).id, status="rejected")
+    doc = edit(doc, "set_status", by_start(doc, "subtask", 300).id, status="approved")
+    doc = edit(doc, "set_status", by_start(doc, "episode", 300).id, status="pending")
+    assert status(doc, "episode", 300) == "pending"
+    assert export_rows(doc)[0] == []
+
+
+def test_episodes_an_edit_creates_around_decided_steps_stay_pending():
+    doc = doc_of(*BASE)
+    for start in (0, 100):
+        doc = edit(doc, "set_status", by_start(doc, "subtask", start).id, status="approved")
+    doc = edit(doc, "set_status", by_start(doc, "episode", 0).id, status="pending")
+    doc = edit(doc, "split", by_start(doc, "episode", 0).id, at_frame=100)
+    pieces = [s for s in doc.segments if s.level == "episode" and s.review.original is None]
+    assert len(pieces) == 2 and all(p.review.status == "pending" for p in pieces)
+    assert export_rows(doc)[0] == []

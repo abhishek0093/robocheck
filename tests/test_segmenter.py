@@ -106,10 +106,89 @@ def test_a_finished_review_labels_the_whole_video_and_an_unfinished_one_stops_at
     decide(doc, 120, "pending")
     labels, _ = segmenter.labels_from_review(doc, TAX)
     assert at(labels, 20) == TAKE and at(labels, 60) == IGNORE and at(labels, 140) == IGNORE  # after the stretch
-    decide(doc, 120, "rejected")  # nothing pending: finished, so rejected and unmarked footage is background
+    decide(doc, 120, "rejected")  # nothing pending: finished, so unmarked footage is background
     labels, _ = segmenter.labels_from_review(doc, TAX)
-    assert at(labels, 20) == TAKE and at(labels, 60) == BACKGROUND and at(labels, 140) == BACKGROUND
-    assert at(labels, 399) == BACKGROUND
+    assert at(labels, 20) == TAKE and at(labels, 100) == BACKGROUND and at(labels, 399) == BACKGROUND
+    assert at(labels, 60) == IGNORE and at(labels, 140) == IGNORE  # rejected steps are skipped, as below
+
+
+# Regression: rejected steps and episodes were learned (founder, 2026-12-21). A rejected step taught "no step here"
+# though a real step with a wrong name or edge sits there, and an unusable (rejected) episode's approved steps were
+# still learned while export left them out.
+
+def test_a_rejected_step_is_skipped_and_a_deleted_one_teaches_that_no_step_is_there():
+    doc = review_doc(seg("episode", 0, 200, "Pack"), seg("subtask", 0, 40, "take"), seg("subtask", 40, 80, "seal"),
+                     seg("subtask", 80, 120, "insert"), seg("subtask", 120, 160, "insert"),
+                     seg("other", 200, 240, "Walk away"))
+    next(s for s in doc.segments if s.level == "other").review.status = "rejected"  # other segments too
+    decide(doc, 0)
+    decide(doc, 40, "rejected")     # wrong as given, not fixed yet
+    decide(doc, 80, "rejected")
+    decide(doc, 120, "rejected")
+    deleted = next(s for s in doc.segments if s.start_frame == 120 and s.level == "subtask")
+    deleted.review.deleted = True   # not a real step
+    fixed = reviews._human(doc, "subtask", 80, 120, "insert")  # the reviewer's replacement for the rejected 80-120
+    fixed.review.status = "approved"
+    doc.segments.append(fixed)
+    labels, _ = segmenter.labels_from_review(doc, TAX)
+    assert at(labels, 60) == IGNORE and at(labels, 100) == INSERT and at(labels, 140) == BACKGROUND
+    assert at(labels, 220) == IGNORE and at(labels, 300) == BACKGROUND
+
+
+def test_a_split_or_merged_step_and_a_deleted_added_one_teach_that_no_step_is_there():
+    doc = review_doc(seg("episode", 0, 200, "Pack"), seg("subtask", 0, 80, "take"))
+    decide(doc, 0, "rejected")  # split: the original is rejected and its pieces replace it
+    original = next(s for s in doc.segments if s.level == "subtask")
+    first = reviews._human(doc, "subtask", 0, 40, "take", derived_from=[original.id])
+    first.review.status = "approved"
+    doc.segments.append(first)
+    second = reviews._human(doc, "subtask", 40, 80, "take", derived_from=[original.id])
+    second.review.status = "rejected"  # rejecting a piece the reviewer made deletes it
+    doc.segments.append(second)
+    labels, _ = segmenter.labels_from_review(doc, TAX)
+    assert at(labels, 20) == TAKE and at(labels, 60) == BACKGROUND
+
+
+def test_nothing_inside_a_rejected_episode_is_learned():
+    doc = review_doc(seg("episode", 0, 100, "Pack"), seg("subtask", 0, 40, "take"),
+                     seg("episode", 100, 200, "Pack"), seg("subtask", 100, 140, "take"),
+                     seg("subtask", 140, 200, "a merged step"),
+                     seg("episode", 240, 320, "Pack"), seg("subtask", 240, 320, "take"))
+    for s in doc.segments:
+        s.review.status = "approved"
+    unusable = next(s for s in doc.segments if s.level == "episode" and s.start_frame == 100)
+    unusable.review.status = "rejected"
+    not_real = [s for s in doc.segments if s.start_frame == 240]  # a deleted episode takes its steps with it
+    for s in not_real:
+        s.review.status, s.review.deleted = "rejected", True
+    labels, unmapped = segmenter.labels_from_review(doc, TAX)
+    assert at(labels, 20) == TAKE and at(labels, 120) == IGNORE and at(labels, 170) == IGNORE
+    assert unmapped == []  # the unusable episode's unlisted step is not reported either
+    assert at(labels, 280) == BACKGROUND and at(labels, 399) == BACKGROUND  # finished: the rest is background
+
+
+def test_steps_inside_a_rejected_episode_neither_keep_the_review_open_nor_leak_out_of_it():
+    # Regression (pre-landing review, 2026-12-21): a pending step in an unusable episode kept the review unfinished,
+    # and an approved step that only partly overlaps one was learned inside it.
+    doc = review_doc(seg("episode", 0, 100, "Pack"), seg("subtask", 0, 40, "take"),
+                     seg("episode", 200, 300, "Pack"), seg("subtask", 200, 240, "take"),
+                     seg("subtask", 180, 220, "seal"))
+    decide(doc, 0)
+    decide(doc, 180)  # flagged layout: it starts before the unusable episode
+    for s in doc.segments:
+        if s.level == "episode":
+            s.review.status = "rejected" if s.start_frame == 200 else "approved"
+    labels, _ = segmenter.labels_from_review(doc, TAX)
+    assert at(labels, 220) == IGNORE and at(labels, 399) == BACKGROUND  # 200-240 waits, but nothing else does
+    assert at(labels, 190) == SEAL and at(labels, 210) == IGNORE
+
+
+def test_a_video_whose_only_episode_is_rejected_gives_no_labels():
+    doc = review_doc(seg("episode", 0, 400, "Pack"), seg("subtask", 0, 200, "take"), seg("subtask", 200, 400, "seal"))
+    for s in doc.segments:
+        s.review.status = "rejected" if s.level == "episode" else "approved"
+    labels, unmapped = segmenter.labels_from_review(doc, TAX)
+    assert (labels == IGNORE).all() and unmapped == []
 
 
 def test_an_episode_with_no_approved_subtask_is_ignored_not_background():

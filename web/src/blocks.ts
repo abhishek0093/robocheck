@@ -176,6 +176,17 @@ export function pushPreview(doc: ReviewFile, seg: Segment, start: number, end: n
 const frame = (f: number) => `f${f.toLocaleString("en-US")}`;
 const short = (text: string) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 
+/** The toast note for episodes an edit approved besides the one it acted on: the server approves an episode once
+ *  every subtask it holds is decided (founder, QA 2026-12-20), so deciding the last one says so, and so does its
+ *  undo step. */
+export function closedEpisodes(before: Snapshot, after: Snapshot, actedOn: string | null): string | null {
+  const was = new Map(before.doc.segments.map((s) => [s.id, s.review.status]));
+  const names = after.doc.segments
+    .filter((s) => s.level === "episode" && s.id !== actedOn && s.review.status === "approved" && was.get(s.id) === "pending")
+    .map((s) => segmentName(after.view, s));
+  return names.length ? `${names.join(", ")} approved: every subtask decided` : null;
+}
+
 /** Toast notes for what an edit did to segments other than the ones it acted on: a pushed or shortened
  *  neighbour ("1.2.5 now starts at f2,080", "and is pending again") and the first renumbered later sibling
  *  ("'Reach the tape…' is now 1.2.5"). Names use the labels after the edit (design H2). */

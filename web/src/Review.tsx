@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "./api";
-import { editNotes, emptyEpisode, hasRowMenu, moveTargets, nextSibling, PUSH_LEVELS, segmentName } from "./blocks";
+import { closedEpisodes, editNotes, emptyEpisode, hasRowMenu, moveTargets, nextSibling, PUSH_LEVELS, segmentName } from "./blocks";
 import { ConflictDialog, KeyListDialog, LeavePrompt } from "./Dialogs";
 import { EditQueue } from "./editQueue";
 import { Editor, type EditorHandle } from "./Editor";
@@ -127,7 +127,9 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       if (!changed) { naming.current = false; return; } // a no-op (say a second A): no undo step, no toast (ENG-10)
       const before = snapRef.current;
       const raw = labels.current.get(edit) ?? "Change";
-      const label = typeof raw === "function" ? (before ? raw(s, before) : "Change") : raw;
+      const said = typeof raw === "function" ? (before ? raw(s, before) : "Change") : raw;
+      const closed = before && closedEpisodes(before, s, "id" in edit ? edit.id : null);
+      const label = closed ? `${said} · ${closed}` : said;
       const old = new Set(before?.doc.segments.map((x) => x.id) ?? []);
       const added = s.doc.segments.find((x) => !old.has(x.id));
       history.current?.push(s, label, opts.focus ?? ("id" in edit ? edit.id : added?.id ?? null));

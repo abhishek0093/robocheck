@@ -282,3 +282,22 @@ def test_pending_and_idle_keys_are_paused_while_the_server_is_down(page: Page, s
     expect(banner).to_have_count(0)
     expect(word(page)).to_have_text("Rejected")
     expect(page.locator(".lanes .blk.idle")).to_have_count(0)
+
+
+# Regression: QA 2026-12-20 — approving every subtask left the episode pending, so its approved steps never exported.
+# Deciding the last open subtask (approved or rejected) now approves the episode; one undo reverts both.
+def test_deciding_an_episodes_last_open_subtask_approves_it_and_one_undo_reverts_both(page: Page, server):
+    open_video(page, server)
+    episode = page.locator(".row:not(.closeout)[aria-label^='Episode 1.2,']")
+    select_row(page, "Subtask 1.2.1")
+    page.keyboard.press("a")
+    expect(toast(page)).to_have_text("Approved Subtask 1.2.1 · ⌘Z to undo")
+    expect(episode).to_have_attribute("aria-label", re.compile(r", Pending$"))
+    select_row(page, "Subtask 1.2.2")
+    page.keyboard.press("r")
+    expect(toast(page)).to_have_text("Rejected Subtask 1.2.2 · Episode 1.2 approved: every subtask decided · ⌘Z to undo")
+    expect(episode).to_have_attribute("aria-label", re.compile(r", Approved$"))
+    page.keyboard.press("Control+z")
+    expect(toast(page)).to_have_text("Undid: Rejected Subtask 1.2.2 · Episode 1.2 approved: every subtask decided")
+    expect(episode).to_have_attribute("aria-label", re.compile(r", Pending$"))
+    expect(row_of(page, "Subtask 1.2.2")).to_have_class(re.compile(r"\bpending\b"))

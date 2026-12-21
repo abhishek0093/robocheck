@@ -343,15 +343,21 @@ def counts(doc: ReviewFile, hidden: set[str] | None = None) -> dict[str, list[in
     return out
 
 
-def view(doc: ReviewFile) -> dict:
-    """Everything the screen derives from the document, computed once here so screen and export agree."""
-    hidden = covered(doc)
-    labels = display_labels(doc, hidden)
+def child_counts(doc: ReviewFile, hidden: set[str]) -> dict[str, list[int]]:
+    """[decided, total] children per cycle and episode, leaving out covered ones: what a close-out row shows."""
     children = {}
     for p in doc.segments:
         if p.level in ("cycle", "episode"):
             kids = [s for s in doc.segments if s.parent_id == p.id and s.id not in hidden]
             children[p.id] = [sum(s.review.status != "pending" for s in kids), len(kids)]
+    return children
+
+
+def view(doc: ReviewFile) -> dict:
+    """Everything the screen derives from the document, computed once here so screen and export agree."""
+    hidden = covered(doc)
+    labels = display_labels(doc, hidden)
+    children = child_counts(doc, hidden)
     subtask_walk = walk_order(doc, "subtask", hidden)
     by_id = {s.id: s for s in doc.segments}
     return {
@@ -535,6 +541,35 @@ def _trim_siblings(doc: ReviewFile, level: str, start: int, end: int, names: dic
 
 
 def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
+    """Apply one edit (see _apply_edit) and return the new document; the input is not modified. An edit that
+    decides the last open subtask of a pending episode approves the episode too (_close_out)."""
+    new = _apply_edit(doc, edit, user)
+    _close_out(doc, new, user)
+    return new
+
+
+def _close_out(before: ReviewFile, after: ReviewFile, user: str) -> None:
+    """Approve each pending episode whose subtasks this edit left all decided, approved or rejected, as its
+    close-out row counts them (founder, QA 2026-12-20). Only on that change, and only for an episode that was
+    already pending before the edit: one the reviewer sets back to pending (U, even from rejected) stays pending
+    until a step is decided again, a rejected (unusable) one is never touched, and an episode the edit creates
+    (split, merge, add) starts pending."""
+    def episode_counts(doc):
+        doc = doc.model_copy(deep=True)
+        refresh(doc)  # parents as the rules see them
+        return child_counts(doc, covered(doc))
+    def all_decided(counts, seg_id):
+        done, total = counts.get(seg_id, [0, 0])
+        return total > 0 and done == total
+    was, is_ = episode_counts(before), episode_counts(after)
+    pending_before = {s.id for s in before.segments if s.level == "episode" and s.review.status == "pending"}
+    for e in after.segments:
+        if (e.id in pending_before and e.review.status == "pending" and all_decided(is_, e.id)
+                and not all_decided(was, e.id)):
+            e.review.status, e.review.reviewer, e.review.reviewed_at = "approved", user, now()
+
+
+def _apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
     """Apply one edit and return the new document; the input is not modified. A no-op edit (a status the
     segment already has, unchanged text or bounds) returns an unchanged copy, which the server reports as
     changed: false.

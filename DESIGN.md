@@ -207,7 +207,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 - **Outline:**
   - Rows are 28px, indented 16px per level. Cycle and other rows show their level word; episode and subtask rows show only their number (`2.3`, `2.3.4`), and the indentation says the level.
   - Every row carries its full name for screen readers.
-  - The episode close-out row reads `2.3 · 6/6 decided` with an `A` key hint. The full "Approve episode?" prompt shows in the editor when that row is selected.
+  - The episode close-out row reads `2.3 · 6/6 decided` with an `A` key hint. The full "Approve episode?" prompt shows in the editor when that row is selected. Deciding the last open subtask approves the episode without it; the toast adds "Episode 2.3 approved: every subtask decided".
 - **Stage, top to bottom:**
   - video
   - a 32px frame bar (play/pause button, counter, frame number, key hints); a click on the video also plays or pauses
@@ -348,6 +348,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 | 2026-10-18 | Wordmark and page title renamed from egoreview to roboreview | The project is the whole robot-data loop (download, model, review, export, report, retrain), not only egocentric review (founder, autoplan 2026-10-18) |
 | 2026-12-18 | Wordmark and page title renamed from roboreview to robocheck | The repo now checks subtask labels in LeRobot datasets; roboreview stays the egocentric demo (founder, repo name chosen 2026-12-18) |
 | 2026-12-19 | Playback selects what it plays: starting outside the selected segment selects the segment under the playhead and plays it to its end; paused moves keep the selection for [ and ] | Playing on past a subtask's end left the editor, outline and lane outline on the previous subtask while later ones played (founder, QA 2026-12-19) |
+| 2026-12-20 | Deciding an episode's last open subtask (approved or rejected) approves the episode; the toast says so and one undo reverts both | Reviewers approved every subtask and missed the separate episode approval, so their steps never exported (founder, QA 2026-12-20, chose "all decided" over "all approved") |
 | 2026-12-20 | Failed attempts: a red strip along the bottom of the block, a "Failed" chip in the outline, an Outcome row with a Failed toggle on key F in the editor | Reviewers need to see which attempts the model rated failed and to correct them (founder, 2026-12-19 look, built 2026-12-20); a label like idle, not a status, so a failed attempt can still be approved and exported |
 | 2026-12-19 | Video picker marks: ✦ (ink-2) on episodes a model drafted until every step is decided, then ✓ before Reviewed | Reviewers asked to see at a glance which episodes have AI predictions to approve or reject and which are done (founder, 2026-12-19); a status colour beside its glyph and word, as everywhere else |
 | 2026-10-11 | Selecting a segment plays exactly the segment; no dimmed padding in the zoom strip | The 1 s lead-in and 0.5 s run-on (D13) made a new step look like it began inside the previous one and left the playhead in the next one (founder, 2026-10-11) |

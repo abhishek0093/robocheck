@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockClass, blockTitle, cropGuides, editNotes, hiddenDeleted, hoverTitle, moveTargets, nextSibling, paintOrder,
+import { blockClass, blockTitle, closedEpisodes, cropGuides, editNotes, hiddenDeleted, hoverTitle, moveTargets, nextSibling, paintOrder,
   prevSibling, pushPreview, restoreHint, segmentName, zoomBlockKind } from "./blocks";
 import type { ReviewFile, Segment, Status, View } from "./types";
 
@@ -235,5 +235,24 @@ describe("moving an episode into the neighbouring cycle (plan 2026-10-12 B)", ()
     const before = { doc: doc(c1, c2), view: { labels: { c1: "1", c2: "2" } } as unknown as View };
     const after = { doc: doc({ ...c1, end_frame: 500 }, { ...c2, start_frame: 500 }), view: before.view };
     expect(editNotes(before, after, new Set(["c1"]))).toEqual(["Cycle 2 now starts at f500"]);
+  });
+});
+
+// Regression: QA 2026-12-20. Approving every subtask left the episode pending, so its steps never exported.
+describe("episode close-out notes", () => {
+  const docOf = (...segments: Segment[]): ReviewFile => ({
+    video: { video_id: "v", fps: 30, num_frames: 3000 }, prediction_set: null, revision: 0, saved_at: null,
+    saved_by: null, segments,
+  });
+
+  it("names an episode the edit approved besides its own target", () => {
+    const ep = seg("e", 0, "pending", { level: "episode", end_frame: 300 });
+    const view = { labels: { e: "1.2", s: "1.2.1" }, covered: [] } as unknown as View;
+    const approved = { ...ep, review: { ...ep.review, status: "approved" as const } };
+    const before = { doc: docOf(ep, seg("s", 0)), view };
+    const after = { doc: docOf(approved, seg("s", 0, "approved")), view };
+    expect(closedEpisodes(before, after, "s")).toBe("Episode 1.2 approved: every subtask decided");
+    expect(closedEpisodes(before, after, "e")).toBeNull();  // A on the episode itself: its own label says so
+    expect(closedEpisodes(before, { doc: docOf(ep, seg("s", 0, "approved")), view }, "s")).toBeNull();
   });
 });
