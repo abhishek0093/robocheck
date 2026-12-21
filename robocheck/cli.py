@@ -352,6 +352,11 @@ def report_video(doc, args, taxonomy) -> bool:
                 print(f"    {recall}  {name}  ({n} steps)")
         if unmapped:
             print(f"  not scored: {len(unmapped)} approved subtasks with text not on the list")
+        replaced = reviews.covered(doc)
+        unfixed = sum(1 for x in doc.segments if x.level in ("subtask", "other") and x.review.status == "rejected"
+                      and x.id not in replaced)  # a model's step nothing replaced: skipped, like a pending one
+        if unfixed:
+            print(f"  not scored: {unfixed} rejected subtasks not fixed or deleted yet")
         if unlisted:
             print(f"  {len(unlisted)} predicted subtasks with text not on the list, scored as wrong")
     c = reviews.changes(doc, label)

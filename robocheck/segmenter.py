@@ -43,20 +43,26 @@ def labels_from_review(doc: ReviewFile, taxonomy: Taxonomy) -> tuple[np.ndarray,
     subtasks get their class, approved other segments the other class (idle ones of either count as
     background), and the rest is background, except where nothing is decided yet: a pending subtask or other
     segment, an approved text with no label, or a live episode with no approved subtask. Those steps and
-    everything after the stretch are IGNORE.
+    everything after the stretch are IGNORE. So are a rejected step nothing replaced (wrong as given: a real step
+    sits there, its name or edges unfixed) and a rejected episode nothing replaced (unusable), with everything
+    inside it. A deleted segment, a rejected one the reviewer added, and one split, merged or overlapped by a live
+    segment are out of the way (reviews.covered): not real, so only what replaced them counts.
     """
     reviews.refresh(doc)
     n = doc.video.num_frames
     frames = np.full(n, IGNORE, dtype=np.int64)
     alive = live(doc.segments)
+    replaced = reviews.covered(doc)
+    unfixed = [s for s in doc.segments if s.review.status == "rejected" and s.id not in replaced]
+    unusable = [e for e in unfixed if e.level == "episode"]
     steps = [s for s in alive if s.level in ("subtask", "other")]
-    decided = [s for s in steps if s.review.status == "approved"]
+    decided = [s for s in steps if s.review.status == "approved" and not any(reviews.contains(e, s) for e in unusable)]
     if decided:
-        finished = len(decided) == len(steps)  # rejected segments are not alive, so the rest are pending
+        finished = all(s.review.status == "approved" for s in steps)  # live steps are approved or pending
         frames[:n if finished else max(s.end_frame for s in decided)] = BACKGROUND
     decided_ids = {s.id for s in decided}
     decided_episodes = {s.parent_id for s in decided if s.level == "subtask"}
-    for s in alive:
+    for s in [*alive, *unfixed]:
         if (s.level == "episode" and s.id not in decided_episodes) or (
                 s.level in ("subtask", "other") and s.id not in decided_ids):
             frames[s.start_frame:s.end_frame] = IGNORE

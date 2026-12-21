@@ -212,6 +212,23 @@ def test_prediction_scores_another_file_and_needs_exactly_one_video(root, monkey
     assert exit_info.value.code == 2 and "name exactly one VIDEO_ID" in capsys.readouterr().err
 
 
+def test_a_rejected_step_nobody_fixed_is_left_out_of_the_score_and_counted(root, monkeypatch, capsys):
+    # Regression: a rejected step is skipped in training and scoring (founder, 2026-12-21), so say so, or rejecting
+    # the model's mistakes would quietly raise its score.
+    save(root, reviewed(), PRED)
+    _, out = run(monkeypatch, capsys, root)
+    assert "(30 steps)" in out and "rejected subtasks" not in out
+    doc = reviewed()
+    subtask(doc, 40).review.status = "rejected"
+    save(root, doc, PRED)
+    _, out = run(monkeypatch, capsys, root)
+    assert "(20 steps)" in out and "not scored: 1 rejected subtasks not fixed or deleted yet" in out
+    subtask(doc, 40).review.deleted = True  # not a real step: scored as no step, so nothing to say
+    save(root, doc, PRED)
+    _, out = run(monkeypatch, capsys, root)
+    assert "(30 steps)" in out and "rejected subtasks" not in out
+
+
 def test_off_list_texts_are_counted_and_a_named_video_is_never_skipped_quietly(root, monkeypatch, capsys):
     doc = reviewed()
     subtask(doc, 40).text = "Insert and fold"  # two steps in one: not a label

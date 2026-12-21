@@ -84,7 +84,7 @@ A taxonomy file is the fixed label list for one task. `make train` learns these 
 - `cycles` > `episodes` > `subtasks`: the names, in the order they happen. A cycle is one full round of work, an episode one unit of it, and the subtasks are its steps. The order matters: the model starts a new episode when the steps go back to the first one.
 - `aliases`: older or free-text step names, mapped to a listed step. Case, spacing and a final full stop never matter.
 
-A reviewer's approved subtask teaches the model only if its text is a listed step or an alias. `make train` prints the ones it skipped, such as a segment that merges two steps; split or rename it in the app, or add an alias.
+A reviewer's approved subtask teaches the model only if its text is a listed step or an alias, and not if its episode is rejected (unusable). A rejected subtask that nothing replaced teaches nothing (its frames are skipped, as for a pending one); a deleted one teaches that no step is there. `make train` prints the ones it skipped, such as a segment that merges two steps; split or rename it in the app, or add an alias.
 
 ## Report output
 
@@ -103,6 +103,6 @@ factory002_worker007_00001_chunk3: review revision 7, made from this prediction
   changes to the 64 predicted subtasks of factory002_worker007_00001_chunk3.vjepa21-tcn.json: approved as predicted 47, edited 16 (edges moved 16, median 1.0 s; renamed 0; rerated 0), deleted 1, replaced 0, rejected 0, pending 0; added 3, pieces of splits and merges 0
 ```
 
-- **Scores** compare the prediction with the review, one sample per 4 frames: frame accuracy (MoF, the share of samples with the right step or no step), Edit (how well the order of steps matches) and F1 at 10, 25 and 50% overlap (steps found, balancing missed and extra ones). Edit and F1 leave out "no step". Only the reviewed stretch counts: a review with pending steps says how much was scored.
+- **Scores** compare the prediction with the review, one sample per 4 frames: frame accuracy (MoF, the share of samples with the right step or no step), Edit (how well the order of steps matches) and F1 at 10, 25 and 50% overlap (steps found, balancing missed and extra ones). Edit and F1 leave out "no step". Only the reviewed stretch counts: a review with pending steps says how much was scored. Rejected subtasks that nothing replaced, and rejected episodes, are not scored either; the report counts the rejected subtasks still to fix or delete ("not scored: 2 rejected subtasks not fixed or deleted yet").
 - **Changes** count each predicted subtask once: approved as predicted, edited (an edge moved, renamed to another step and/or rerated, its outcome changed; an alias is not a rename), deleted (not a real step), replaced (split or merged into others), rejected or pending. Added steps are ones the reviewer drew; pieces come from splits and merges.
 - `--prediction FILE` scores another prediction against the same review, for example a held-out model on a review made from a later model's prediction.
