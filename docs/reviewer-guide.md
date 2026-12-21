@@ -77,6 +77,52 @@ breaks a rule, for example a subtask that sits outside every episode; the editor
 | A step is missing | Add above / below (the New subtask panel), `+` at the playhead, or right-click a gap |
 | Nothing useful happens | I at the playhead (or Shift+I on a rejected span) |
 
+### Approve, reject or leave pending
+
+An approved step is training data, so approve only what you checked:
+
+- **Approve (A)** when you watched the whole step, its name is the right one from the task's list, its first and
+  last frames are where the action starts and ends (fix them first), and its outcome is right (F changes it).
+- **Reject (R)** when a real step is there but its name or edges are wrong and you won't fix it now. It is not
+  exported, and training and the model's score skip its frames, as for a pending step. It stays in the walk, so
+  you can come back, fix it and approve it. It counts as decided, so its episode can approve itself.
+- **Delete (⌘⌫)** when there is no step there at all. Training then learns that nothing happens there.
+- **Leave it pending** when you can't tell yet: the action is hidden, the boundary is unclear, or the right name
+  is not on the task's list. Press C and say why. A pending step is never exported or learned from, and its
+  episode does not approve itself while the step waits, so come back to it.
+- Never approve a step just to get through the episode.
+
+### The outcome: success or failed
+
+- **Failed** means the attempt did not reach the step's goal by its last frame: the robot dropped or missed the
+  item, pushed it out of place, or stopped short. **Success** means it did.
+- A retry is its own subtask: split (S) where the robot starts the step again, then press F on the first part.
+- A failed attempt is still a real step: approve it, with the outcome set to Failed.
+- The outcome only changes between Success and Failed (F). If the model rated a step and you can't tell which is
+  right, leave the step pending and add a comment.
+- A struck-through step (merged, split or deleted) keeps the model's outcome tag, as a record of what the model
+  said. It is not exported.
+
+### What each decision does
+
+| You leave a subtask | Exported | `make train` learns | `make report` counts it as | Episode close-out |
+|---|---|---|---|---|
+| Approved | Yes, once its episode is approved, with its outcome | The step, if its name is on the task's list | Approved as predicted, or edited if you changed its span, name or outcome | Decided |
+| Pending | No | Nothing: those frames are skipped, not counted as wrong | Not scored yet ("partial") | Not decided: the episode waits |
+| Rejected | No | Nothing: its frames are skipped until you fix, replace or delete it | Rejected; its frames are not scored, and the report says how many such steps are left | Decided |
+| Deleted | No | "No step here" for its frames | Deleted | Left out of the count |
+| Merged or split | No | Only the steps that replaced it | Replaced | Left out of the count |
+
+An approved subtask's outcome goes into its export row (`"outcome": "success"`, `"failed"`, or `null` when
+nobody rated it) and into `make report` (a changed outcome counts as rerated). `make train` does not learn
+outcomes yet.
+
+| The episode is | Its approved subtasks |
+|---|---|
+| Approved (by itself when its last open subtask is decided, or A on its close-out row) | Exported and learned from |
+| Pending | Learned from, but not exported; `make export` says how many it skipped |
+| Rejected, because the episode is unusable (for example the video is broken, or the robot does a different task) | Neither exported nor learned from |
+
 ## The basic loop
 
 1. Pick a video in the header. It opens on the first pending subtask.
