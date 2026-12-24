@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import library
+from .video import seek_args
 
 ENCODER = "vjepa21-vitl"
 REPO = "facebookresearch/vjepa2:204698b45b3712590f06245fbfba32d3be539812"  # pinned: torch.hub runs this code
@@ -54,8 +55,7 @@ def decoded_frames(src: Path, start_frame: int, num_frames: int, fps: float):
     """Every SAMPLE_EVERY-th frame of frames [start_frame, start_frame + num_frames) of src, counted from start_frame,
     as SIZE x SIZE x 3 uint8 arrays. The seek lands half a frame early and ffmpeg's exact input seek drops every frame
     before it, so the first frame is start_frame itself; only that range is decoded from a packed file."""
-    seek = ["-ss", f"{(start_frame - 0.5) / fps:.6f}"] if start_frame else []
-    cmd = ["ffmpeg", "-v", "error", *seek, "-i", str(src),
+    cmd = ["ffmpeg", "-v", "error", *seek_args(start_frame, fps), "-i", str(src),
            "-vf", f"select=lt(n\\,{num_frames})*not(mod(n\\,{SAMPLE_EVERY})),scale={SIZE}:{SIZE}",
            "-frames:v", str(-(-num_frames // SAMPLE_EVERY)),
            "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
