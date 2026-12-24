@@ -8,6 +8,9 @@ The files robocheck reads and writes. Frames are 0-based integers within the epi
 
 - **`downloads/<owner>/<name>/`.** A LeRobot v3 dataset as downloaded from the Hub. Its videos are read in place; LeRobot packs many episodes into one file.
 - **`episodes/<video_id>.json`.** One [episode record](#episode-record) per episode, written by `make import`. It says which frames of which video file are the episode.
+- **`imports/`.** Written by `make import-labels`: each drawn episode's labels as the dataset gives them (`<video_id>.dataset.json`, in the [label format](#label-format)), the labels that could not be shown (`<video_id>.dataset.skipped.json`: a list of `{text, start_s, end_s, reason, kept}`, where `reason` is `shorter than a frame` or `outside episode` and `kept` says whether a clipped part was kept), and the draw (`<owner>__<name>.sample.json`: dataset, revision, seed, size, layout, every episode walked with its result, and how many episodes have no labels).
+- **`audits/<owner>__<name>.md`.** The audit page `make audit` writes (markdown). Text taken from the dataset (task names, refusal reasons) is escaped so it stays inside its table cell.
+- **`audits/<owner>__<name>.labels.parquet`.** The [sidecar](#sidecar): the audited episodes' reviewed labels, written beside the audit page.
 - **`predictions/<video_id>.<model>.json`.** Model output, never modified. A video opens as revision 0 built from its one prediction file.
 - **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
 - **`exports/<video_id>.jsonl`.** Training rows from `make export`.
@@ -85,6 +88,43 @@ A taxonomy file is the fixed label list for one task. `make train` learns these 
 - `aliases`: older or free-text step names, mapped to a listed step. Case, spacing and a final full stop never matter.
 
 A reviewer's approved subtask teaches the model only if its text is a listed step or an alias, and not if its episode is rejected (unusable). A rejected subtask that nothing replaced teaches nothing (its frames are skipped, as for a pending one); a deleted one teaches that no step is there. `make train` prints the ones it skipped, such as a segment that merges two steps; split or rename it in the app, or add an alias.
+
+## Sidecar
+
+`make audit` writes the audited episodes' reviewed labels as a parquet beside the page, to publish with it. One row per
+reviewed subtask, in time order; idle spans and deleted dataset labels have no row (the audit page counts the deleted
+ones).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `episode_index` | int64 | the dataset's episode |
+| `start_frame`, `end_frame` | int64 | the episode's own 0-based `frame_index`, half-open: `[start_frame, end_frame)` |
+| `text` | string | the reviewed label |
+| `source` | string | `vlm`: the dataset's label, approved as it was; `human-reviewed`: changed or added by the reviewer |
+| `error_type` | list of string | what was wrong with the dataset label(s) the row stands for: `wrong_name`, `boundary`, `missed`, `out_of_order`, `granularity` (a split or merged piece, not counted as an error); empty when nothing was |
+
+The file's metadata names the dataset (`robocheck.dataset`), its Hub revision (`robocheck.revision`, `local` for a
+local copy) and the robocheck commit (`robocheck.commit`). Load it with:
+
+```python
+import pandas as pd
+labels = pd.read_parquet("owner__name.labels.parquet")
+labels[labels.episode_index == 12]
+```
+
+`apply-labels DATASET_DIR SIDECAR --out NEW` writes these labels into a new folder in the dataset's own layout. In
+each data file holding a listed episode, that episode's `language_persistent` subtask rows are replaced on every frame:
+a label kept as the dataset gave it keeps its timestamp, a changed one starts at `start_frame / fps`, and other rows
+(plan, memory) stay. The data file keeps its row groups; `meta/`, `videos/` and the other data files are symlinks to
+the original, never copies. It refuses, writing nothing, when:
+
+- the dataset keeps its labels anywhere but `language_persistent`, or keeps statistics of that column;
+- a listed episode is not in the downloaded data files, or has no subtask rows there;
+- an episode's labels leave a span the layout can't hold: each `language_persistent` subtask lasts until the next one
+  starts, so a gap between two labels, or after the last one, has no way to be written (a first label after frame 0
+  is fine).
+
+It does not check that the folder is the revision the labels were reviewed on.
 
 ## Report output
 

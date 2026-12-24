@@ -1154,3 +1154,92 @@ def test_episodes_an_edit_creates_around_decided_steps_stay_pending():
     pieces = [s for s in doc.segments if s.level == "episode" and s.review.original is None]
     assert len(pieces) == 2 and all(p.review.status == "pending" for p in pieces)
     assert export_rows(doc)[0] == []
+
+
+# ---------------------------------------------------------------- VLM mistakes (Dec 17 R1, design review DR10)
+
+
+def mistakes(doc, label=lambda t: t):
+    return {(s.start_frame, s.end_frame, s.text): kinds for s in doc.segments
+            for i, kinds in reviews.errors(doc, label).items() if i == s.id}
+
+
+def ep_with_two_steps():
+    return doc_of(seg("episode", 0, 300), seg("subtask", 0, 100, "a"), seg("subtask", 100, 200, "b"))
+
+
+def test_approved_steps_derive_wrong_name_and_boundary_only_past_one_second():
+    doc = ep_with_two_steps()
+    a, b = sub_at(doc, 0).id, sub_at(doc, 100).id
+    doc = edit(doc, "set_status", a, status="approved")
+    doc = edit(doc, "set_bounds", b, start_frame=100, end_frame=230)  # 30 frames = 1.0 s at 30 fps: not past it
+    doc = edit(doc, "set_status", b, status="approved")
+    assert reviews.errors(doc) == {a: [], b: []}
+    doc = edit(doc, "set_bounds", b, start_frame=100, end_frame=231)  # 31 frames: 1.03 s
+    doc = edit(doc, "set_text", a, text="grab a")
+    assert reviews.errors(doc) == {a: ["wrong_name"], b: ["boundary"]}
+    doc = edit(doc, "set_text", b, text="c")
+    assert reviews.errors(doc)[b] == ["wrong_name", "boundary"]
+    assert reviews.errors(doc, label=lambda t: {"grab a": "a"}.get(t, t))[a] == []  # an alias of the same label is no rename
+
+
+def test_pending_and_rejected_with_nothing_in_place_are_unresolved_and_deleted_is_invented():
+    doc = ep_with_two_steps()
+    a, b = sub_at(doc, 0).id, sub_at(doc, 100).id
+    assert reviews.errors(doc) == {a: ["unresolved"], b: ["unresolved"]}
+    doc = edit(edit(doc, "set_status", a, status="rejected"), "delete", b)
+    assert reviews.errors(doc) == {a: ["unresolved"], b: ["invented"]}
+
+
+def test_split_and_merge_are_granularity_on_the_prediction_and_nothing_on_the_pieces():
+    doc = ep_with_two_steps()
+    a, b = sub_at(doc, 0).id, sub_at(doc, 100).id
+    split = edit(doc, "split", a, at_frame=50)
+    got = mistakes(split)
+    assert got[(0, 100, "a")] == ["granularity"] and got[(0, 50, "a")] == [] and got[(50, 100, "a")] == []
+    merged = edit(doc, "merge", a, with_id=b)
+    got = mistakes(merged)
+    assert got[(0, 100, "a")] == got[(100, 200, "b")] == ["granularity"] and got[(0, 200, "a; b")] == []
+
+
+def test_added_step_is_missed_unless_it_replaces_a_rejected_prediction():
+    doc = ep_with_two_steps()
+    a = sub_at(doc, 0).id
+    added = edit(doc, "add", level="subtask", start_frame=200, end_frame=300, text="c")
+    assert mistakes(added)[(200, 300, "c")] == ["missed"]
+    redrawn = edit(edit(doc, "set_status", a, status="rejected"), "add", level="subtask", start_frame=0,
+                   end_frame=100, text="z")
+    got = mistakes(redrawn)
+    assert got[(0, 100, "a")] == ["wrong_name"] and got[(0, 100, "z")] == []
+    same = edit(edit(doc, "set_status", a, status="rejected"), "add", level="subtask", start_frame=10,
+                end_frame=100, text="a")
+    assert mistakes(same)[(0, 100, "a")] == []  # redrawn within a second under the same name: correct
+
+
+def test_a_chosen_error_type_replaces_the_derived_one_except_on_unresolved_steps():
+    doc = ep_with_two_steps()
+    a, b = sub_at(doc, 0).id, sub_at(doc, 100).id
+    doc = edit(doc, "set_error_type", a, error_type="out_of_order")
+    assert reviews.errors(doc)[a] == ["unresolved"]  # still pending: decide it first
+    doc = edit(edit(doc, "set_status", a, status="approved"), "set_text", b, text="other")
+    doc = edit(doc, "set_status", b, status="approved")
+    assert reviews.errors(doc) == {a: ["out_of_order"], b: ["wrong_name"]}
+    doc = edit(doc, "set_error_type", b, error_type="none")
+    assert reviews.errors(doc)[b] == [] and reviews.derived_errors(doc)[b] == ["wrong_name"]
+    added = edit(doc, "add", level="subtask", start_frame=200, end_frame=300, text="c")
+    c = sub_at(added, 200).id
+    assert reviews.errors(edit(added, "set_error_type", c, error_type="none"))[c] == []
+
+
+def test_set_error_type_sets_each_value_clears_and_refuses_unknown_values_and_non_subtasks():
+    doc = ep_with_two_steps()
+    a = sub_at(doc, 0).id
+    for value in ("wrong_name", "invented", "missed", "boundary", "out_of_order", "none"):
+        assert sub_at(edit(doc, "set_error_type", a, error_type=value), 0).review.error_type == value
+    chosen = edit(doc, "set_error_type", a, error_type="boundary")
+    assert edit(chosen, "set_error_type", a, error_type="boundary") == chosen  # no-op: no new revision
+    assert sub_at(edit(chosen, "set_error_type", a, error_type=None), 0).review.error_type is None
+    with pytest.raises(BlockedEdit, match="^Unknown VLM mistake 'rewording'"):
+        edit(doc, "set_error_type", a, error_type="rewording")
+    with pytest.raises(BlockedEdit, match="^Only subtasks have a VLM mistake$"):
+        edit(doc, "set_error_type", by_start(doc, "episode", 0).id, error_type="none")

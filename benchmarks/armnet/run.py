@@ -100,10 +100,10 @@ def write_drafts(lines: list[dict], model: str, version: str) -> tuple[int, int]
         others = [p.name for p in out_dir.glob(f"{vid}.*.json") if p.name != f"{vid}.{model}.json"]
         if others:
             sys.exit(f"predictions/{others[0]} exists; the app opens one prediction file per episode")
-        subtasks, n = lerobot.segments_from_seconds(
+        subtasks, notes = lerobot.segments_from_seconds(
             [(s["label"], s["start_sec"], s["end_sec"], OUTCOME.get(s.get("rating"))) for s in line["subtasks"]],
             record.fps, record.num_frames)
-        dropped += n
+        dropped += sum(not n["kept"] for n in notes)
         pred = lerobot.episode_prediction(vid, record, subtasks, model, version)
         (out_dir / f"{vid}.{model}.json").write_text(pred.model_dump_json(indent=1))
         written += 1

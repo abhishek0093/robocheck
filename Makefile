@@ -5,7 +5,7 @@ ENV := conda run --no-capture-output -n $(CONDA_ENV)
 -include .env
 export
 
-.PHONY: install install-ml test test-e2e review import frames export train prelabel report
+.PHONY: install install-ml test test-e2e review import import-labels audit apply-labels frames export train prelabel report
 
 install:
 	$(ENV) python -m pip install -r requirements.txt
@@ -27,6 +27,15 @@ review:
 
 import:
 	$(ENV) python -m robocheck.cli import-lerobot $(ARGS)
+
+import-labels:
+	$(ENV) python -m robocheck.cli import-labels $(ARGS)
+
+audit:
+	$(ENV) python -m robocheck.cli audit $(ARGS)
+
+apply-labels:
+	$(ENV) python -m robocheck.cli apply-labels $(ARGS)
 
 frames:
 	$(ENV) python -m robocheck.cli frames $(ARGS)

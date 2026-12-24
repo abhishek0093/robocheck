@@ -4,7 +4,9 @@ The server keeps no per-reviewer state. Unsaved edits live in the page (design r
 sends its working document with each edit, and Python applies the rules (eng D2). Save writes the
 next revision of reviews/<video_id>.json, refusing if someone saved since the page opened it (eng D3).
 """
+import json
 import threading
+from collections import Counter
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -14,7 +16,7 @@ from pydantic import BaseModel
 
 from . import library, reviews, video
 from .accounts import SESSION_SECONDS, Accounts
-from .models import EpisodeRecord, PredictionFile, ReviewFile
+from .models import EpisodeRecord, PredictionFile, ReviewFile, live
 
 COOKIE = "robocheck_session"
 
@@ -121,6 +123,44 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
             raise Unavailable(f"predictions/{pred_path.name} can't be read: {err}")
         return reviews.from_prediction(pred, info["num_frames"], info["fps"], pred_path.name)
 
+    def task_names(video_id: str, record: EpisodeRecord) -> list[list]:
+        """Each subtask name used in the other episodes of this episode's dataset and task, with its number of uses,
+        most used first, for the name list (eng D24, D25): from an episode's saved review (its live steps) if it has
+        one, else from its prediction file. An episode whose files can't be read is skipped here; opening it names
+        the problem."""
+        uses = Counter()
+        for other in library.video_ids(root):
+            if other == video_id:
+                continue
+            try:
+                rec = library.read_record(root, other)
+                if rec is None or (rec.dataset, rec.task) != (record.dataset, record.task):
+                    continue
+                saved = read_saved(other)
+                if saved is not None:
+                    texts = [s.text for s in live(saved.segments) if s.level == "subtask" and not s.idle]
+                else:
+                    path = prediction_path(other)
+                    pred = reviews.read_model(path, PredictionFile) if path else None
+                    texts = [s.text for s in pred.segments if s.level == "subtask"] if pred else []
+            except (ValueError, Unavailable):
+                continue
+            uses.update(t.strip() for t in texts if t.strip())
+        return [[name, n] for name, n in sorted(uses.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    def skipped_labels(doc: ReviewFile) -> list[dict]:
+        """The labels the import could not show (imports/<prediction file>.skipped.json, design DR5), for the
+        outline's "left out" rows."""
+        if doc.prediction_set is None:
+            return []
+        path = root / "imports" / f"{doc.prediction_set.file.removesuffix('.json')}.skipped.json"
+        if not path.exists():
+            return []
+        try:
+            return json.loads(path.read_text())
+        except (UnicodeDecodeError, json.JSONDecodeError) as err:
+            raise Unavailable(f"imports/{path.name} can't be read ({err}); run make import-labels again, then Reload")
+
     def unavailable(err: Unavailable) -> HTTPException:
         return HTTPException(409, {"message": str(err)})
 
@@ -176,14 +216,17 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
 
     @app.get("/api/videos/{video_id}")
     def get_video(video_id: str, user: str = Depends(current_user)):
-        """The review and, for the player, the episode's first frame in its video file (a packed file holds many)."""
+        """The review; for the player, the episode's first frame in its video file (a packed file holds many); the
+        step names used in the task's other episodes (the name list); and the labels the import left out."""
         known(video_id)
         try:
             doc = open_review(video_id)
-            start = episode(video_id).start_frame
+            record = episode(video_id)
+            skipped = skipped_labels(doc)
         except Unavailable as err:
             raise unavailable(err) from err
-        return {"doc": doc.model_dump(), "view": reviews.view(doc), "start_frame": start}
+        return {"doc": doc.model_dump(), "view": reviews.view(doc), "start_frame": record.start_frame,
+                "names": task_names(video_id, record), "skipped": skipped}
 
     @app.get("/api/videos/{video_id}/video")
     def get_video_file(video_id: str, user: str = Depends(current_user)):

@@ -24,4 +24,8 @@ features/
 # Labels: model predictions and saved reviews in the default data folder (the repo root)
 /predictions/
 /reviews/
+# import-labels: each dataset's labels as given, what could not be shown, and the seeded draw
+/imports/
+# audit pages: published by hand after the licence check
+/audits/
 self_notes.txt

@@ -38,6 +38,86 @@ whose file was not downloaded are left out and counted.
 | `predictions/<video_id>.<model>.json` | Optional: labels to review, one file per episode ([label format](data-formats.md#label-format)) |
 | `reviews/<video_id>.json` | Saved reviews, written by the app |
 
+### Check a dataset's own subtask labels
+
+`make import-labels` draws a seeded sample of a dataset's labelled episodes and opens each with the dataset's own
+subtask labels, ready to review. It downloads only what the sample needs: the metadata, the data files of the episodes
+it draws, and their video files.
+
+```bash
+make import-labels ARGS="OWNER/NAME --camera observation.images.head"   # --sample 30 --seed 0 --revision main
+```
+
+- It reads LeRobot's `language_persistent` column (the rows whose style is `subtask`; each runs until the next one
+  starts). A dataset that keeps its labels only in the older `subtask_index` column, or in no column, is refused with
+  the column named.
+- The draw shuffles the episode indices with the seed and walks them until it has `--sample` labelled episodes that
+  can be reviewed. Episodes with no subtask rows are counted, not drawn; an episode with more than one task, or one
+  whose video can't be checked, is refused with the reason and the walk takes the next one. The same seed and
+  revision draw the same episodes.
+- `--revision` takes a branch, tag or commit; the import records the commit it resolved to, so the audit names the
+  exact labels it checked. A folder you downloaded yourself works too: pass its path instead of `OWNER/NAME`.
+- It refuses to set up an episode that already has another prediction file (the app opens one per episode), and never
+  replaces the prediction file of an episode with a saved review. A failed download stops it with the file named;
+  run it again to resume.
+
+| Path | What it holds |
+|---|---|
+| `imports/<video_id>.dataset.json` | The episode's labels as the dataset gives them, in frames (the copy the audit scores) |
+| `imports/<video_id>.dataset.skipped.json` | Labels that could not be shown as given: too short for one frame, or outside the episode |
+| `imports/<owner>__<name>.sample.json` | The draw: dataset, revision, seed, every episode walked and why, and the coverage |
+| `predictions/<video_id>.dataset.json` | The same labels, opened by the app |
+
+### The audit page
+
+Once every drawn episode is reviewed, `make audit` writes the dataset's audit page to `audits/<owner>__<name>.md`:
+how often its subtask labels were wrong, by error type, with name accuracy, boundary F1@50 and the median boundary
+error, each with its n and a 95% interval, plus the per-episode table, the exclusions and the method.
+
+```bash
+make audit ARGS="OWNER/NAME --spot-checked 5 --disagreements 0"
+```
+
+- It refuses, naming each one, while a drawn episode is not reviewed, a subtask is pending, or a dataset subtask was
+  rejected with nothing in its place (draw the right step over it, delete it, or approve it). An episode whose
+  review was made from another prediction file is refused too.
+- An episode the reviewer rejected as a whole is unusable: it is left out of every figure and listed.
+- Error types come from the review (a delete is an invented step, a rename a wrong name, an added step a missed
+  step, an edge moved by more than 1.0 s a boundary error) unless the reviewer set one by hand. Labels the import
+  could not show are malformed spans.
+- `--spot-checked` and `--disagreements` fill the page's line on the independent spot check of reviewed episodes.
+- It also prints whether the lower ends of the intervals clear boundary F1@50 85 and name accuracy 90%.
+
+### Write the reviewed labels back
+
+`make audit` also writes the reviewed labels beside the page, `audits/<owner>__<name>.labels.parquet` (the
+[sidecar](data-formats.md#sidecar)). To put them into the dataset itself:
+
+```bash
+make apply-labels ARGS="downloads/OWNER/NAME audits/OWNER__NAME.labels.parquet --out downloads/OWNER/NAME-reviewed"
+```
+
+It writes a new folder in the dataset's own layout (inside `downloads/`, so it stays out of git): rewritten data
+files for the reviewed episodes, everything else linked to the download. Load the folder with LeRobot's dataset loader before offering it to the dataset's owner.
+
+### Stills for the spot check and the gallery
+
+`scripts/frame_sheet.py` reads still frames (and short clips) from the original files, with the same seek as the
+model's features, so a still of episode frame 40 is that frame even inside a packed file.
+
+```bash
+python scripts/frame_sheet.py sheet VIDEO_ID --out DIR            # a row per subtask: first, middle, last frame
+python scripts/frame_sheet.py gallery VIDEO_ID 120 180 --clip 2.5 --out DIR  # frames [120, 180): stills and a clip
+```
+
+- `sheet` writes `DIR/VIDEO_ID.jpg` and `DIR/VIDEO_ID.txt` (each row's frames and label), from the saved review, or
+  from the prediction file with `--labels prediction`. Look at 3-5 reviewed episodes per dataset this way and count
+  the disagreements for `make audit --disagreements`.
+- `gallery` writes the span's first, middle and last frame side by side, and with `--clip`, the span (or that many
+  seconds around its middle) as an mp4, for the audit's examples.
+- Frames count from the episode's first, as in the app. The output is report media: keep it out of git and check the
+  dataset's licence before publishing any of it.
+
 Run `make frames` to check every record against its file again, after replacing a file or editing a record by hand. An
 episode with no prediction file opens with no labels, ready to label from scratch. File formats:
 [data formats](data-formats.md).

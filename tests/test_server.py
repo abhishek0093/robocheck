@@ -230,6 +230,64 @@ def test_packed_episode_serves_its_file_in_place_and_the_open_carries_its_start(
     assert opened(client)["start_frame"] == 0
 
 
+def test_the_open_carries_the_task_names_of_the_other_episodes_with_their_uses(env):
+    def episode(video_id, task, texts, saved=None):
+        env.add_video(video_id, dataset="o/s", task=task)
+        pred = {"video_id": video_id, "model": "m", "version": "1", "segments": [
+            {"level": "episode", "start_frame": 0, "end_frame": 300, "text": task},
+            *[{"level": "subtask", "start_frame": 10 * i, "end_frame": 10 * i + 10, "text": t}
+              for i, t in enumerate(texts)]]}
+        (env.root / "predictions" / f"{video_id}.m.json").write_text(json.dumps(pred))
+        if saved:
+            doc = reviews.from_prediction(reviews.read_model(env.root / "predictions" / f"{video_id}.m.json",
+                                                             reviews.PredictionFile), NUM_FRAMES, 30.0, f"{video_id}.m.json")
+            saved(doc)
+            reviews.save_atomic(doc, env.root / "reviews" / f"{video_id}.json")
+
+    def rename_and_reject(doc):
+        subs = [s for s in doc.segments if s.level == "subtask"]
+        subs[0].text = "pick trash bag"  # the reviewer's name replaces the model's
+        subs[1].review.status = "rejected"  # a rejected step's name is not offered
+
+    episode("a", "Tidy", ["pick trash", "pick trash", " open bin "])
+    episode("b", "Tidy", ["grab trash", "drop it", "open bin"], saved=rename_and_reject)
+    episode("c", "Cook", ["stir"])  # another task
+    (env.root / "episodes" / "d.json").write_text("{")  # unreadable: skipped here, named when opened
+    episode("e", "Tidy", ["pick trash"])
+    client = signed_in(env)
+    assert opened(client, "e")["names"] == [["open bin", 2], ["pick trash", 2], ["pick trash bag", 1]]  # ties A-Z
+    assert opened(client, "a")["names"] == [["open bin", 1], ["pick trash", 1], ["pick trash bag", 1]]
+    assert opened(client, "c")["names"] == []
+
+
+def test_the_open_carries_the_labels_the_import_left_out(env):
+    client = signed_in(env)
+    assert opened(client)["skipped"] == []
+    notes = [{"text": "z", "start_s": 9.99, "end_s": 9.99, "reason": "shorter than a frame", "kept": False}]
+    (env.root / "imports").mkdir()
+    (env.root / "imports" / "v1.m.skipped.json").write_text(json.dumps(notes))
+    assert opened(client)["skipped"] == notes
+    (env.root / "imports" / "v1.m.skipped.json").write_text("{")
+    r = client.get("/api/videos/v1")
+    assert r.status_code == 409 and "imports/v1.m.skipped.json can't be read" in r.json()["detail"]["message"]
+
+
+def test_the_view_carries_each_subtasks_derived_vlm_mistake(env):
+    client = signed_in(env)
+    body = opened(client)
+    a, b = sub_id(body, 0), sub_id(body, 100)
+    assert body["view"]["mistakes"] == {a: ["unresolved"], b: ["unresolved"]}
+    r = client.post("/api/videos/v1/apply", json={"doc": body["doc"], "edit": {"op": "set_text", "id": a, "text": "x"}})
+    doc = r.json()["doc"]
+    assert r.json()["view"]["mistakes"][a] == ["unresolved", "wrong_name"]  # a preview while still pending
+    r = client.post("/api/videos/v1/apply", json={"doc": doc, "edit": {"op": "set_status", "id": a, "status": "approved"}})
+    assert r.json()["view"]["mistakes"][a] == ["wrong_name"]
+    edit = {"op": "set_error_type", "id": a, "error_type": "out_of_order"}
+    r = client.post("/api/videos/v1/apply", json={"doc": r.json()["doc"], "edit": edit})
+    s = next(s for s in r.json()["doc"]["segments"] if s["id"] == a)
+    assert s["review"]["error_type"] == "out_of_order" and r.json()["view"]["mistakes"][a] == ["wrong_name"]
+
+
 # ---------------------------------------------------------------- edits
 
 def test_apply_returns_the_new_document_and_view(env):

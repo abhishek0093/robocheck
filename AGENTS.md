@@ -16,17 +16,21 @@ Labels: a LeRobot dataset holds **episodes**, one recording each, named by its t
   - `models.py`: pydantic schemas for prediction files and reviews files.
   - `reviews.py`: hierarchy rules, edits, review view and export. The one implementation the server, save and export share.
   - `server.py`: the review API and the built web app, on 127.0.0.1 only.
-  - `cli.py`: `review`, `import-lerobot`, `frames`, `export`, `add-user`, `train`, `prelabel`, `report`.
-  - `lerobot.py`: the LeRobot v3 import (one record per episode of one camera) and labels given in seconds.
+  - `cli.py`: `review`, `import-lerobot`, `import-labels`, `audit`, `apply-labels`, `frames`, `export`, `add-user`, `train`, `prelabel`, `report`.
+  - `audit.py`: the audit page: error types per drawn episode from its review, figures with episode-level bootstrap intervals, the markdown page (numpy only).
+  - `lerobot.py`: the LeRobot v3 import (one record per episode of one camera), labels given in seconds, and import-labels: a seeded draw of a dataset's labelled episodes with their `language_persistent` subtask rows; the write-back: the sidecar parquet and apply-labels.
   - `library.py`: data folder paths and episode records. `video.py`: frame timing checks of files and episodes. `accounts.py`: reviewer accounts (SQLite).
   - Prelabeling (`train`, `prelabel`; needs `make install-ml`): `features.py` (frozen V-JEPA 2.1 features per 4-frame step, cached), `head.py` (the temporal network, torch), `segmenter.py` (labels from reviews and predictions, Viterbi decoding, the predicted hierarchy, scores; numpy only, so `report` runs without torch).
 - `web/src/`: the review app (React 19, TypeScript, Vite). Unit tests are `*.test.ts` (Vitest).
 - `tests/`: pytest. `tests/e2e/`: Playwright browser tests on a synthetic ffmpeg clip.
+- `scripts/frame_sheet.py`: still frames and short clips from the original files (`video.seek_args`), for the spot check and the audit's gallery.
 - `benchmarks/armnet/run.py`: the Armnet subtask benchmark (drafts to review from our held-out predictions or Terra's, cross-validated training, Macrodata's grader).
 - `.github/workflows/ci.yml`: `make test` and `make test-e2e` on every push and pull request.
 - The data folder (the repo root, or `--root DIR`), local and not in git:
   - `downloads/<owner>/<name>/`: LeRobot datasets as downloaded from the Hub; videos are read in place, never copied.
   - `episodes/<video_id>.json`: one record per episode, written by `make import`: its video `file`, `start_frame`, `num_frames`, `fps`, `task`. Frames are 0-based within the episode.
+  - `audits/`: audit pages and their reviewed labels (sidecar parquet) from `make audit`.
+  - `imports/`: written by `make import-labels`: each drawn episode's labels as the dataset gives them, the labels that could not be shown, and the draw (`<owner>__<name>.sample.json`).
   - `predictions/`: model output, one file per video, never modified by the app.
   - `reviews/` (saved reviews), `exports/`, `features/`, `models/`.
 - `docs/usage.md`: install, the data folder, review, export, the model commands, development. `docs/reviewer-guide.md`: task-by-task guide for reviewers. `docs/data-formats.md`: prediction, reviews, export, taxonomy and report formats. `docs/benchmark.md`: Armnet benchmark scores (scores only; predictions and results stay local). `DESIGN.md`: the design system.
@@ -41,6 +45,9 @@ make test        # pytest (not e2e) and Vitest
 make test-e2e    # Playwright browser tests; needs ffmpeg and a built web app
 make review      # review app on http://127.0.0.1:8000 for the repo's own data folder
 make import      # one camera of a downloaded LeRobot v3 dataset -> episodes/<video_id>.json (ARGS="DATASET --camera KEY")
+make import-labels # a seeded sample of a dataset's labelled episodes -> imports/, predictions/<video_id>.dataset.json (ARGS="OWNER/NAME --camera KEY")
+make audit       # the audit page of a reviewed sample -> audits/<owner>__<name>.md, and its .labels.parquet (ARGS="OWNER/NAME --spot-checked N --disagreements M")
+make apply-labels # reviewed labels into a new folder in the dataset's layout (ARGS="DATASET_DIR SIDECAR --out NEW")
 make frames      # check every episode record against its video file again
 make export      # approved subtasks -> exports/<video_id>.jsonl
 make install-ml  # torch, timm, einops for prelabeling (requirements-ml.txt)
