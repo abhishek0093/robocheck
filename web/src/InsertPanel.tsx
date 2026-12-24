@@ -5,6 +5,7 @@ import { forwardRef, Fragment, useImperativeHandle, useRef, type PointerEvent } 
 import { blockClass, hoverTitle, zoomBlockKind } from "./blocks";
 import { formatFrame, timecode } from "./frames";
 import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
+import { comboProps, NameList, useNameList } from "./NameList";
 import { draftEffects, type Draft, type PanelContext } from "./nav";
 import type { ReviewFile, Segment, View } from "./types";
 
@@ -29,7 +30,11 @@ interface Props {
   onCancel: () => void;
   onSeek: (frame: number) => void;
   onScrub: (frame: number) => void;
+  names: { here: string[]; task: [string, number][] } | null; // the name list, for a new subtask only (eng D24)
 }
+
+const NO_NAMES: [string, number][] = [];
+const NO_HERE: string[] = [];
 
 const seconds = (frames: number, fps: number) => `${(frames / fps).toFixed(2)} s`;
 const f = (frame: number) => `f${formatFrame(frame)}`;
@@ -38,9 +43,13 @@ export const InsertPanel = forwardRef<InsertPanelHandle, Props>(function InsertP
   const rootRef = useRef<HTMLElement>(null);
   const textRef = useRef<HTMLInputElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
+  // A pick fills the field; Add stays its own step (design D30).
+  const pickName = (name: string) => { p.onText(name); names.close(); };
+  const names = useNameList({ here: p.names?.here ?? NO_HERE, task: p.names?.task ?? NO_NAMES, text: p.text, saved: "",
+    onPick: pickName });
   useImperativeHandle(ref, () => ({
     focus: () => rootRef.current?.focus(),
-    focusText: () => textRef.current?.focus(),
+    focusText: () => { textRef.current?.focus(); names.open(); }, // E opens the name list (design D28)
   }));
 
   const { ctx, draft, doc } = p;
@@ -159,8 +168,10 @@ export const InsertPanel = forwardRef<InsertPanelHandle, Props>(function InsertP
       {p.error && <div className="msg err" role="alert"><Glyph name="error" /><span>{p.error}</span></div>}
       <div className="ip-row">
         <input ref={textRef} className="ip-desc" value={p.text} placeholder="Describe the new step (E)" aria-label="Description"
-          disabled={p.busy} onChange={(e) => p.onText(e.target.value)}
+          disabled={p.busy} {...(p.names ? comboProps(names, "ip-names") : {})}
+          onChange={(e) => { p.onText(e.target.value); names.open(); }} onMouseDown={names.open} onBlur={names.close}
           onKeyDown={(e) => {
+            if (names.onKeyDown(e)) return; // ↑/↓, Enter on a highlighted name, the first Esc (design D29, D31)
             if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); p.onAdd(); }
             else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); rootRef.current?.focus(); }
           }} />
@@ -168,6 +179,7 @@ export const InsertPanel = forwardRef<InsertPanelHandle, Props>(function InsertP
           title={marked ? undefined : "Mark the new step first"} onClick={p.onAdd}>
           {p.busy ? "Adding…" : <>Add {ctx.level === "subtask" ? "subtask" : "segment"} <kbd>⏎</kbd></>}
         </button>
+        {p.names && <NameList list={names} listId="ip-names" field={textRef} maxWidth={480} onPick={pickName} />}
       </div>
       <p className="ip-hint"><kbd>[</kbd> start · <kbd>]</kbd> end · <kbd>Space</kbd> plays it · <kbd>←</kbd><kbd>→</kbd> step · <kbd>E</kbd> describe</p>
     </section>

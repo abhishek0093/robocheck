@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { hasRowMenu, hiddenDeleted, segmentName } from "./blocks";
 import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
+import { leftOutRows, placeLeftOut, type LeftOut } from "./leftout";
 import { scrollRowIntoView } from "./motion";
 import { ancestors } from "./nav";
-import type { ReviewFile, Segment, View, WalkLevel } from "./types";
+import type { ReviewFile, Segment, Skipped, View, WalkLevel } from "./types";
 
 interface Props {
   doc: ReviewFile;
@@ -17,6 +18,8 @@ interface Props {
   onReload: () => void;
   menuFor: string | null; // the row whose menu is open
   onMenu: (id: string, anchor: DOMRect) => void;
+  skipped: Skipped[]; // labels the import left out (design DR5)
+  onSeek: (frame: number) => void;
 }
 
 interface Row {
@@ -32,8 +35,10 @@ const CHIPS: [WalkLevel, string][] = [["cycle", "Cycles"], ["episode", "Episodes
 const DEPTH_OPEN: Record<WalkLevel, number> = { cycle: 0, episode: 1, subtask: 2 };
 const byTime = (a: Segment, b: Segment) => a.start_frame - b.start_frame || a.end_frame - b.end_frame;
 const HIDE_DELETED = "robocheck.hideDeleted"; // a per-browser choice; the deleted segments stay in the file
+const HIDE_LEFT_OUT = "robocheck.hideLeftOut"; // likewise for the labels the import left out (design DR5)
 
-export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onIdle, onReload, menuFor, onMenu }: Props) {
+export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onIdle, onReload, menuFor, onMenu, skipped,
+  onSeek }: Props) {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const treeRef = useRef<HTMLDivElement>(null);
   const covered = useMemo(() => new Set(view.covered), [view.covered]);
@@ -46,6 +51,17 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
     try { localStorage.setItem(HIDE_DELETED, h ? "0" : "1"); } catch { /* storage blocked: the choice lasts this page */ }
     return !h;
   });
+
+  // Left-out labels are shown by default; the reviewer can hide them, per browser (design DR5).
+  const [hideLeftOut, setHideLeftOut] = useState(() => {
+    try { return localStorage.getItem(HIDE_LEFT_OUT) === "1"; } catch { return false; }
+  });
+  const toggleLeftOut = () => setHideLeftOut((h) => {
+    try { localStorage.setItem(HIDE_LEFT_OUT, h ? "0" : "1"); } catch { /* storage blocked: the choice lasts this page */ }
+    return !h;
+  });
+  const leftOut = useMemo(() => leftOutRows(skipped, doc.video.fps, doc.video.num_frames),
+    [skipped, doc.video.fps, doc.video.num_frames]);
 
   useEffect(() => setToggled({}), [chip]);
 
@@ -77,6 +93,10 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
     (kids.get(null) ?? []).forEach((s) => visit(s, 0));
     return out;
   }, [kids, toggled, chip, forcedOpen]);
+
+  // What the tree shows: the segment rows, with the left-out labels at their time positions unless hidden.
+  const shown = useMemo(() => placeLeftOut(rows.map((r) => ({ ...r, start: r.seg.start_frame })),
+    hideLeftOut ? [] : leftOut), [rows, leftOut, hideLeftOut]);
 
   // In the subtask walk an episode is reached on its close-out row (design D6), so that row is the selected one.
   const isSelected = (r: Row) =>
@@ -118,12 +138,20 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
           </button>
         ))}
       </div>
-      {hideable.size > 0 && (
+      {(hideable.size > 0 || leftOut.length > 0) && (
         <div className="outline-tools">
-          <button type="button" className="linkbtn" onClick={toggleDeleted}
-            title={hideDeleted ? undefined : "Leave deleted steps out of this list; they stay in the file and ⌘Z still works"}>
-            {hideDeleted ? `Show deleted (${hideable.size})` : `Hide deleted (${hideable.size})`}
-          </button>
+          {leftOut.length > 0 && (
+            <button type="button" className="linkbtn" onClick={toggleLeftOut}
+              title={hideLeftOut ? undefined : "Hide the labels the import could not show; they stay listed in imports/"}>
+              {hideLeftOut ? `Show left out (${leftOut.length})` : `Hide left out (${leftOut.length})`}
+            </button>
+          )}
+          {hideable.size > 0 && (
+            <button type="button" className="linkbtn" onClick={toggleDeleted}
+              title={hideDeleted ? undefined : "Leave deleted steps out of this list; they stay in the file and ⌘Z still works"}>
+              {hideDeleted ? `Show deleted (${hideable.size})` : `Hide deleted (${hideable.size})`}
+            </button>
+          )}
         </div>
       )}
       {doc.segments.length === 0 ? (
@@ -137,7 +165,7 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
         </div>
       ) : (
         <div className="tree" role="tree" aria-label="Segments in time order" ref={treeRef} onKeyDown={onTreeKey}>
-          {rows.map((r) => (
+          {shown.map((r) => "text" in r ? <LeftOutRow key={r.key} item={r} onSeek={onSeek} /> : (
             <OutlineRow key={r.key} row={r} view={view} selected={isSelected(r)} covered={covered.has(r.seg.id)} onSelect={onSelect}
               menu={menuKind(r)} menuOpen={menuFor === r.seg.id && !r.closeOut} onMenu={onMenu}
               onToggle={(id, open) => {
@@ -149,6 +177,20 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
         </div>
       )}
     </nav>
+  );
+}
+
+/** A label the import left out (design DR5): not a segment, so no status, number or menu, and J/K, N and ↑/↓ pass
+ *  it by; a click moves the playhead there, so the reviewer can add the real step with +. */
+function LeftOutRow({ item, onSeek }: { item: LeftOut & { depth: number }; onSeek: (frame: number) => void }) {
+  return (
+    <div role="treeitem" aria-level={item.depth + 1} aria-selected={false} tabIndex={-1} className="row left-out"
+      style={{ ["--d" as string]: item.depth }} aria-label={`${item.text}, Left out by import`}
+      onClick={() => onSeek(item.frame)}>
+      <span className="tw" />
+      <span className="left-out-tag">left out</span>
+      <span className="rtext">{item.text}</span>
+    </div>
   );
 }
 

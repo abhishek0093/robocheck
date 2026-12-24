@@ -134,7 +134,7 @@
 
 **Why:** `make train` uses only approved texts on the list (or aliases); free text such as "Cut out tape and seal the bag" is skipped and printed, so a reviewer's fix teaches the model nothing.
 
-**Context:** The model writes canonical texts from the task's taxonomy file; the server would need to know which taxonomy covers a video (its `videos` glob). Start in `web/src/Editor.tsx`.
+**Context:** Mostly covered since 2026-12-22: the name list offers every step name in the task's predictions and saved reviews, and model predictions use the taxonomy's names, so they appear there. What is left: listing taxonomy names that no episode uses yet, which needs the server to know which taxonomy covers a task (the task-keyed taxonomy, E7). Start in `robocheck/server.py` (`task_names`).
 
 **Effort:** S
 **Priority:** P2
@@ -194,6 +194,20 @@
 - `web/src/Editor.tsx:102`: a merged segment says "split from"; the `+` toast (`Review.tsx:525`) reads "Added a episode at frame N".
 - Stale docs and comments: `docs/reviewer-guide.md` ("Fixing a span", "An episode in the wrong cycle"), `web/src/Outline.tsx:102`, `web/src/nav.ts:129`, `tests/e2e/test_stage_controls.py` ("padded end").
 - Exact-frame e2e asserts can flake: `tests/e2e/test_timeline_edits.py:116,139`, `tests/e2e/test_scrub.py:96`; allow ±1 frame or poll.
+
+## Audits
+
+### Disagreement map across a whole dataset
+
+**What:** After an audit's sample is reviewed, train the model on those episodes, predict a few hundred more episodes of the dataset, and rank them by how far the model's subtasks disagree with the dataset's own labels. The audit then estimates errors beyond its sample and lists the episodes most likely wrong.
+
+**Why:** A 30-episode audit says how often labels are wrong, not which of the other thousands are. Only a tool that learns from review can point owners at the episodes to fix.
+
+**Context:** Deferred by the 2026-12-21 CEO review (X4) until the first audit is posted. Needs the label list read from the dataset (X2, same review) so the model and the dataset share one set of steps. Check the method before reporting it: review the top-ranked episodes and report how many were really wrong. Features for a few hundred one-minute episodes take hours to a night on an M1; time a known clip first. Start from `make train`, `make prelabel` and `report`.
+
+**Effort:** L
+**Priority:** P2
+**Depends on:** the first audit posted; label list from the dataset (X2)
 
 ## Benchmarks
 

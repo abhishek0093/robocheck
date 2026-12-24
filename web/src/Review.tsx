@@ -15,7 +15,10 @@ import { addRange, besidePanel, byId, firstChild, gapOffers, idlePlacement, inse
 import { Outline } from "./Outline";
 import { RowMenu, type MenuItem } from "./RowMenu";
 import { Stage, type PlayerHandle, type TimelinePoint } from "./Stage";
-import { LEVEL_NAMES, type Edit, type ReviewFile, type Segment, type Snapshot, type VideoItem, type WalkLevel } from "./types";
+import { derivedText, MISTAKE_CHOICES, MISTAKE_NAMES } from "./mistakes";
+import { episodeNames } from "./names";
+import { LEVEL_NAMES, type Edit, type ErrorType, type ReviewFile, type Segment, type Skipped, type Snapshot,
+  type VideoItem, type WalkLevel } from "./types";
 
 type Load = { kind: "none" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready" };
 /** A toast label, or one written after the edit so it can use the new numbers (design H2). */
@@ -39,6 +42,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const [load, setLoad] = useState<Load>({ kind: "none" });
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [startFrame, setStartFrame] = useState(0);
+  const [taskNames, setTaskNames] = useState<[string, number][]>([]); // the task's other episodes' step names
+  const [skipped, setSkipped] = useState<Skipped[]>([]); // the labels the import left out (design DR5)
   const [selected, setSelected] = useState<string | null>(null);
   const [chip, setChip] = useState<WalkLevel>("subtask");
   const [unsaved, setUnsaved] = useState(0);
@@ -63,6 +68,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const naming = useRef(false);
   const [menu, setMenu] = useState<{ id: string; anchor: DOMRect; align?: "start" } | null>(null);
   const [gapMenu, setGapMenu] = useState<{ anchor: DOMRect; items: MenuItem[] } | null>(null);
+  // The VLM mistake Change list (DR10): its subtask, under the line's Change button; focus goes back where it was.
+  const [mistakeMenu, setMistakeMenu] = useState<{ id: string; anchor: DOMRect; back: HTMLElement | null } | null>(null);
   const [insert, setInsert] = useState<InsertState | null>(null);
   const insertRef = useRef<InsertState | null>(null);
   insertRef.current = insert;
@@ -88,6 +95,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const view = snap?.view ?? null;
   const segs = useMemo(() => (doc ? byId(doc) : new Map<string, Segment>()), [doc]);
   const sel = selected ? segs.get(selected) ?? null : null;
+  const stepNames = useMemo(() => (doc ? episodeNames(doc) : []), [doc]);
+  const names = useMemo(() => ({ here: stepNames, task: taskNames }), [stepNames, taskNames]);
   const shownSel = sel && inflight?.id === sel.id ? { ...sel, start_frame: inflight.start, end_frame: inflight.end } : sel;
 
   const say = useCallback((text: string) => setToast((t) => ({ text, n: (t?.n ?? 0) + 1 })), []);
@@ -182,8 +191,10 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     setLoad({ kind: "loading" });
     setSnap(null);
     try {
-      const { start_frame, ...s } = await api.open(id);
+      const { start_frame, names, skipped: left, ...s } = await api.open(id);
       setStartFrame(start_frame);
+      setTaskNames(names);
+      setSkipped(left);
       history.current = new History(s);
       baseRevision.current = s.doc.revision;
       setSaveState({ kind: "idle" });
@@ -471,6 +482,31 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     });
   }, [edit, nameOf, sel]);
 
+  /** Open the VLM mistake Change list for the selected subtask (DR10), under the editor's Change button. */
+  const openMistakes = useCallback(() => {
+    const s = sel;
+    if (!s) return;
+    if (s.level !== "subtask") return setBlocked("Only subtasks have a VLM mistake");
+    const button = editor.current?.mistakeButton();
+    if (!button) return;
+    setMenu(null);
+    setGapMenu(null);
+    setMistakeMenu({ id: s.id, anchor: button.getBoundingClientRect(),
+      back: document.activeElement instanceof HTMLElement ? document.activeElement : null });
+  }, [sel]);
+
+  const mistakeItems = (s: Segment): MenuItem[] => {
+    const label = view?.labels[s.id] || nameOf(s);
+    const choose = (error_type: ErrorType | null, name: string) => () =>
+      edit({ op: "set_error_type", id: s.id, error_type }, `VLM mistake on ${label}: ${name}`);
+    const derived = derivedText(view?.mistakes[s.id] ?? []);
+    return [
+      { label: `From your edits · ${derived}`, disabled: editsPaused, onSelect: choose(null, `from your edits (${derived})`) },
+      ...MISTAKE_CHOICES.map((k, i) => ({ label: MISTAKE_NAMES[k], divider: i === 0, disabled: editsPaused,
+        onSelect: choose(k, MISTAKE_NAMES[k]) })),
+    ];
+  };
+
   const run = useCallback((action: Action) => {
     const d = docRef.current;
     if (action === "save") return void save();
@@ -530,7 +566,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         return edit({ op: "set_outcome", id: s.id, outcome },
           outcome === "failed" ? `Marked ${nameOf(s)} a failed attempt` : `Marked ${nameOf(s)} a success`);
       }
-      case "editText": return editor.current?.focusText();
+      case "editText": return editor.current?.focusText(true);
+      case "mistake": return openMistakes();
       case "comment": return editor.current?.focusComment();
       case "setStart": case "setEnd": {
         // The bounds as last sent: a ] still on its way must not be undone by a [ right after it (eng review).
@@ -577,8 +614,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         return edit({ op: "split", id: s.id, at_frame: at }, `Split ${nameOf(s)}`);
       }
     }
-  }, [chip, edit, editsPaused, here, mergeNext, moveLabel, nameOf, openPanel, ready, remove, save, say, sel, select,
-    shownSel, undoRedo, view]);
+  }, [chip, edit, editsPaused, here, mergeNext, moveLabel, nameOf, openMistakes, openPanel, ready, remove, save, say,
+    sel, select, shownSel, undoRedo, view]);
 
   /** Keys while the New subtask panel is open: [ ] mark, Space plays the mark, Enter adds, Esc cancels, E describes. */
   const runPanel = useCallback((action: Action) => {
@@ -611,7 +648,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const keyboardFocus = useRef(false);
   useLayoutEffect(() => {
     onKeyRef.current = (e: KeyboardEvent) => {
-      if (conflict || leaveTarget || showKeys || pickerOpen || menu || gapMenu) return; // dialogs and menus own the keyboard
+      if (conflict || leaveTarget || showKeys || pickerOpen || menu || gapMenu || mistakeMenu) return; // dialogs and menus own the keyboard
       // Enter and Space on a button or link reached with the keyboard press it (the panel's Cancel cancels). After a
       // click on a button, Space still plays.
       if ((e.key === "Enter" || e.key === " ") && keyboardFocus.current
@@ -683,7 +720,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   // The menu belongs to one row: if the selection moves away by any route, it closes (and stops owning the keys).
   useEffect(() => {
     if (menu && selected !== menu.id) setMenu(null);
-  }, [menu, selected]);
+    if (mistakeMenu && selected !== mistakeMenu.id) setMistakeMenu(null);
+  }, [menu, mistakeMenu, selected]);
 
   const current = videos.find((v) => v.video_id === videoId) ?? null;
 
@@ -709,7 +747,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         <>
           <Outline doc={doc} view={view} selected={selected} chip={chip} onChip={setChip} onSelect={(id) => select(id)}
             onAdd={() => run("add")} onIdle={() => run("markIdle")} onReload={() => videoId && void doOpen(videoId)}
-            menuFor={menu?.id ?? null} onMenu={(id, anchor) => { select(id, false); setMenu({ id, anchor }); }} />
+            menuFor={menu?.id ?? null} onMenu={(id, anchor) => { select(id, false); setMenu({ id, anchor }); }}
+            skipped={skipped} onSeek={(f) => player.current?.seek(f)} />
           <Stage ref={player} src={api.videoUrl(doc.video.video_id)} startFrame={startFrame} doc={doc} view={view} selected={shownSel} loop={loop}
             playhead={playhead} onPlayhead={onPlayhead} onSelect={(id) => select(id)} onFollow={(id) => select(id, false)}
             banner={banner} toast={toastEl}
@@ -725,13 +764,14 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
                 onDraft={(draft) => setInsert((i) => i && { ...i, draft, error: null })}
                 onText={(text) => setInsert((i) => i && { ...i, text })}
                 onAdd={addFromPanel} onCancel={closePanel}
-                onSeek={(f) => player.current?.seek(f)} onScrub={(f) => player.current?.scrub(f)} />
+                onSeek={(f) => player.current?.seek(f)} onScrub={(f) => player.current?.scrub(f)}
+                names={insert.ctx.level === "subtask" ? names : null} />
             )} />
           <Editor ref={editor} doc={doc} view={view} seg={shownSel} disabled={editsPaused} blocked={blocked}
             onStatus={(status) => run(status === "approved" ? "approve" : status === "rejected" ? "reject" : "markPending")}
             onSpanIdle={() => run("markSpanIdle")}
             onAdd={addBeside} onMerge={() => mergeNext(true)} onDelete={remove}
-            onToggleFailed={() => run("toggleFailed")}
+            onToggleFailed={() => run("toggleFailed")} onMistake={openMistakes} names={names}
             onText={(text) => sel && edit({ op: "set_text", id: sel.id, text }, `Edited the text of ${nameOf(sel)}`)}
             onComment={(text) => sel && edit({ op: "comment", id: sel.id, text }, `Commented on ${nameOf(sel)}`)}
             onSetStart={() => run("setStart")} onSetEnd={() => run("setEnd")} />
@@ -765,6 +805,10 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       {showKeys && <KeyListDialog onClose={() => setShowKeys(false)} />}
       {gapMenu && (
         <RowMenu anchor={gapMenu.anchor} align="start" label="Empty timeline" items={gapMenu.items} onClose={() => setGapMenu(null)} />
+      )}
+      {mistakeMenu && sel && sel.id === mistakeMenu.id && (
+        <RowMenu anchor={mistakeMenu.anchor} align="start" label={`VLM mistake of ${nameOf(sel)}`} items={mistakeItems(sel)}
+          onClose={() => { setMistakeMenu(null); mistakeMenu.back?.focus(); }} />
       )}
       {menu && sel && sel.id === menu.id && (
         <RowMenu anchor={menu.anchor} align={menu.align} label={`Actions for ${nameOf(sel)}`} items={menuItems(sel)}

@@ -8,7 +8,8 @@ function seg(id: string, level: Segment["level"], start: number, end: number, pa
   return {
     id, level, parent_id: parent, start_frame: start, end_frame: end, text: id,
     provenance: { model: "m", version: "1", confidence: null },
-    review: { status, reviewer: null, reviewed_at: null, original: null, derived_from: [], comments: [], deleted: false },
+    review: { status, reviewer: null, reviewed_at: null, original: null, derived_from: [], comments: [], deleted: false,
+      error_type: null },
     validation_error: null, idle: false, outcome: null,
   };
 }

@@ -3,8 +3,9 @@
 This guide is for people reviewing videos in robocheck. It explains what each status means and how to do every
 task, step by step. Press `?` in the app for the key list at any time.
 
-It describes the current review screen, carried over from roboreview, and its examples come from that project's
-shirt-packing video. It changes when the LeRobot import lands.
+It describes the current review screen, carried over from roboreview, and most examples come from that project's
+shirt-packing video. [Checking a dataset's own labels](#checking-a-datasets-own-labels) covers a LeRobot dataset's
+subtask labels brought in with `make import-labels`.
 
 ## What you are doing
 
@@ -155,6 +156,28 @@ every step; then it shows ✓ Reviewed.
   predicted, edges moved, renamed, rerated, deleted, added). See [data formats](data-formats.md#report-output).
 - When you finish a video, `make train` learns from it and the next `make prelabel` gets better.
 
+## Checking a dataset's own labels
+
+`make import-labels` brings in the subtask labels a LeRobot dataset already has (often written by a vision-language
+model, a VLM) as the episode's prediction, "From dataset". You review them like any prediction; `make audit` then
+counts the VLM's mistakes from your review.
+
+- Fix each step the way the sections below describe: rename it, move its edges, split, merge, delete what never
+  happened, add what is missing. Approve what is right.
+- Every subtask has a **VLM mistake** line in the editor, worked out from your edits: a rename is a Wrong name, a
+  delete an Invented step, a step you add where none was a Missed step, an edge moved by more than 1 s a Boundary. "None" when you
+  approved it as it was; "Not decided yet" while it is pending. A split or a merge is counted apart, not as a
+  mistake.
+- When the edits don't say it, press T (or Change) and pick the mistake. **Out of order** is the one only you can
+  set: mark the one step that is out of place, not every step around it. "From your edits" goes back to what your
+  edits say. Each choice is one change, undone with ⌘Z.
+- Labels the import could not show (shorter than a frame, or outside the episode) are listed in the outline at their
+  time, in grey with a "left out" tag. They are not steps: click one to move the playhead there, and if that step
+  really happens, add it with `+`. "Hide left out (n)" above the outline hides them.
+- Finish every step of every drawn episode: the audit counts finished reviews only and lists any step still pending
+  or rejected with nothing in its place. Reject the episode itself only when it can't be reviewed at all; the audit
+  then leaves it out and says so.
+
 ## Fixing a span
 
 - Move the playhead: ← and → step one frame, Shift+← and Shift+→ ten. To jump, click the zoom strip's time ruler,
@@ -199,6 +222,13 @@ Cycle 2 with `]` or its edge; Cycle 2's start moves along.
 
 Press E (or click the box), type, press Enter to keep it or Esc to cancel. Episode descriptions are the task name.
 A step with no description cannot be approved ("Describe it first (E)").
+
+On a subtask, E also opens the **name list**: this episode's step names, then those of the task's other episodes,
+most used first, with how often each is used. Type to filter it. ↓ and ↑ move through it, and Enter picks the
+highlighted name and saves it; with nothing highlighted, Enter keeps what you typed, which the list marks as a "New
+name". A click on a name picks it too. The first Esc closes the list and keeps your text; the second cancels. Pick a
+listed name when one fits, so the same step is spelled the same way everywhere. In the New subtask panel, a pick
+only fills the field; Enter then adds the step.
 
 A model's descriptions come from a fixed list of step names (the task's taxonomy file). When a step has the
 wrong name, change it to the right name from that list, word for word, and keep one step per segment. The model
@@ -340,7 +370,8 @@ Press C, type, Enter. Comments are kept with the segment and saved with the file
 | J / K | Next / previous in the walk |
 | N | Next pending |
 | A / R / U | Approve / reject / back to pending (A also restores) |
-| E / C | Edit description / add a comment |
+| E / C | Edit description (opens the name list on a subtask) / add a comment |
+| T | The selected subtask's VLM mistake |
 | `[` / `]` | Start / end to the playhead (pushes a touching neighbour) |
 | ← / → | One frame (Shift: ten) |
 | `+` | New step from the playhead: opens the New subtask panel |

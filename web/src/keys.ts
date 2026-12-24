@@ -5,12 +5,12 @@ export type Action =
   | "setStart" | "setEnd" | "stepBack" | "stepForward" | "stepBack10" | "stepForward10"
   | "child" | "parent" | "chipCycle" | "chipEpisode" | "chipSubtask"
   | "undo" | "redo" | "save" | "help" | "add" | "split" | "markPending" | "markIdle" | "markSpanIdle"
-  | "merge" | "delete" | "rowMenu" | "toggleFailed";
+  | "merge" | "delete" | "rowMenu" | "toggleFailed" | "mistake";
 
 /** Actions that change the document: off while edits are paused (server down). */
 export const EDIT_ACTIONS: ReadonlySet<Action> = new Set<Action>(
   ["approve", "reject", "markPending", "setStart", "setEnd", "add", "split", "markIdle", "markSpanIdle", "merge",
-    "delete", "toggleFailed"]);
+    "delete", "toggleFailed", "mistake"]);
 
 export interface KeyInput {
   key: string;
@@ -31,7 +31,7 @@ const PLAIN: Record<string, Action> = {
   " ": "play", l: "loop", j: "next", k: "prev", n: "nextPending", a: "approve", r: "reject",
   u: "markPending", i: "markIdle", m: "merge", e: "editText", c: "comment", "[": "setStart", "]": "setEnd", Enter: "child", Escape: "parent",
   "1": "chipCycle", "2": "chipEpisode", "3": "chipSubtask", "?": "help", "+": "add", "=": "add", s: "split",
-  f: "toggleFailed",
+  f: "toggleFailed", t: "mistake",
 };
 
 export function actionFor(e: KeyInput): Action | null {
@@ -63,6 +63,7 @@ export const KEY_LIST: [string, string][] = [
   ["Shift + I", "Mark the selected rejected span idle"],
   ["F", "Mark the selected subtask a failed attempt, or a success again"],
   ["E / C", "Edit description / add comment"],
+  ["T", "Change the VLM mistake of the selected subtask"],
   ["[ / ]", "Set start / end to the playhead; pushes a touching neighbour"],
   ["← / →", "Step one frame"],
   ["Shift + ← / →", "Step ten frames"],

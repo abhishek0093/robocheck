@@ -109,7 +109,7 @@ header.bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 24px;
 /* outline */
 nav.outline { border-right: 1px solid var(--chrome-rule); display: flex; flex-direction: column; min-height: 0; }
 .chips { display: flex; gap: 4px; padding: 12px 16px 8px; }
-.outline-tools { display: flex; justify-content: flex-end; padding: 0 16px 8px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.outline-tools { display: flex; justify-content: flex-end; gap: 12px; padding: 0 16px 8px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
 .chip {
   height: 28px; padding: 0 8px; border-radius: 2px; border: 1px solid var(--chrome-rule); background: transparent;
   font: 500 14px/20px var(--sans); color: var(--ink-2); cursor: pointer;
@@ -293,6 +293,9 @@ textarea {
 .legend .li { background: radial-gradient(circle, var(--stage-ink-2) 0.9px, transparent 1.2px) 50% 50% / 4px 4px, var(--stage-lane); }
 .zlab .zidle { color: var(--stage-ink-2); }
 .idle-tag { flex: none; font-size: 14px; line-height: 18px; padding: 0 4px; border: 1px dotted var(--ink-3); border-radius: 2px; color: var(--ink-2); }
+/* A label the import left out (design DR5): ink-3, never struck through (a strike means the reviewer deleted it). */
+.row.left-out, .row.left-out .rtext { color: var(--ink-3); }
+.left-out-tag { flex: none; font-size: 14px; line-height: 18px; padding: 0 4px; border: 1px dotted var(--ink-3); border-radius: 2px; color: var(--ink-3); }
 
 /* Failed attempt (a label, not a status, like idle; founder 2026-12-19): a solid strip along the bottom of the block
    over whatever status shape it has, plus the word "Failed" in tags, titles and the legend. */
@@ -342,3 +345,18 @@ textarea {
 .ipanel .btn.primary[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .ip-hint { margin: 0; font-size: 13px; color: var(--ink-2); }
 .app.inserting > .outline, .app.inserting > aside.editor { opacity: .5; }
+
+/* The step-name list (design review 2026-12-22, D28-D33): RowMenu's surface under the name box, focus kept in the
+   box; the keyboard highlight is row-selected, the mouse hover chrome-hover. */
+.name-list { display: block; min-width: 0; max-height: 240px; overflow-y: auto; }
+.name-group { padding: 8px 8px 2px; font: 500 14px/20px var(--sans); color: var(--ink-2); }
+.name-option { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-height: 28px;
+  padding: 4px 8px; border-radius: 4px; font: 400 14px/20px var(--sans); color: var(--ink-1); cursor: pointer; }
+.name-option:hover { background: var(--chrome-hover); }
+.name-option.active { background: var(--row-selected); font-weight: 500; }
+.name-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  overflow-wrap: anywhere; }
+.name-text b { font-weight: 500; }
+.name-uses { flex: none; font: 400 14px/20px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.name-notice { padding: 4px 8px; font: 400 14px/20px var(--sans); color: var(--ink-2); }
+.name-notice span { color: var(--ink-1); }
