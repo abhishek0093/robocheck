@@ -19,7 +19,7 @@ uvx --python 3.13 --from https://github.com/abhishek0093/robocheck/releases/down
 |---|---|
 | Import | `make import-labels` downloads a sample of one task's episodes from the Hugging Face Hub with the subtask labels the dataset has. Video is read in place, never copied or transcoded |
 | Review | A local web app: walk the steps by keyboard; approve, reject, re-time, rename, add, split, merge or delete them. The original label stays next to every fix |
-| Learn | The **Update model** button trains a small model on your finished reviews (frozen V-JEPA 2.1 features, a temporal network, Viterbi decoding), scores it on episodes kept for testing, and drafts the episodes you have not reviewed. A model that does worse is not used |
+| Learn | The **Update model** button trains a small model on your finished reviews (frozen V-JEPA 2.1 features, a temporal network, Viterbi decoding), scores it on episodes kept for testing, and drafts the episodes you have not reviewed. A model that is clearly worse than the last is not used |
 | Overview | One page per task: what was wrong in the labels the dataset came with, how many fixes each draft needed, and the score of every model |
 | Write back | `make export` and `make apply-labels` put the reviewed labels into a new folder in the dataset's own layout, checked against the original and with LeRobot's own loader when it is installed |
 
@@ -49,6 +49,26 @@ Review 4 episodes, open **Overview** and press **Update model**. The first press
 ### Use a shared model
 
 `make use-model ARGS="model.pt"` adds a model someone trained on the same dataset, task and camera, and drafts your unreviewed episodes with it.
+
+## Results so far
+
+One task of [HIW-500](https://huggingface.co/datasets/BitRobot/HIW-500-LeRobot), "restocking fridge": 17 episodes from a humanoid robot's head camera, reviewed by one person. The dataset's own labels are machine-written.
+
+**What was wrong in the dataset's 132 labels:** 93 had an edge off by more than 1 s, 12 had the wrong name, 15 described a step that never happened, and 13 steps were missing. A label can have more than one mistake.
+
+**How close each set of labels is to the review** (segment F1: right name, and at least half overlap):
+
+| Labels | Segment F1 |
+|---|---|
+| Dataset's own | 73.6 |
+| robocheck's model, trained on 12 reviewed episodes | 56.9 |
+| robocheck's model, 8 episodes | 56.3 |
+| robocheck's model, 4 episodes | 46.9 |
+| The usual order of steps, without looking at the video | 39.4 |
+
+Here the model does **not** beat the labels the dataset came with yet. It learns from the video, but this few episodes of a long household task are not enough; on the shorter tasks of the [Armnet benchmark](docs/benchmark.md) 16 per task were. The model's scores are the mean of 3 seeds over 4 folds, always on episodes it was not trained on.
+
+Two limits. 16 of the 17 reviews started from drafts written by Claude, which needed 2.3 fixes per episode, so the reviews may lean towards those drafts. And only recordings whose converted length matches the original within 0.25 s were used: 49 of the 75 we checked for this task.
 
 ## Labels
 
