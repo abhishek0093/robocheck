@@ -29,6 +29,7 @@ from .segmenter import BACKGROUND, FIRST_SUBTASK
 
 PACKAGES = ("torch", "timm", "einops")
 INSTALL = "make install-ml"
+TERMINAL = "in the terminal it was started from"  # where a run from the command line prints its log
 UPDATES = 6000  # head updates per training, whatever the number of episodes (as in the Armnet benchmark)
 DRAFTS_PER_RUN = 20
 MAX_MODEL_BYTES = 50_000_000
@@ -192,9 +193,8 @@ def estimate(root: Path, key: str) -> dict:
 
 # ---------------------------------------------------------------- the run
 
-def run(root: Path, key: str, drafts_only: bool = False, updates: int = UPDATES) -> dict:
-    """The run itself; the caller holds the lock. Returns {number, verdict, drafts}."""
-    log = relative(root, log_path(root, key))
+def run(root: Path, key: str, drafts_only: bool = False, updates: int = UPDATES, log: str = TERMINAL) -> dict:
+    """The run itself; the caller holds the lock. log: where what it prints goes. Returns {number, verdict, drafts}."""
 
     def say(stage: str, detail: str = "") -> None:
         print(f"{time.strftime('%H:%M:%S')} {stage}{': ' * bool(detail)}{detail}", flush=True)
@@ -347,10 +347,10 @@ def add_shared(root: Path, file: Path) -> tuple[str, int]:
     return key, number
 
 
-def main(root: Path, key: str, drafts_only: bool = False) -> int:
+def main(root: Path, key: str, drafts_only: bool = False, log: str = TERMINAL) -> int:
     """A run whose caller holds the lock; a failure is told to the page and printed in full to the log."""
     try:
-        result = run(root, key, drafts_only)
+        result = run(root, key, drafts_only, log=log)
     except BaseException as err:  # KeyboardInterrupt too: Ctrl-C in the terminal is a Stop
         stopped = isinstance(err, KeyboardInterrupt)
         last = json.loads((root / tasks.MODELS / "run.json").read_text())
@@ -367,4 +367,5 @@ def main(root: Path, key: str, drafts_only: bool = False) -> int:
 
 if __name__ == "__main__":  # started by start(), which passes the lock it holds
     with contextlib.closing(os.fdopen(int(sys.argv[3]), "a")):
-        sys.exit(main(Path(sys.argv[1]), sys.argv[2], sys.argv[4:] == ["drafts"]))
+        folder = Path(sys.argv[1])
+        sys.exit(main(folder, sys.argv[2], sys.argv[4:] == ["drafts"], relative(folder, log_path(folder, sys.argv[2]))))

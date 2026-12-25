@@ -92,6 +92,7 @@ def test_a_run_that_fails_keeps_the_last_model_and_says_why(tmp_path, monkeypatc
         learn.main(tmp_path, key)
     state = learn.state(tmp_path)
     assert (state["status"], state["error"], state["stage"]) == ("failed", "out of memory", "Training")
+    assert state["log"] == learn.TERMINAL  # started from the command line: no log file to send anyone to
     assert model_files(tmp_path, key) == ([1], 1)
 
 
@@ -106,7 +107,7 @@ def test_a_stop_while_drafting_keeps_the_model_and_the_drafts_so_far(tmp_path, m
         return real(*a)
     monkeypatch.setattr(learn, "predict", interrupted)
     monkeypatch.setattr(learn, "UPDATES", 2)
-    monkeypatch.setattr(learn.run, "__defaults__", (False, 2))
+    monkeypatch.setattr(learn.run, "__defaults__", (False, 2, learn.TERMINAL))
     assert learn.main(tmp_path, key) == 130
     assert learn.state(tmp_path)["status"] == "stopped" and model_files(tmp_path, key) == ([1], 1)
     assert len(list((tmp_path / "models" / key / "1" / "drafts").iterdir())) == 1
@@ -145,6 +146,7 @@ def test_the_button_starts_one_run_that_outlives_the_app_and_can_be_stopped(tmp_
             cli.main()
         reopened = client(tmp_path)  # the app closed and opened again
         assert reopened.get("/api/run").json()["status"] == "running"
+        assert (tmp_path / reopened.get("/api/run").json()["log"]).exists()
     finally:
         client(tmp_path).post("/api/run/stop", json={"key": key})
     assert learn.state(tmp_path)["status"] == "stopped"
