@@ -6,6 +6,7 @@ export type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" 
 
 interface Props {
   user: string;
+  demo: number | null; // the demo's number of label mistakes; it has no accounts
   videos: VideoItem[];
   videosError: string | null;
   current: VideoItem | null;
@@ -87,7 +88,9 @@ export function Header(p: Props) {
       <button className="btn" onClick={p.onNext} disabled={!p.view || !p.hasNext}
         title={p.view && !p.hasNext ? "No other episode of this task is left to review" : "Save, then open the next episode of this task to review"}>
         Next episode <kbd>⇧J</kbd></button>
-      <button className="btn ghost" onClick={p.onSignOut} title={`Signed in as ${p.user}`}>Sign out</button>
+      {p.demo === null
+        ? <button className="btn ghost" onClick={p.onSignOut} title={`Signed in as ${p.user}`}>Sign out</button>
+        : <span className="meta demo-note">Demo: {p.demo} label mistakes to find</span>}
     </header>
   );
 }

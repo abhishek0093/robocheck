@@ -5,7 +5,7 @@ ENV := conda run --no-capture-output -n $(CONDA_ENV)
 -include .env
 export
 
-.PHONY: install install-ml test test-e2e review import import-labels audit apply-labels frames export update use-model train prelabel report
+.PHONY: install install-ml test test-e2e review import import-labels audit apply-labels frames export update use-model demo demo-wheel train prelabel report
 
 install:
 	$(ENV) python -m pip install -r requirements.txt
@@ -48,6 +48,15 @@ update:
 
 use-model:
 	$(ENV) python -m robocheck.cli use-model $(ARGS)
+
+demo:
+	$(ENV) python -m robocheck.demo $(ARGS)
+
+# The wheel for a GitHub release: the package, the built web app and the demo's clips. Needs uv.
+demo-wheel:
+	$(ENV) python -c "from pathlib import Path; from robocheck.demo import make_clips; make_clips(Path('build/demo'))"
+	cd web && $(ENV) npm run build
+	uv build --wheel
 
 train:
 	$(ENV) python -m robocheck.cli train $(ARGS)

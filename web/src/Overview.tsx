@@ -6,9 +6,14 @@ import type { OverviewData, RunState } from "./types";
 
 const one = (n: number | null) => (n === null ? "–" : n.toFixed(1));
 
+const DEMO_NEXT = `git clone https://github.com/abhishek0093/robocheck.git && cd robocheck   # then docs/usage.md, Install
+make import-labels ARGS="OWNER/NAME --camera observation.images.top --task 'TASK NAME'"
+make review`;
+
 /** The loop's page for one dataset and task: update the model, see how it does, and what was wrong in the labels it
  *  started from. It covers the review, which stays loaded underneath. */
-export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext }: {
+export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, demo }: {
+  demo: boolean; // the demo trains nothing
   taskKey: string; run: RunState | null; onRun: (run: RunState | null) => void;
   onClose: () => void; onNext: () => void; hasNext: boolean;
 }) {
@@ -65,13 +70,17 @@ export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext }: {
             {data.left_out > 0 && <> · <span className="num">{data.left_out}</span> left out (rejected, or with no approved step)</>}
           </p>
           <div className="ov-actions">
-            {running
+            {demo ? null : running
               ? <button className="btn" disabled={busy} onClick={() => void act(() => api.stopRun(run.key))}>Stop</button>
               : <button className="btn primary" disabled={off} aria-describedby="ov-why" onClick={() => void act(() => api.startRun(taskKey))}>
                   {data.cost.download_gb ? "Download and train" : "Update model"}</button>}
             <button className="btn" disabled={!hasNext} onClick={onNext}>Review next episode</button>
           </div>
-          <div id="ov-why" className="meta" aria-live="polite">
+          {demo && <>
+            <p>This demo does not train a model. With your own dataset, robocheck learns from your fixes here and drafts the labels of the next episodes:</p>
+            <pre className="mono">{DEMO_NEXT}</pre>
+          </>}
+          <div id="ov-why" className="meta" aria-live="polite" hidden={demo}>
             {running && <p>{runText(run)}{!mine && " (another task)"}</p>}
             {failed && <p>{failed}</p>}
             {!running && (missing.length > 0

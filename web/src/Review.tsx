@@ -37,7 +37,7 @@ interface InsertState { ctx: PanelContext; draft: Draft; text: string; error: st
 type Conflict = { revision: number; saved_by: string | null; saved_at: string | null };
 
 
-export function Review({ user, onSignOut }: { user: string; onSignOut: () => void }) {
+export function Review({ user, demo, onSignOut }: { user: string; demo: number | null; onSignOut: () => void }) {
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [pickerOpen, setPickerOpen] = useState(true);
   const [videoId, setVideoId] = useState<string | null>(null);
@@ -825,7 +825,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
 
   return (<>
     <div className={`app${insert ? " inserting" : ""}`} ref={appRef} inert={overview}>
-      <Header user={user} videos={videos} videosError={videosError} current={current} view={view} unsaved={unsaved} saveState={saveState}
+      <Header user={user} demo={demo} videos={videos} videosError={videosError} current={current} view={view} unsaved={unsaved} saveState={saveState}
         pickerOpen={pickerOpen} onPicker={setPickerOpen} onOpen={openVideo} onSave={() => void save()}
         onNextError={nextError} onSignOut={() => void leave(onSignOut)} locked={locked} hasNext={following !== null}
         onNext={() => void openNext()} runLine={update && (running || unseen) ? runText(update) : null}
@@ -913,7 +913,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       )}
     </div>
     {overview && current?.task_key && (
-      <Overview taskKey={current.task_key} run={update} onRun={setUpdate} onClose={closeOverview} hasNext={following !== null}
+      <Overview demo={demo !== null} taskKey={current.task_key} run={update} onRun={setUpdate} onClose={closeOverview} hasNext={following !== null}
         onNext={() => { setOverview(false); void openNext(); }} />
     )}
   </>);

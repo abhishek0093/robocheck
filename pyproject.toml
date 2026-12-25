@@ -1,0 +1,30 @@
+# Only for the demo wheel (make demo-wheel). Everything else runs from a clone: see docs/usage.md.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "robocheck"
+version = "0.3.0"
+description = "Review and fix subtask labels in LeRobot robot datasets: the review demo"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = ["pydantic>=2.13,<3", "numpy>=2.2,<3", "fastapi>=0.143,<1", "uvicorn>=0.54,<1"]
+
+[project.scripts]
+robocheck-demo = "robocheck.demo:main"
+
+[project.urls]
+Source = "https://github.com/abhishek0093/robocheck"
+
+[tool.hatch.build.targets.wheel]
+packages = ["robocheck"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"web/dist" = "robocheck/_web"
+"build/demo" = "robocheck/_demo"
+# the licences of what the built web app carries
+"web/node_modules/@fontsource/ibm-plex-sans/LICENSE" = "robocheck/_web/LICENSE-IBM-Plex.txt"
+"web/node_modules/react/LICENSE" = "robocheck/_web/LICENSE-React.txt"

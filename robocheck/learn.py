@@ -10,7 +10,6 @@ by one. So stopping before the model is named changes nothing, and stopping late
 torch is imported only inside a run.
 """
 import contextlib
-import fcntl
 import importlib
 import importlib.util
 import json
@@ -48,6 +47,8 @@ def lock_file(root: Path) -> Path:
 
 def take_lock(root: Path):
     """The open lock file, held until the process that has it ends; None if a run is on."""
+    import fcntl  # not on Windows, where the review app and the demo still run
+
     path = lock_file(root)
     path.parent.mkdir(exist_ok=True)
     f = open(path, "a")

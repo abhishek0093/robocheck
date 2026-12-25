@@ -58,7 +58,9 @@ class Unavailable(Exception):
     """A video that can't be reviewed right now; the stage shows the message and the fix (design D5, eng D8)."""
 
 
-def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_dir: Path | None = None) -> FastAPI:
+def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_dir: Path | None = None,
+               demo: int | None = None) -> FastAPI:
+    """demo: the number of label mistakes in the demo's own temporary folder (demo.py), the one case with no sign-in."""
     reviews_dir = root / "reviews"
     web_dir = web_dir or root / "web" / "dist"
     accounts = accounts or Accounts(root / "app.db")
@@ -70,7 +72,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     save_lock = threading.Lock()
 
     def current_user(request: Request) -> str:
-        user = accounts.user_for(request.cookies.get(COOKIE))
+        user = "you" if demo else accounts.user_for(request.cookies.get(COOKIE))
         if user is None:
             raise HTTPException(401, "Sign in again")
         return user
@@ -220,7 +222,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     @app.get("/api/me")
     def me(request: Request):
         """Who is signed in, or null; the page asks this on load, so "nobody" is not an error."""
-        return {"username": accounts.user_for(request.cookies.get(COOKIE))}
+        return {"username": "you" if demo else accounts.user_for(request.cookies.get(COOKIE)), "demo": demo}
 
     @app.get("/api/videos")
     def list_videos(user: str = Depends(current_user)):
@@ -343,6 +345,8 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     @app.post("/api/run")
     def start_run(body: RunRequest, user: str = Depends(current_user)):
         imported(body.key)
+        if demo:
+            raise HTTPException(409, {"message": "The demo does not train a model"})
         if blocked := overview.overview(root, body.key)["blocked"]:
             raise HTTPException(409, {"message": blocked})
         return run_or_refuse(lambda: learn.start(root, body.key))

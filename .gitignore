@@ -17,6 +17,9 @@ __pycache__/
 app.db*
 web/node_modules/
 web/dist/
+# the demo wheel (make demo-wheel)
+/build/
+/dist/
 exports/
 # Prelabeling: cached video features and trained models, rebuilt by make prelabel and make train
 features/

@@ -64,5 +64,5 @@ jobs:
           python -m pip install -r requirements-ml.txt
       - name: Check torch imports (the tests below would skip without it)
         run: python -c "import torch"
-      - name: Train and prelabel tests
-        run: python -m pytest -q -rs tests/test_segmenter.py
+      - name: Train, prelabel and model update tests
+        run: python -m pytest -q -rs tests/test_segmenter.py tests/test_learn.py

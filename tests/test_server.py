@@ -74,16 +74,16 @@ def test_wrong_password_is_refused_with_the_screen_message(env):
 def test_api_needs_a_session_and_sessions_end_after_12_hours(env):
     assert TestClient(env.app, base_url="http://127.0.0.1").get("/api/videos").status_code == 401
     client = signed_in(env)
-    assert client.get("/api/me").json() == {"username": "ann"}
+    assert client.get("/api/me").json() == {"username": "ann", "demo": None}
     env.clock.t += SESSION_SECONDS + 1
-    assert client.get("/api/me").json() == {"username": None}
+    assert client.get("/api/me").json() == {"username": None, "demo": None}
     assert client.get("/api/videos").status_code == 401
 
 
 def test_logout_ends_the_session(env):
     client = signed_in(env)
     client.post("/api/logout")
-    assert client.get("/api/me").json() == {"username": None}
+    assert client.get("/api/me").json() == {"username": None, "demo": None}
     assert client.get("/api/videos").status_code == 401
 
 

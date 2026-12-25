@@ -37,7 +37,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const api = {
   login: (username: string, password: string) => request<{ username: string }>("POST", "/api/login", { username, password }),
   logout: () => request<null>("POST", "/api/logout"),
-  me: () => request<{ username: string | null }>("GET", "/api/me"),
+  me: () => request<{ username: string | null; demo: number | null }>("GET", "/api/me"),
   videos: () => request<VideoItem[]>("GET", "/api/videos"),
   open: (id: string, draft?: string) => request<Opened>("GET",
     `/api/videos/${encodeURIComponent(id)}${draft ? `?draft=${encodeURIComponent(draft)}` : ""}`),
