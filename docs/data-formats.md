@@ -100,7 +100,7 @@ ones).
 | `episode_index` | int64 | the dataset's episode |
 | `start_frame`, `end_frame` | int64 | the episode's own 0-based `frame_index`, half-open: `[start_frame, end_frame)` |
 | `text` | string | the reviewed label |
-| `source` | string | `vlm`: the dataset's label, approved as it was; `human-reviewed`: changed or added by the reviewer |
+| `source` | string | `dataset`: the dataset's label, approved as it was; `human-reviewed`: changed or added by the reviewer |
 | `error_type` | list of string | what was wrong with the dataset label(s) the row stands for: `wrong_name`, `boundary`, `missed`, `out_of_order`, `granularity` (a split or merged piece, not counted as an error); empty when nothing was |
 
 The file's metadata names the dataset (`robocheck.dataset`), its Hub revision (`robocheck.revision`, `local` for a

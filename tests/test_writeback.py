@@ -16,7 +16,7 @@ REVIEWED = [(0, 0, 10, "grasp"), (0, 10, 18, "fold"), (0, 18, 25, "smooth")]  # 
 
 
 def sidecar(path, rows):
-    lerobot.write_sidecar([{"episode_index": e, "start_frame": a, "end_frame": b, "text": t, "source": "vlm",
+    lerobot.write_sidecar([{"episode_index": e, "start_frame": a, "end_frame": b, "text": t, "source": "dataset",
                             "error_type": []} for e, a, b, t in rows], path, {"dataset": "owner/set"})
     return path
 
@@ -47,7 +47,8 @@ def lists(path, episode):
 
 def test_the_written_copy_reimports_to_the_reviewed_labels_and_keeps_everything_else(dataset, tmp_path):
     out = tmp_path / "out"
-    assert lerobot.apply_labels(dataset, sidecar(tmp_path / "labels.parquet", REVIEWED), out) == {"episodes": 1, "files": 1}
+    assert lerobot.apply_labels(dataset, sidecar(tmp_path / "labels.parquet", REVIEWED), out) == {
+        "episodes": 1, "files": 1, "loader": "skipped, LeRobot is not installed here"}
     new = lists(out / DATA, 0)
     assert len(new) == 25 and all(n == new[0] for n in new)  # the whole new list on every frame (C13)
     assert [(r["style"], r["content"], r["timestamp"]) for r in new[0]] == [
@@ -63,6 +64,76 @@ def test_the_written_copy_reimports_to_the_reviewed_labels_and_keeps_everything_
         assert (out / linked).is_symlink() and (out / linked).resolve() == (dataset / linked).resolve()
     assert not (out / DATA).is_symlink()
     assert row_groups(out / DATA) == row_groups(dataset / DATA) == [r["length"] for r in ROWS]
+
+
+@pytest.fixture(autouse=True)
+def no_loader(monkeypatch):
+    """Whatever this environment has, the tests of the copy itself run without LeRobot."""
+    real = lerobot.importlib.util.find_spec
+    monkeypatch.setattr(lerobot.importlib.util, "find_spec", lambda name: None if name == "lerobot" else real(name))
+
+
+def damaged(monkeypatch, change):
+    """apply_labels with one written data file changed just before the checks."""
+    real = lerobot.check_copy
+
+    def check(dataset_dir, out, *rest):
+        change(out)
+        real(dataset_dir, out, *rest)
+    monkeypatch.setattr(lerobot, "check_copy", check)
+
+
+def drop_a_row(out):
+    pq.write_table(pq.read_table(out / DATA).slice(1), out / DATA)
+
+
+def swap_labels(out):
+    table = pq.read_table(out / DATA)
+    rows = table["language_persistent"].to_pylist()
+    rows[-1] = rows[0]  # the last episode gets the first one's
+    i = table.schema.get_field_index("language_persistent")
+    pq.write_table(table.set_column(i, "language_persistent", pa.array(rows, table.schema.field(i).type)), out / DATA)
+
+
+def break_a_link(out):
+    (out / "videos").unlink()
+    (out / "videos").symlink_to(out / "nowhere")
+
+
+@pytest.mark.parametrize("change, problem", [(drop_a_row, "columns other than the labels changed"),
+                                             (swap_labels, r"episode \d does not hold the labels it should"),
+                                             (break_a_link, "links that lead nowhere: videos")])
+def test_a_copy_that_differs_never_gets_the_name_asked_for(dataset, tmp_path, monkeypatch, change, problem):
+    labels = sidecar(tmp_path / "l.parquet", REVIEWED)
+    with monkeypatch.context() as m:
+        damaged(m, change)
+        with pytest.raises(ValueError, match=problem):
+            lerobot.apply_labels(dataset, labels, tmp_path / "out")
+    assert not (tmp_path / "out").exists() and (tmp_path / ".out.unfinished").exists()
+    lerobot.apply_labels(dataset, labels, tmp_path / "out")  # the next run replaces what was left
+    assert (tmp_path / "out" / DATA).exists() and not (tmp_path / ".out.unfinished").exists()
+
+
+@pytest.mark.parametrize("code, stderr, expected", [
+    (0, "", "passed (LeRobot 9.9"), (3, "x\nFileNotFoundError gone", "skipped, LeRobot 9.9 can't load the original folder")])
+def test_lerobots_own_loader_is_asked_when_it_is_installed(dataset, tmp_path, monkeypatch, code, stderr, expected):
+    calls = []
+    monkeypatch.setattr(lerobot.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(lerobot.importlib.metadata, "version", lambda name: "9.9")
+    monkeypatch.setattr(lerobot.subprocess, "run", lambda cmd, **kw: calls.append((cmd, kw)) or
+                        lerobot.subprocess.CompletedProcess(cmd, code, "", stderr))
+    labels = sidecar(tmp_path / "l.parquet", REVIEWED)
+    assert lerobot.apply_labels(dataset, labels, tmp_path / "out")["loader"].startswith(expected)
+    assert calls[0][0][-1] == "0" and calls[0][1]["env"]["HF_HUB_OFFLINE"] == "1"
+
+
+def test_a_loader_error_on_the_copy_is_a_failure(dataset, tmp_path, monkeypatch):
+    monkeypatch.setattr(lerobot.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(lerobot.importlib.metadata, "version", lambda name: "9.9")
+    monkeypatch.setattr(lerobot.subprocess, "run", lambda cmd, **kw: lerobot.subprocess.CompletedProcess(cmd, 1, "", "24 frames, not 25"))
+    with pytest.raises(ValueError, match="LeRobot 9.9 does not load the result .*24 frames, not 25"):
+        lerobot.apply_labels(dataset, sidecar(tmp_path / "l.parquet", REVIEWED), tmp_path / "out")
+    assert not (tmp_path / "out").exists()
 
 
 def test_a_first_label_after_frame_0_is_written_as_it_is(dataset, tmp_path):
@@ -126,6 +197,16 @@ def test_the_command_says_what_it_wrote_or_why_not(dataset, tmp_path, monkeypatc
     labels = sidecar(tmp_path / "l.parquet", REVIEWED)
     monkeypatch.setattr("sys.argv", ["robocheck", "apply-labels", str(dataset), str(labels), "--out", str(tmp_path / "o")])
     assert cli.main() == 0
-    assert capsys.readouterr().out.startswith("1 episodes' labels written into 1 data files in ")
+    said = capsys.readouterr().out
+    assert said.startswith("1 episodes' labels written into 1 data files in ") and "skipped, LeRobot is not installed" in said
     with pytest.raises(SystemExit, match="apply-labels FAILED: .* is not empty"):
         cli.main()
+
+
+def test_the_loader_sees_only_the_cameras_that_were_downloaded(dataset, tmp_path):
+    cameras = lambda d: [k for k, f in json.loads((d / "meta" / "info.json").read_text())["features"].items()  # noqa: E731
+                         if f["dtype"] == "video"]
+    assert cameras(dataset) == ["observation.images.top", "observation.images.wrist"]  # the wrist has no files
+    assert lerobot.loader_view(dataset, tmp_path / "view") == ["observation.images.wrist"]
+    assert cameras(tmp_path / "view") == ["observation.images.top"]
+    assert (tmp_path / "view" / DATA).exists() and not (tmp_path / "view" / "meta" / "info.json").is_symlink()

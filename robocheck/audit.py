@@ -156,7 +156,7 @@ def read(root: Path, dataset: str) -> dict:
 
 def sidecar_rows(episodes: list[dict]) -> list[dict]:
     """The reviewed labels of the audited episodes, one row per subtask in time order, idle spans left out (D9).
-    Frames are the episode's own 0-based frame_index, half-open (C12). source: "vlm" for a dataset label approved as
+    Frames are the episode's own 0-based frame_index, half-open (C12). source: "dataset" for a dataset label approved as
     it was, else "human-reviewed". error_type: what the review found wrong with the dataset label(s) the row stands
     for, as on the audit page (a reviewer-added step: missed; a split or merged piece: granularity). Deleted dataset
     labels have no row; the audit page counts them."""
@@ -182,7 +182,7 @@ def sidecar_rows(episodes: list[dict]) -> list[dict]:
                         key=lambda s: s.start_frame):
             rows.append({"episode_index": e["episode"], "start_frame": s.start_frame, "end_frame": s.end_frame,
                          "text": s.text,
-                         "source": "vlm" if s.review.original and not reviews.is_edited(s) else "human-reviewed",
+                         "source": "dataset" if s.review.original and not reviews.is_edited(s) else "human-reviewed",
                          "error_type": types(s)})
     return rows
 

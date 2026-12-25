@@ -3,9 +3,9 @@ from collections import Counter
 
 import pytest
 
-from robocheck import names, overview, reviews, tasks
+from robocheck import cli, names, overview, reviews, tasks
 
-from loop_data import FRAMES, STEPS, WRONG, folder, model_files_for, review, vid
+from loop_data import DATASET, FRAMES, STEPS, TASK, WRONG, folder, model_files_for, review, vid
 
 
 def kinds(root, i, doc):
@@ -149,3 +149,25 @@ def test_the_model_in_use_drafts_first(tmp_path):
         path.write_text("{}")
     (tmp_path / "models" / task.key / "current").write_text("2\n")
     assert [d.label for d in tasks.drafts(tmp_path, vid(0), task)] == ["Model 2", "Model 3", "Model 1", "Dataset labels"]
+
+
+def test_a_task_exports_any_finished_review_and_names_one_with_a_gap(tmp_path, monkeypatch, capsys):
+    pq = pytest.importorskip("pyarrow.parquet")
+    task = folder(tmp_path, 5)
+    review(tmp_path, 0, draft="claude")
+    review(tmp_path, 1, STEPS[:2])  # nothing after frame 160
+    review(tmp_path, 2, pending=1)
+    review(tmp_path, 3, WRONG)
+    monkeypatch.setattr("sys.argv", ["cli", "export", DATASET, "--task", TASK, "--root", str(tmp_path)])
+    assert cli.main() == 0
+    said = capsys.readouterr().out
+    assert 'episode 1: f160-f240 after "open fridge" has no subtask' in said and "episode 2: not finished" in said
+    table = pq.read_table(tmp_path / "exports" / f"{task.key}.labels.parquet")
+    assert [(r["episode_index"], r["start_frame"], r["end_frame"], r["text"], r["source"], r["error_type"])
+            for r in table.to_pylist()] == [
+        (0, 0, 80, "pick food", "dataset", []), (0, 80, 160, "open fridge", "human-reviewed", ["wrong_name", "boundary"]),
+        (0, 160, 240, "place food", "human-reviewed", ["boundary"]),
+        *((3, a, b, t, "dataset", []) for a, b, t in WRONG)]
+    monkeypatch.setattr("sys.argv", ["cli", "export", DATASET, "--task", "Nope", "--root", str(tmp_path)])
+    with pytest.raises(SystemExit, match="'Nope' of owner/set is not imported here\nimported:\n  owner/set --task 'Restock'"):
+        cli.main()

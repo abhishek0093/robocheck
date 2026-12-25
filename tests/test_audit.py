@@ -241,10 +241,10 @@ def test_sidecar_rows_are_the_reviewed_labels_with_what_was_wrong(tmp_path):
     rows = audit.sidecar_rows(audit.read(tmp_path, "o/s")["episodes"])
     assert [(r["episode_index"], r["start_frame"], r["end_frame"], r["text"], r["source"], r["error_type"])
             for r in rows] == [
-        (1, 0, 30, "a", "vlm", []), (1, 30, 60, "b2", "human-reviewed", ["wrong_name"]),
+        (1, 0, 30, "a", "dataset", []), (1, 30, 60, "b2", "human-reviewed", ["wrong_name"]),
         (1, 85, 100, "c", "human-reviewed", ["boundary"]),
-        (2, 0, 50, "a", "vlm", []), (2, 50, 100, "m", "human-reviewed", ["missed"]),  # b deleted: no row
-        (4, 0, 50, "a", "vlm", []), (4, 50, 100, "b", "vlm", []),
-        (5, 0, 30, "a", "vlm", []), (5, 30, 40, "b", "human-reviewed", ["granularity"]),
+        (2, 0, 50, "a", "dataset", []), (2, 50, 100, "m", "human-reviewed", ["missed"]),  # b deleted: no row
+        (4, 0, 50, "a", "dataset", []), (4, 50, 100, "b", "dataset", []),
+        (5, 0, 30, "a", "dataset", []), (5, 30, 40, "b", "human-reviewed", ["granularity"]),
         (5, 40, 50, "b", "human-reviewed", ["granularity"]), (5, 50, 80, "c2", "human-reviewed", ["wrong_name"]),
-        (5, 80, 100, "d", "vlm", ["out_of_order"])]
+        (5, 80, 100, "d", "dataset", ["out_of_order"])]

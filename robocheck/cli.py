@@ -284,10 +284,10 @@ def cmd_apply_labels(args) -> int:
     try:
         done = lerobot.apply_labels(args.dataset_dir, args.sidecar, args.out)
     except (ValueError, OSError) as err:
-        sys.exit(f"apply-labels FAILED: {err}")
+        sys.exit(f"apply-labels FAILED: {err}\n{args.out} was not made and {args.dataset_dir} is unchanged")
     print(f"{done['episodes']} episodes' labels written into {done['files']} data files in {args.out}; everything "
           f"else links to {args.dataset_dir}")
-    print("  load it with LeRobot's dataset loader (in an env with lerobot) before offering it to the owner")
+    print(f"  checked: every other column and row, episode lengths and links. LeRobot's loader: {done['loader']}")
     return 0
 
 
@@ -306,7 +306,29 @@ def timing_problem(root: Path, doc) -> str | None:
     return f"{mismatch}; run make frames to check the episode and fix whichever file is wrong"
 
 
+def export_task(args) -> int:
+    """export OWNER/NAME --task: the task's finished reviews as one label file for apply-labels."""
+    from . import lerobot, overview
+
+    if len(args.video_ids) != 1:
+        sys.exit("export --task takes one dataset, as OWNER/NAME")
+    task = find_task(args.root, args.video_ids[0], args.task, args.camera)
+    rows, refused = overview.reviewed_labels(args.root, task)
+    for line in refused:
+        print(f"  left out, {line}")
+    if not rows:
+        sys.exit("export FAILED: no finished review of this task can be written back")
+    out = args.root / "exports" / f"{task.key}.labels.parquet"
+    lerobot.write_sidecar(rows, out, {"dataset": task.dataset, "revision": task.revision or "unknown",
+                                      "commit": robocheck_commit()})
+    print(f"{len({r['episode_index'] for r in rows})} episodes, {len(rows)} subtasks -> {os.path.relpath(out, Path.cwd())}")
+    print("next: make apply-labels, with the downloaded dataset, this file and --out NEW_FOLDER")
+    return 0
+
+
 def cmd_export(args) -> int:
+    if args.task is not None:
+        return export_task(args)
     reviews_dir = args.root / "reviews"
     paths = [reviews_dir / f"{v}.json" for v in args.video_ids] or sorted(reviews_dir.glob("*.json"))
     if not paths:
@@ -685,6 +707,8 @@ def main() -> int:
     f.set_defaults(func=cmd_frames)
     e = sub.add_parser("export", parents=[data_root], help="write approved subtasks under approved episodes as JSONL")
     e.add_argument("video_ids", nargs="*", help="default: every reviews/*.json in the data folder")
+    e.add_argument("--task", help="with OWNER/NAME: write this task's finished reviews as a label file for apply-labels")
+    e.add_argument("--camera", help="needed when the task was imported from more than one camera")
     e.add_argument("--verbose", action="store_true", help="list the ids of skipped subtasks")
     e.set_defaults(func=cmd_export)
     up = sub.add_parser("update", parents=[data_root], help="learn from a task's finished reviews (the Update model button)")

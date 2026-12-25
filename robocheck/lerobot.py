@@ -7,10 +7,16 @@ the data files' language_persistent column: a list of rows broadcast to every fr
 "subtask" is active from its timestamp (seconds) until the next subtask row (LeRobot docs, language_and_recipes). The
 older subtask_index column is legacy (LeRobot's annotation writer drops it) and is not read.
 """
+import importlib.metadata
+import importlib.util
 import json
 import os
 import random
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from typing import Callable
 
@@ -344,7 +350,10 @@ def apply_labels(dataset_dir: Path, sidecar: Path, out: Path) -> dict:
     episode is rewritten with that episode's new list on every frame (C13), keeping its row groups; everything else
     (meta/, videos/, the other data files) is a symlink to dataset_dir, never a copy. Raises ValueError, writing
     nothing, if the dataset keeps its labels elsewhere or keeps statistics of them, a listed episode is not in its
-    data files or has no subtask rows there to replace, or an episode's labels leave a span the layout can't hold."""
+    data files or has no subtask rows there to replace, or an episode's labels leave a span the layout can't hold.
+    The folder is built beside out under an unfinished name and gets its own only when every check passes (check_copy,
+    then LeRobot's loader if it is installed), so a failed or interrupted run never looks finished; the next one
+    replaces what it left."""
     import numpy as np
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -373,7 +382,9 @@ def apply_labels(dataset_dir: Path, sidecar: Path, out: Path) -> dict:
     if problems:
         raise ValueError(f"{len(problems)} problems; nothing written:\n" + "\n".join(f"  {p}" for p in problems))
 
-    out.mkdir(parents=True, exist_ok=True)
+    final, out = out, out.with_name(f".{out.name}.unfinished")
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
     for entry in dataset_dir.iterdir():
         if entry.name != "data" and not entry.name.startswith("."):
             (out / entry.name).symlink_to(entry.resolve())
@@ -404,4 +415,97 @@ def apply_labels(dataset_dir: Path, sidecar: Path, out: Path) -> dict:
                 writer.write_table(table.slice(at, n))
                 at += n
         tmp.replace(target)
-    return {"episodes": len(frames), "files": len(files)}
+    check_copy(dataset_dir, out, files, spans, float(info["fps"]))
+    loader = check_with_lerobot(dataset_dir, out, sorted(frames))
+    if final.exists():
+        final.rmdir()  # empty, checked above
+    out.rename(final)
+    return {"episodes": len(frames), "files": len(files), "loader": loader}
+
+
+def check_copy(dataset_dir: Path, out: Path, files: dict[Path, list[int]], spans: dict, fps: float) -> None:
+    """Read the written folder back and compare it with the original: every link resolves, and in a rewritten file every
+    column but the labels is equal, every other episode's labels too, and each listed episode has its reviewed labels on
+    every frame. A ValueError names the episode or file that differs."""
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    if broken := [str(p.relative_to(out)) for p in out.rglob("*") if p.is_symlink() and not p.exists()]:
+        raise ValueError(f"links that lead nowhere: {', '.join(broken)}; the unfinished folder is {out}")
+    for f, listed in files.items():
+        name = f.relative_to(dataset_dir)
+        old, new = pq.read_table(f), pq.read_table(out / name)
+        if not new.drop([LABELS]).equals(old.drop([LABELS])):
+            raise ValueError(f"{name}: columns other than the labels changed; the unfinished folder is {out}")
+        for e in pc.unique(old["episode_index"]).to_pylist():
+            before, after = (t.filter(pc.equal(t["episode_index"], e))[LABELS] for t in (old, new))
+            if e in listed:
+                want = [(a, text) for a, _, text in sorted(spans[e])]
+                distinct = {json.dumps(x, default=str) for x in after.to_pylist()}
+                got = [(round(x["timestamp"] * fps), x["content"]) for x in after[0].as_py() if x["style"] == "subtask"]
+                same = len(distinct) == 1 and got == want
+            else:
+                same = after.equals(before)
+            if not same:
+                raise ValueError(f"{name}: episode {e} does not hold the labels it should; the unfinished folder is {out}")
+
+
+LOADER_CHECK = """
+import sys
+from pathlib import Path
+
+def load(folder):
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    return LeRobotDataset("local/check", root=Path(folder), episodes=[int(e) for e in sys.argv[3].split(",")])
+
+try:
+    old = load(sys.argv[1])
+    old[0]
+except Exception as err:
+    print(type(err).__name__, str(err).strip().split("\\n")[0][:200], file=sys.stderr)
+    sys.exit(3)
+import torch
+new = load(sys.argv[2])
+if len(old) != len(new):
+    sys.exit(f"{len(new)} frames, not {len(old)}")
+for i in (0, len(old) // 2, len(old) - 1):
+    a, b = old[i], new[i]
+    for k in a:
+        if k != "language_persistent" and not (torch.equal(a[k], b[k]) if isinstance(a[k], torch.Tensor) else a[k] == b[k]):
+            sys.exit(f"episode {int(a['episode_index'])}, frame {int(a['frame_index'])}: {k} differs")
+"""
+
+
+def loader_view(folder: Path, view: Path) -> list[str]:
+    """view: folder as links, but for a meta/info.json without the cameras that were not downloaded (LeRobot loads all
+    of a dataset's cameras or none). Returns the cameras left out."""
+    (view / "meta").mkdir(parents=True)
+    for entry in [*folder.iterdir(), *(folder / "meta").iterdir()]:
+        if entry.name not in ("meta", "info.json") and not entry.name.startswith("."):
+            (view / entry.relative_to(folder)).symlink_to(entry.resolve())
+    info = json.loads((folder / "meta" / "info.json").read_text())
+    absent = [k for k, f in info["features"].items() if f["dtype"] == "video" and not (folder / "videos" / k).exists()]
+    info["features"] = {k: f for k, f in info["features"].items() if k not in absent}
+    (view / "meta" / "info.json").write_text(json.dumps(info))
+    return absent
+
+
+def check_with_lerobot(dataset_dir: Path, out: Path, episodes: list[int]) -> str:
+    """Load the original and the copy with LeRobot's own loader, video frames included, and compare the first, middle
+    and last frame of the written episodes. Says what happened; an error on the copy is a failure, one on the original
+    (a folder with only some of the dataset's files, say) means there is nothing to compare with. In a process of its own,
+    kept off the network: the loader would download what the folder lacks."""
+    if importlib.util.find_spec("lerobot") is None:
+        return "skipped, LeRobot is not installed here"
+    version = importlib.metadata.version("lerobot")
+    with tempfile.TemporaryDirectory() as tmp:
+        absent = loader_view(dataset_dir, Path(tmp) / "old")
+        loader_view(out, Path(tmp) / "new")
+        done = subprocess.run([sys.executable, "-c", LOADER_CHECK, f"{tmp}/old", f"{tmp}/new", ",".join(map(str, episodes))],
+                              capture_output=True, text=True, env={**os.environ, "HF_HUB_OFFLINE": "1"})
+    if done.returncode == 3:
+        return f"skipped, LeRobot {version} can't load the original folder: {done.stderr.strip().splitlines()[-1]}"
+    if done.returncode:
+        raise ValueError(f"LeRobot {version} does not load the result as it loads the original: "
+                         f"{(done.stderr.strip() or 'no message').splitlines()[-1]}; the unfinished folder is {out}")
+    return f"passed (LeRobot {version}" + (f"; not downloaded, so not checked: {', '.join(absent)}" if absent else "") + ")"

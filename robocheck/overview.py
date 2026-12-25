@@ -7,7 +7,7 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import library, names, reviews, segmenter, tasks
+from . import lerobot, library, names, reviews, segmenter, tasks
 from .models import PredictionFile, ReviewFile, live
 
 MIN_REVIEWED = 4  # finished episodes before the first model
@@ -58,11 +58,11 @@ def match(given: list[Span], truth: list[Span]) -> list[tuple[int, int]]:
     return pairs
 
 
-def label_errors(given: PredictionFile, doc: ReviewFile) -> list[tuple[str, str, str]]:
-    """(kind, dataset text, reviewed text) for each mistake in the dataset's labels, by comparing them with the
-    finished review by time, whichever draft the review started from. A mistake the reviewer chose for a label counts
-    instead of the one worked out, but only in a review that started from the dataset's labels: elsewhere the choice
-    is about another draft's label."""
+def compare(given: PredictionFile, doc: ReviewFile) -> list[tuple[Span | None, Span | None, list[str]]]:
+    """(the dataset's label, the reviewed step it stands for, what was wrong) for each label and each step no label
+    stands for, by comparing them with the finished review by time, whichever draft the review started from. A
+    mistake the reviewer chose for a label counts instead of the one worked out, but only in a review that started from
+    the dataset's labels: elsewhere the choice is about another draft's label."""
     a, b = labels_of(given), steps_of(doc)
     pairs = match(a, b)
     chosen = {}
@@ -79,9 +79,40 @@ def label_errors(given: PredictionFile, doc: ReviewFile) -> list[tuple[str, str,
         else:
             late = max(abs(label[0] - step[0]), abs(label[1] - step[1])) / doc.video.fps > reviews.BOUNDARY_S
             kinds = ["wrong_name"] * (label[2] != step[2]) + ["boundary"] * late
-        out += [(k, label[2], step[2] if step else "") for k in kinds]
+        out.append((label, step, kinds))
     taken = {j for _, j in pairs}
-    return out + [("missed", "", step[2]) for j, step in enumerate(b) if j not in taken]
+    return out + [(None, step, ["missed"]) for j, step in enumerate(b) if j not in taken]
+
+
+def label_errors(given: PredictionFile, doc: ReviewFile) -> list[tuple[str, str, str]]:
+    """(kind, dataset text, reviewed text) for each mistake in the dataset's labels."""
+    return [(k, label[2] if label else "", step[2] if step else "")
+            for label, step, kinds in compare(given, doc) for k in kinds]
+
+
+def reviewed_labels(root: Path, task: tasks.TaskFile) -> tuple[list[dict], list[str]]:
+    """The task's finished reviews as sidecar rows (lerobot.write_sidecar), and why an episode is left out. An episode
+    LeRobot's format can't hold (a stretch with no step, or an idle one) is named, never filled in."""
+    docs, unreadable = read_reviews(root, task)
+    rows, refused = [], [f"episode {u['episode']}: {u['problem']}" for u in unreadable]
+    for e in task.episodes:
+        doc = docs.get(e.video_id)
+        if doc is None:
+            continue
+        why = reviews.left_out(doc)
+        problems = [why] if why else lerobot.gaps(steps_of(doc), doc.video.num_frames)
+        if problems:
+            refused += [f"episode {e.episode_index}: {p}" for p in problems]
+            continue
+        given = given_labels(root, e.video_id)
+        if given is None:
+            found = [(None, step, []) for step in steps_of(doc)]
+        else:
+            found = compare(given, doc)
+        rows += [{"episode_index": e.episode_index, "start_frame": step[0], "end_frame": step[1], "text": step[2],
+                  "source": "dataset" if label == step else "human-reviewed", "error_type": kinds}
+                 for label, step, kinds in sorted((f for f in found if f[1]), key=lambda f: f[1])]
+    return rows, refused
 
 
 def fixes(doc: ReviewFile) -> int:
