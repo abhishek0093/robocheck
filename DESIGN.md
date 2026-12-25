@@ -274,12 +274,12 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
     or "f610 · Release · outside episode". Not a segment: no status, number or menu, and J/K, N and ↑/↓ pass it by;
     a click moves the playhead there. Its accessible name ends "Left out by import". "Hide left out (n)" / "Show left
     out (n)" sits beside "Hide deleted (n)", shown by default and remembered per browser.
-- **VLM mistake line** (design DR10/DR11): one 14px `ink-2` line under the "From <model>" line of every subtask, never
-  amber and never a status glyph: "VLM mistake: Wrong name (from your edit) · Change T", "VLM mistake: None", "VLM
+- **Label mistake line** (design DR10/DR11): one 14px `ink-2` line under the "From <model>" line of every subtask, never
+  amber and never a status glyph: "Label mistake: Wrong name (from your edit) · Change T", "Label mistake: None", "Label
   mistake: Out of order (set by you)", "Not decided yet" for an undecided step, and "Wrong name (from your edit), not
   decided yet" for a pending step already renamed. Change or T opens a row-menu list: "From your edits · <what the
   edits say>", a rule, then Wrong name, Invented, Missed, Boundary, Out of order, None. A choice is one undoable edit;
-  the toast reads "VLM mistake on 1.3: Out of order · ⌘Z to undo". Esc returns focus where it was.
+  the toast reads "Label mistake on 1.3: Out of order · ⌘Z to undo". Esc returns focus where it was.
 - **Name list** (design review 2026-12-22, D28-D33): a WAI-ARIA 1.2 combobox (list autocomplete, manual selection)
   on a subtask's name box and the New subtask panel's field. Focus stays in the box.
   - Opens on E or a click in the box, never on J/K or when the app moves focus there (↓ opens it then). It never
@@ -368,7 +368,7 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 | Date | Decision | Rationale |
 |------|----------|-----------|
 | 2026-12-22 | Name list on a subtask's name box and the New subtask panel's field: this episode's names, then the task's, most used first; opens on E or a click; manual highlight; two-step Esc; a "New name" notice | One spelling per step across audits, training data and sidecars (eng D24/D25; design review 2026-12-22 D28-D33, founder) |
-| 2026-12-22 | VLM mistake line and Change list on every subtask (T); left-out import labels as outline rows | Each change to a dataset's labels needs an error type for the audit, and labels the import could not show must stay visible (design review 2026-12-18 DR5, DR10, DR11) |
+| 2026-12-22 | Label mistake line and Change list on every subtask (T); left-out import labels as outline rows | Each change to a dataset's labels needs an error type for the audit, and labels the import could not show must stay visible (design review 2026-12-18 DR5, DR10, DR11) |
 | 2026-10-09 | Initial design system created | /design-consultation from the review-screen design and eng reviews, design knowledge (research declined), and one independent Claude-subagent proposal (Codex unavailable) |
 | 2026-10-09 | Color conditioning: gray-green chrome, true-neutral stage | Tools vs evidence read instantly; footage colors stay true |
 | 2026-10-09 | Done goes quiet | Both independent voices proposed it; "what's left" is where the eye lands |

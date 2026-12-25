@@ -18,15 +18,16 @@ interface Props {
   onSave: () => void;
   onNextError: () => void;
   onSignOut: () => void;
+  locked: boolean; // a dataset's episode: it has no cycles to count
+  hasNext: boolean;
+  onNext: () => void;
 }
 
 const COUNT_LABELS: [WalkLevel, string][] = [["subtask", "Subtasks"], ["episode", "Episodes"], ["cycle", "Cycles"]];
 
 export function videoStatus(v: VideoItem): "problem" | "not-started" | "in-progress" | "reviewed" {
   if (v.problem) return "problem";
-  if (!v.counts || v.revision === 0) return "not-started";
-  const [done, total] = v.counts.subtask;
-  return total > 0 && done === total ? "reviewed" : "in-progress";
+  return v.status;
 }
 
 const STATUS_LABEL = { "problem": "Problem", "not-started": "Not started", "in-progress": "In progress", "reviewed": "Reviewed" };
@@ -60,7 +61,7 @@ export function Header(p: Props) {
       </div>
       {p.view && (
         <div className="counts" aria-label="Decided per level">
-          {COUNT_LABELS.map(([level, label]) => (
+          {COUNT_LABELS.filter(([level]) => !(p.locked && level === "cycle")).map(([level, label]) => (
             <span key={level}>
               {label} <span className="num">{p.view!.counts[level][0]}</span>
               <span className="dimnum">/{p.view!.counts[level][1]}</span>
@@ -79,6 +80,9 @@ export function Header(p: Props) {
       )}
       <SaveStatus state={p.saveState} onRetry={p.onSave} />
       <button className="btn" onClick={p.onSave} disabled={!p.view}>Save <kbd>⌘S</kbd></button>
+      <button className="btn" onClick={p.onNext} disabled={!p.view || !p.hasNext}
+        title={p.view && !p.hasNext ? "No other episode of this task is left to review" : "Save, then open the next episode of this task to review"}>
+        Next episode <kbd>⇧J</kbd></button>
       <button className="btn ghost" onClick={p.onSignOut} title={`Signed in as ${p.user}`}>Sign out</button>
     </header>
   );

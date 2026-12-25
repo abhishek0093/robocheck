@@ -109,6 +109,7 @@ header.bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 24px;
 /* outline */
 nav.outline { border-right: 1px solid var(--chrome-rule); display: flex; flex-direction: column; min-height: 0; }
 .chips { display: flex; gap: 4px; padding: 12px 16px 8px; }
+.draft-source { display: flex; align-items: center; gap: 6px; padding: 12px 16px 0; font-size: 13px; line-height: 18px; }
 .outline-tools { display: flex; justify-content: flex-end; gap: 12px; padding: 0 16px 8px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
 .chip {
   height: 28px; padding: 0 8px; border-radius: 2px; border: 1px solid var(--chrome-rule); background: transparent;

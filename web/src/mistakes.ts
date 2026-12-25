@@ -1,4 +1,4 @@
-// The VLM mistake line and its Change list (design review DR10/DR11). Python derives the kinds (reviews.view
+// The label mistake line and its Change list (design review DR10/DR11). Python derives the kinds (reviews.view
 // "mistakes"); a reviewer's choice in Review.error_type overrides them.
 import type { ErrorType, Segment } from "./types";
 

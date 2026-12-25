@@ -4,7 +4,7 @@ import type { ErrorType, Segment } from "./types";
 
 const step = (error_type: ErrorType | null = null) => ({ review: { error_type } }) as unknown as Segment;
 
-describe("the VLM mistake line", () => {
+describe("the label mistake line", () => {
   it("names derived kinds as from your edits", () => {
     expect(mistakeText(step(), ["wrong_name"])).toBe("Wrong name (from your edit)");
     expect(mistakeText(step(), ["wrong_name", "boundary"])).toBe("Wrong name, Boundary (from your edits)");

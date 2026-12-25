@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { hasRowMenu, hiddenDeleted, segmentName } from "./blocks";
 import { Glyph, glyphFor, STATUS_WORD } from "./Glyph";
 import { leftOutRows, placeLeftOut, type LeftOut } from "./leftout";
@@ -20,6 +20,8 @@ interface Props {
   onMenu: (id: string, anchor: DOMRect) => void;
   skipped: Skipped[]; // labels the import left out (design DR5)
   onSeek: (frame: number) => void;
+  locked: boolean; // a dataset's episode never has cycles
+  source: ReactNode; // which draft the labels started from
 }
 
 interface Row {
@@ -38,7 +40,7 @@ const HIDE_DELETED = "robocheck.hideDeleted"; // a per-browser choice; the delet
 const HIDE_LEFT_OUT = "robocheck.hideLeftOut"; // likewise for the labels the import left out (design DR5)
 
 export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, onIdle, onReload, menuFor, onMenu, skipped,
-  onSeek }: Props) {
+  onSeek, locked, source }: Props) {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const treeRef = useRef<HTMLDivElement>(null);
   const covered = useMemo(() => new Set(view.covered), [view.covered]);
@@ -130,8 +132,9 @@ export function Outline({ doc, view, selected, chip, onChip, onSelect, onAdd, on
 
   return (
     <nav className="outline" aria-label="Outline">
+      {source}
       <div className="chips" role="group" aria-label="Level">
-        {CHIPS.map(([level, name], i) => (
+        {CHIPS.map(([level, name], i) => !(locked && level === "cycle") && (
           <button key={level} className={`chip${chip === level ? " on" : ""}`} aria-pressed={chip === level}
             disabled={counts[level] === 0} onClick={() => onChip(level)} title={`${name} (${i + 1})`}>
             {name}{counts[level] === 0 && " (0)"}

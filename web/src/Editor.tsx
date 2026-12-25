@@ -31,6 +31,7 @@ interface Props {
   onDelete: () => void;
   onToggleFailed: () => void;
   onMistake: () => void;
+  locked: boolean; // the dataset sets the episode's frames and task name (reviews.apply_edit refuses changes)
   names: { here: string[]; task: [string, number][] }; // the name list's names (eng D24/D25)
 }
 
@@ -97,6 +98,8 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
   const structural = s.review.status !== "rejected" && PUSH_LEVELS.has(s.level);
   const next = structural ? nextSibling(p.doc, s) : null;
   const parent = s.parent_id ? p.doc.segments.find((x) => x.id === s.parent_id) : undefined;
+  const fixed = p.locked && s.level === "episode";
+  const fixedWhy = fixed ? "Set by the dataset" : undefined;
   const parentName = parent ? segmentName(p.view, parent) : "its episode";
   // One line per status in plain words (plan 2026-10-11 G).
   const meaning = s.idle ? "A pause, not a step: export skips it."
@@ -138,9 +141,9 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
         {s.review.derived_from.length > 0 && <> · split from <span className="mono">{s.review.derived_from.join(", ")}</span></>}
       </div>
       {s.level === "subtask" && (
-        // The VLM mistake line (design review DR10/DR11): ink-2, never amber, never a status glyph.
+        // The label mistake line (design review DR10/DR11): ink-2, never amber, never a status glyph.
         <div className="meta mistake">
-          VLM mistake: {mistakeText(s, p.view.mistakes[s.id] ?? [])}
+          Label mistake: {mistakeText(s, p.view.mistakes[s.id] ?? [])}
           <span className="sep">·</span>
           <button type="button" className="linkbtn" ref={mistakeRef} aria-haspopup="menu" onClick={p.onMistake}
             disabled={p.disabled}>Change</button> <kbd>T</kbd>
@@ -149,10 +152,10 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
       <div className="frames">
         <label>Start</label>
         <div className="field"><span className="f">f</span>{formatFrame(s.start_frame)}</div>
-        <button className="btn" onClick={p.onSetStart} disabled={p.disabled}><kbd>[</kbd> to playhead</button>
+        <button className="btn" onClick={p.onSetStart} disabled={p.disabled || fixed} title={fixedWhy}><kbd>[</kbd> to playhead</button>
         <label>End</label>
         <div className="field"><span className="f">f</span>{formatFrame(s.end_frame)}</div>
-        <button className="btn" onClick={p.onSetEnd} disabled={p.disabled}><kbd>]</kbd> to playhead</button>
+        <button className="btn" onClick={p.onSetEnd} disabled={p.disabled || fixed} title={fixedWhy}><kbd>]</kbd> to playhead</button>
         <label>Length</label>
         <div className="meta"><span className="mono">{((s.end_frame - s.start_frame) / fps).toFixed(2)}</span> s</div>
         <span />
@@ -173,7 +176,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
       )}
       <div>
         <label className="sr-only" htmlFor="desc">{s.level === "episode" ? "Task name" : "Description"}</label>
-        <textarea id="desc" ref={textRef} rows={3} value={draft} disabled={p.disabled}
+        <textarea id="desc" ref={textRef} rows={3} value={draft} disabled={p.disabled || fixed} title={fixedWhy}
           {...(naming ? comboProps(names, "desc-names") : {})}
           placeholder={s.level === "episode" ? "Task name" : "Name this step (E)"}
           onChange={(e) => { setDraft(e.target.value); names.open(); }} onMouseDown={names.open}
@@ -203,7 +206,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
         <Ghost label="Add below" name="Add a step below" off={!structural} why="Only live subtasks and other segments"
           onClick={() => p.onAdd("after")} disabled={p.disabled} />
         <Ghost label="Delete" keys="⌘⌫" name={s.level === "episode" ? "Delete the episode and its subtasks" : "Delete"}
-          off={s.review.deleted} why="Already deleted"
+          off={s.review.deleted || fixed} why={fixed ? "The dataset's episode can be rejected, not deleted" : "Already deleted"}
           onClick={p.onDelete} disabled={p.disabled} />
         <Ghost label="Merge next" keys="M" name="Merge with next" off={!next}
           why={structural ? `Last in ${parentName}` : "Only live subtasks and other segments"}

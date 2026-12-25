@@ -358,7 +358,7 @@ def edge_shifts(s: Segment, target: Segment, fps: float) -> list[float]:
 
 
 def derived_errors(doc: ReviewFile, label=lambda text: text) -> dict[str, list[str]]:
-    """The VLM mistakes each subtask's review record shows (Dec 17 R1), before any Review.error_type override.
+    """The label mistakes each subtask's review record shows (Dec 17 R1), before any Review.error_type override.
     [] means correct. Predicted subtasks (review.original set):
     - pending, or rejected with nothing overlapping it in its place: [UNRESOLVED];
     - deleted (not a real step): invented; split or merged into pieces: granularity;
@@ -396,7 +396,7 @@ def changed_kinds(s: Segment, target: Segment, fps: float, label=lambda text: te
 
 
 def mistake_preview(doc: ReviewFile) -> dict[str, list[str]]:
-    """derived_errors for the VLM mistake line: a pending predicted subtask the reviewer already renamed or moved also
+    """derived_errors for the label mistake line: a pending predicted subtask the reviewer already renamed or moved also
     shows what that edit will count as once decided, after UNRESOLVED (the audit still refuses it)."""
     out = derived_errors(doc)
     for s in doc.segments:
@@ -819,12 +819,12 @@ def _apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         decided_by_editor()
         return new
     if op == "set_error_type":
-        # The VLM mistake list (design review DR10): None is "From your edits", the derived type.
+        # The label mistake list (design review DR10): None is "From your edits", the derived type.
         chosen = _field(edit, "error_type", str, None)
         if chosen is not None and chosen not in get_args(ErrorType):
-            raise BlockedEdit(f"Unknown VLM mistake {chosen!r}; use one of {', '.join(get_args(ErrorType))}")
+            raise BlockedEdit(f"Unknown label mistake {chosen!r}; use one of {', '.join(get_args(ErrorType))}")
         if target.level != "subtask":
-            raise BlockedEdit("Only subtasks have a VLM mistake")
+            raise BlockedEdit("Only subtasks have a label mistake")
         if chosen == target.review.error_type:
             return new
         target.review.error_type = chosen

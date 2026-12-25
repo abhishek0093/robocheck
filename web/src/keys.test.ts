@@ -22,7 +22,8 @@ describe("key map", () => {
     expect(actionFor(press("I", { shiftKey: true }))).toBe("markSpanIdle");
     expect(actionFor(press("f"))).toBe("toggleFailed");
     expect(actionFor(press("f", { target: { tagName: "TEXTAREA" } }))).toBe(null); // typing an f in a description
-    expect(actionFor(press("t"))).toBe("mistake"); // the VLM mistake list (DR10)
+    expect(actionFor(press("J", { shiftKey: true }))).toBe("nextEpisode");
+    expect(actionFor(press("t"))).toBe("mistake"); // the label mistake list (DR10)
     expect(actionFor(press("t", { target: { tagName: "TEXTAREA" } }))).toBe(null);
   });
 

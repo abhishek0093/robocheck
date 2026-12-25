@@ -39,7 +39,8 @@ export const api = {
   logout: () => request<null>("POST", "/api/logout"),
   me: () => request<{ username: string | null }>("GET", "/api/me"),
   videos: () => request<VideoItem[]>("GET", "/api/videos"),
-  open: (id: string) => request<Opened>("GET", `/api/videos/${encodeURIComponent(id)}`),
+  open: (id: string, draft?: string) => request<Opened>("GET",
+    `/api/videos/${encodeURIComponent(id)}${draft ? `?draft=${encodeURIComponent(draft)}` : ""}`),
   apply: (doc: ReviewFile, edit: Edit) =>
     request<Applied>("POST", `/api/videos/${encodeURIComponent(doc.video.video_id)}/apply`, { doc, edit }),
   save: (doc: ReviewFile, baseRevision: number, overwrite = false) =>

@@ -5,7 +5,7 @@ export type Action =
   | "setStart" | "setEnd" | "stepBack" | "stepForward" | "stepBack10" | "stepForward10"
   | "child" | "parent" | "chipCycle" | "chipEpisode" | "chipSubtask"
   | "undo" | "redo" | "save" | "help" | "add" | "split" | "markPending" | "markIdle" | "markSpanIdle"
-  | "merge" | "delete" | "rowMenu" | "toggleFailed" | "mistake";
+  | "merge" | "delete" | "rowMenu" | "toggleFailed" | "mistake" | "nextEpisode";
 
 /** Actions that change the document: off while edits are paused (server down). */
 export const EDIT_ACTIONS: ReadonlySet<Action> = new Set<Action>(
@@ -50,6 +50,7 @@ export function actionFor(e: KeyInput): Action | null {
   if (e.key === "ArrowRight") return e.shiftKey ? "stepForward10" : "stepForward";
   if (key === "z") return null; // bare Z is deliberately unused (design D7)
   if (key === "i" && e.shiftKey) return "markSpanIdle";
+  if (key === "j" && e.shiftKey) return "nextEpisode";
   if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) return "rowMenu";
   return PLAIN[key] ?? PLAIN[e.key] ?? null;
 }
@@ -58,12 +59,13 @@ export const KEY_LIST: [string, string][] = [
   ["Space", "Play or pause; at the segment's end, replay it; outside it, select and play the step there"],
   ["J / K", "Next / previous in the guided walk"],
   ["N", "Next undecided segment"],
+  ["Shift + J", "Next episode of this task to review (saves this one first)"],
   ["A / R / U", "Approve / reject / back to pending (A also restores a rejected or deleted segment)"],
   ["I", "Mark idle at the playhead: nothing useful happens there"],
   ["Shift + I", "Mark the selected rejected span idle"],
   ["F", "Mark the selected subtask a failed attempt, or a success again"],
   ["E / C", "Edit description / add comment"],
-  ["T", "Change the VLM mistake of the selected subtask"],
+  ["T", "Change the label mistake of the selected subtask"],
   ["[ / ]", "Set start / end to the playhead; pushes a touching neighbour"],
   ["← / →", "Step one frame"],
   ["Shift + ← / →", "Step ten frames"],

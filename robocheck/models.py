@@ -46,7 +46,7 @@ class PredictionFile(BaseModel):
 IDLE_LEVELS = ("subtask", "other")  # cycles and episodes are tasks, so they are never idle
 
 Status = Literal["pending", "approved", "rejected"]
-# The VLM mistake a reviewer chose for a predicted subtask (design review DR10/DR11). Null means "from your edits": the
+# The label mistake a reviewer chose for a predicted subtask (design review DR10/DR11). Null means "from your edits": the
 # audit derives the type from the review record. web/src/types.ts mirrors this list (tests/test_models.py checks it).
 ErrorType = Literal["wrong_name", "invented", "missed", "boundary", "out_of_order", "none"]
 
@@ -78,7 +78,7 @@ class Review(BaseModel):
     derived_from: list[str] = []
     comments: list[Comment] = []
     deleted: bool = False  # rejected because it is not a real step (Delete), not just wrong as given (Reject)
-    error_type: ErrorType | None = None  # set from the VLM mistake list; None: derived from the edits
+    error_type: ErrorType | None = None  # set from the label mistake list; None: derived from the edits
 
 
 class Segment(BaseModel):

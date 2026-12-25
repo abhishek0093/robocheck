@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addRange, ancestors, besidePanel, draftEffects, firstChild, followPlayhead, followReset, gapAt, gapOffers,
-  idlePlacement, insertAction, markDraft, nextPending, playSpan, scrollWindow, step, zoomWindow, type Follow } from "./nav";
-import type { ReviewFile, Segment, Status } from "./types";
+  idlePlacement, insertAction, markDraft, nextEpisode, nextPending, playSpan, scrollWindow, step, zoomWindow, type Follow } from "./nav";
+import type { ReviewFile, Segment, Status, VideoItem } from "./types";
 
 function seg(id: string, level: Segment["level"], start: number, end: number, parent: string | null,
              status: Status = "pending"): Segment {
@@ -299,5 +299,24 @@ describe("what plays from a frame outside the selection", () => {
   it("in a gap of that level, plays the gap: from the block before it to the next block or the video's end", () => {
     expect(playSpan(doc, new Set(["x"]), "s1", "subtask", 500)).toEqual({ seg: null, start: 450, end: 600 });
     expect(playSpan(doc, new Set(["x"]), "s1", "subtask", 2000)).toEqual({ seg: null, start: 900, end: 3000 });
+  });
+});
+
+describe("nextEpisode", () => {
+  const v = (id: string, status: VideoItem["status"], task_key: string | null = "fridge", problem: string | null = null): VideoItem =>
+    ({ video_id: id, dataset: "d", task: "t", episode: id, problem, revision: 0, status, task_key, counts: null, drafted: false });
+  it("is the task's first episode not Reviewed, skipping the open one, other tasks and broken ones", () => {
+    const videos = [v("1", "reviewed"), v("2", "not-started", "hats"), v("3", "not-started", "fridge", "missing"),
+      v("4", "in-progress"), v("5", "not-started")];
+    expect(nextEpisode(videos, videos[4])?.video_id).toBe("4");
+    expect(nextEpisode(videos, videos[3])?.video_id).toBe("5");
+  });
+  it("is null when nothing is left", () => {
+    const videos = [v("1", "reviewed"), v("2", "in-progress")];
+    expect(nextEpisode(videos, videos[1])).toBeNull();
+  });
+  it("groups video files with no record by dataset and task", () => {
+    const videos = [v("1", "not-started", null), v("2", "not-started", null)];
+    expect(nextEpisode(videos, videos[0])?.video_id).toBe("2");
   });
 });

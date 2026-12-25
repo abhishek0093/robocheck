@@ -4,7 +4,7 @@ export type Level = "cycle" | "episode" | "subtask" | "other";
 export type Status = "pending" | "approved" | "rejected";
 export type WalkLevel = "cycle" | "episode" | "subtask";
 export type Outcome = "success" | "failed";
-// The VLM mistake a reviewer chose; null: derived from the edits. Mirrors ErrorType in robocheck/models.py.
+// The label mistake a reviewer chose; null: derived from the edits. Mirrors ErrorType in robocheck/models.py.
 export type ErrorType = "wrong_name" | "invented" | "missed" | "boundary" | "out_of_order" | "none";
 
 export interface Segment {
@@ -23,7 +23,7 @@ export interface Segment {
     derived_from: string[];
     comments: { author: string; at: string; text: string }[];
     deleted: boolean; // rejected because it is not a real step (Delete), not just wrong as given
-    error_type: ErrorType | null; // the VLM mistake a reviewer chose; null: derived from the edits
+    error_type: ErrorType | null; // the label mistake a reviewer chose; null: derived from the edits
   };
   validation_error: string | null;
   idle: boolean; // a subtask or other segment where nothing useful happens; a label, not a rejection
@@ -48,7 +48,7 @@ export interface View {
   errors: number;
   first_pending: string | null;
   covered: string[]; // rejected segments out of the way: replaced, split or reviewer-added (drawn thin, not walked)
-  mistakes: Record<string, string[]>; // each subtask's VLM mistakes from the edits, before error_type (DR10)
+  mistakes: Record<string, string[]>; // each subtask's label mistakes from the edits, before error_type (DR10)
 }
 
 export interface Snapshot {
@@ -61,7 +61,11 @@ export interface Skipped { text: string; start_s: number; end_s: number; reason:
 
 /** An open answer: the snapshot, the episode's first frame in its video file, the step names of the task's other
  *  episodes with their uses (the name list, eng D24/D25) and the labels the import left out. */
-export type Opened = Snapshot & { start_frame: number; names: [string, number][]; skipped: Skipped[] };
+export type Opened = Snapshot & { start_frame: number; names: [string, number][]; skipped: Skipped[]; drafts: DraftVersion[];
+  locked: boolean }; // locked: a dataset's episode, whose frames and task name the dataset sets
+
+/** A version of the labels a review of the episode can start from (robocheck/tasks.py), the default first. */
+export interface DraftVersion { file: string; label: string; by: "people" | "machine" }
 
 /** An apply answer; changed is false for a no-op edit, which adds no undo step (ENG-10). */
 export type Applied = Snapshot & { changed: boolean };
@@ -79,13 +83,17 @@ export type Edit =
   | { op: "delete"; id: string }
   | { op: "set_error_type"; id: string; error_type: ErrorType | null }; // null: back to "From your edits"
 
+export type ReviewStatus = "not-started" | "in-progress" | "reviewed"; // decided by reviews.status, never here
+
 export interface VideoItem {
   video_id: string;
   dataset: string; // the dataset's short name, or "local"
   task: string | null;
-  episode: string; // "ep 12
+  episode: string; // "ep 12"
   problem: string | null;
   revision: number;
+  status: ReviewStatus;
+  task_key: string | null; // the dataset, task and camera it belongs to; null: a video file of its own
   counts: Record<WalkLevel, [number, number]> | null;
   drafted: boolean; // a model's prediction is where the review started: the picker's AI sign until all is decided
 }

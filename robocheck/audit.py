@@ -15,7 +15,7 @@ import numpy as np
 from . import lerobot, library, reviews, segmenter
 from .models import PredictionFile, ReviewFile, live
 
-# The VLM mistakes the audit counts, in page order (Dec 17 rubric). Out of order is only ever set by the reviewer.
+# The label mistakes the audit counts, in page order (Dec 17 rubric). Out of order is only ever set by the reviewer.
 ERRORS = {"wrong_name": "Wrong name", "invented": "Invented step", "missed": "Missed step",
           "boundary": f"Boundary (an edge off by more than {reviews.BOUNDARY_S:g} s)", "out_of_order": "Out of order",
           "malformed": "Malformed span (from import)"}

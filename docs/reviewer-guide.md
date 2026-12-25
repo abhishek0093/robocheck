@@ -164,7 +164,7 @@ counts the VLM's mistakes from your review.
 
 - Fix each step the way the sections below describe: rename it, move its edges, split, merge, delete what never
   happened, add what is missing. Approve what is right.
-- Every subtask has a **VLM mistake** line in the editor, worked out from your edits: a rename is a Wrong name, a
+- Every subtask has a **label mistake** line in the editor, worked out from your edits: a rename is a Wrong name, a
   delete an Invented step, a step you add where none was a Missed step, an edge moved by more than 1 s a Boundary. "None" when you
   approved it as it was; "Not decided yet" while it is pending. A split or a merge is counted apart, not as a
   mistake.
@@ -371,7 +371,7 @@ Press C, type, Enter. Comments are kept with the segment and saved with the file
 | N | Next pending |
 | A / R / U | Approve / reject / back to pending (A also restores) |
 | E / C | Edit description (opens the name list on a subtask) / add a comment |
-| T | The selected subtask's VLM mistake |
+| T | The selected subtask's label mistake |
 | `[` / `]` | Start / end to the playhead (pushes a touching neighbour) |
 | ← / → | One frame (Shift: ten) |
 | `+` | New step from the playhead: opens the New subtask panel |

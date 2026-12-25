@@ -1,4 +1,4 @@
-"""Reviewing a dataset's own labels in the browser (eng E8): the VLM mistake line and its Change list (design DR10),
+"""Reviewing a dataset's own labels in the browser (eng E8): the label mistake line and its Change list (design DR10),
 the step-name list (eng D24/D25, design D28-D33) and the labels the import left out (design DR5). On the packed
 two-episode 20 fps clip."""
 import json
@@ -34,15 +34,15 @@ def other_episode_names(root, names):
 def test_the_vlm_mistake_is_set_with_t_saved_and_kept_after_a_reload(page: Page, packed):  # noqa: F811
     open_episode(page, packed, "ep 0")
     line = page.locator(".editor .mistake")
-    expect(line).to_contain_text("VLM mistake: Not decided yet")
+    expect(line).to_contain_text("Label mistake: Not decided yet")
     page.keyboard.press("a")
-    expect(line).to_contain_text("VLM mistake: None")
+    expect(line).to_contain_text("Label mistake: None")
     page.keyboard.press("t")
-    menu = page.get_by_role("menu", name=re.compile("VLM mistake of"))
+    menu = page.get_by_role("menu", name=re.compile("Label mistake of"))
     expect(menu.get_by_role("menuitem").first).to_have_text("From your edits · None")
     menu.get_by_role("menuitem", name="Out of order").click()
-    expect(line).to_contain_text("VLM mistake: Out of order (set by you)")
-    expect(page.locator(".toast")).to_contain_text("VLM mistake on 1.1: Out of order · ⌘Z to undo")
+    expect(line).to_contain_text("Label mistake: Out of order (set by you)")
+    expect(page.locator(".toast")).to_contain_text("Label mistake on 1.1: Out of order · ⌘Z to undo")
     page.keyboard.press("Control+s")
     expect(page.locator(".save-status")).to_have_text("Saved")
     saved = json.loads((packed.root / "reviews" / "owner__packed__ep0.json").read_text())
@@ -50,10 +50,10 @@ def test_the_vlm_mistake_is_set_with_t_saved_and_kept_after_a_reload(page: Page,
     page.reload()
     page.locator(".video-item", has_text="ep 0").click()
     select_row(page, "Subtask 1.1")  # the open selects the first pending step, 1.2
-    expect(page.locator(".editor .mistake")).to_contain_text("VLM mistake: Out of order (set by you)")
+    expect(page.locator(".editor .mistake")).to_contain_text("Label mistake: Out of order (set by you)")
     page.keyboard.press("t")
     page.get_by_role("menuitem", name="From your edits · None").click()  # back to what the edits say
-    expect(page.locator(".editor .mistake")).to_contain_text("VLM mistake: None")
+    expect(page.locator(".editor .mistake")).to_contain_text("Label mistake: None")
     expect(page.locator(".editor .mistake")).not_to_contain_text("set by you")
 
 

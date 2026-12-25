@@ -1156,7 +1156,7 @@ def test_episodes_an_edit_creates_around_decided_steps_stay_pending():
     assert export_rows(doc)[0] == []
 
 
-# ---------------------------------------------------------------- VLM mistakes (Dec 17 R1, design review DR10)
+# ---------------------------------------------------------------- label mistakes (Dec 17 R1, design review DR10)
 
 
 def mistakes(doc, label=lambda t: t):
@@ -1239,9 +1239,9 @@ def test_set_error_type_sets_each_value_clears_and_refuses_unknown_values_and_no
     chosen = edit(doc, "set_error_type", a, error_type="boundary")
     assert edit(chosen, "set_error_type", a, error_type="boundary") == chosen  # no-op: no new revision
     assert sub_at(edit(chosen, "set_error_type", a, error_type=None), 0).review.error_type is None
-    with pytest.raises(BlockedEdit, match="^Unknown VLM mistake 'rewording'"):
+    with pytest.raises(BlockedEdit, match="^Unknown label mistake 'rewording'"):
         edit(doc, "set_error_type", a, error_type="rewording")
-    with pytest.raises(BlockedEdit, match="^Only subtasks have a VLM mistake$"):
+    with pytest.raises(BlockedEdit, match="^Only subtasks have a label mistake$"):
         edit(doc, "set_error_type", by_start(doc, "episode", 0).id, error_type="none")
 
 
