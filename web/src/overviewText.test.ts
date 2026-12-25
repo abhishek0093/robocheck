@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { costText, endText, runText, verdictText } from "./overviewText";
+import type { OverviewData, RunState } from "./types";
+
+const page = (o: object) => ({ min_test: 4, current: 2, verdict: null,
+  cost: { download_gb: 0, minutes: 0, drafts: 0, draft_minutes: 0, missing: [], install: "make install-ml" }, ...o }) as unknown as OverviewData;
+const verdict = (v: object) => ({ won: 3, of: 4, new: "Model 3", old: "Model 2", in_use: true, ...v });
+const run = (r: object) => ({ status: "running", key: "k", stage: "Reading video", detail: "5 of 16", log: "models/k/log.txt", ...r }) as RunState;
+
+describe("verdictText", () => {
+  it("says who did better, in words", () => {
+    expect(verdictText(page({}))).toBeNull();
+    expect(verdictText(page({ verdict: verdict({ verdict: "better" }) })))
+      .toBe("Model 3 matches your labels better than Model 2 on 3 of 4 test episodes.");
+    expect(verdictText(page({ verdict: verdict({ verdict: "worse", in_use: false }) })))
+      .toBe("Model 3 did worse than Model 2 on 3 of 4 test episodes. Model 2 stays in use.");
+    expect(verdictText(page({ current: 3, verdict: verdict({ verdict: "worse" }) }))).not.toContain("stays in use");
+    expect(verdictText(page({ current: null, verdict: verdict({ verdict: "worse", old: "Dataset labels", in_use: false }) })))
+      .toBe("Model 3 did worse than the dataset's labels on 3 of 4 test episodes. It is not used for drafts.");
+    expect(verdictText(page({ verdict: verdict({ verdict: "close", won: 0 }) }))).toContain("Too close to call");
+    expect(verdictText(page({ verdict: verdict({ verdict: "few", won: 0, of: 2 }) })))
+      .toBe("4 test episodes are needed to judge Model 3, 2 so far.");
+  });
+});
+
+describe("costText", () => {
+  it("names the download and the minutes, or nothing", () => {
+    expect(costText(page({}))).toBeNull();
+    const text = costText(page({ cost: { download_gb: 5.2, minutes: 21, drafts: 1, draft_minutes: 1 } }));
+    expect(text).toContain("5.2 GB");
+    expect(text).toContain("about 21 minutes. Then 1 draft, about 1 minute.");
+  });
+});
+
+describe("runText and endText", () => {
+  it("follow a run to its end", () => {
+    expect(runText(run({}))).toBe("Updating model · reading video 5 of 16");
+    expect(runText(run({ stage: "Scoring", detail: "" }))).toBe("Updating model · scoring");
+    expect(runText(run({ status: "done", number: 3, verdict: "better" }))).toBe("Model 3 is ready");
+    expect(runText(run({ status: "done", number: 3, verdict: null }))).toBe("New drafts are ready");
+    expect(endText(run({}), 2)).toBeNull();
+    expect(endText(run({ status: "stopped" }), null)).toBe("Stopped. Videos already read are kept.");
+    expect(endText(run({ status: "failed", stage: "Training", error: "out of memory" }), 2))
+      .toBe("Training failed: out of memory. Model 2 is in use. The log is models/k/log.txt.");
+  });
+});

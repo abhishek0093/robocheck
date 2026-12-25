@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import library, lerobot, reviews, tasks
+from . import learn, library, lerobot, overview, reviews, tasks
 from .accounts import SESSION_SECONDS, Accounts
 from .models import EpisodeRecord, ReviewFile, live
 
@@ -44,6 +44,14 @@ def episode_label(video_id: str, record) -> dict:
         return {"dataset": "local", "task": record.task if record else None, "episode": video_id}
     return {"dataset": (record.dataset or "local").rsplit("/", 1)[-1], "task": record.task,
             "episode": f"ep {record.episode_index}"}
+
+
+class RunRequest(BaseModel):
+    key: str
+
+
+class UseRequest(BaseModel):
+    number: int
 
 
 class Unavailable(Exception):
@@ -106,13 +114,14 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
             raise Unavailable(f"{mismatch}. Run make frames to check the episode, fix whichever file is wrong, then Reload")
         return saved
 
-    def drafts(video_id: str, record: EpisodeRecord | None, known_tasks: dict | None = None) -> list[tasks.Draft]:
+    def drafts(video_id: str, record: EpisodeRecord | None, known_tasks: dict | None = None,
+               listed: list[str] | None = None) -> list[tasks.Draft]:
         """The versions a review of this episode can start from, the default first (tasks.drafts)."""
         try:
             task_key = tasks.record_key(record)
             task = None if task_key is None else known_tasks.get(task_key) if known_tasks is not None \
                 else tasks.load(root, task_key)
-            return tasks.drafts(root, video_id, task)
+            return tasks.drafts(root, video_id, task, listed)
         except ValueError as err:
             raise Unavailable(str(err)) from err
 
@@ -148,7 +157,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
         one, else from its prediction file. An episode whose files can't be read is skipped here; opening it names
         the problem."""
         uses = Counter()
-        known_tasks = tasks.load_all(root)
+        known_tasks, listed = tasks.load_all(root), tasks.prediction_names(root)
         for other in library.video_ids(root):
             if other == video_id:
                 continue
@@ -160,7 +169,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
                 if saved is not None:
                     texts = [s.text for s in live(saved.segments) if s.level == "subtask" and not s.idle]
                 else:
-                    found = drafts(other, rec, known_tasks)
+                    found = drafts(other, rec, known_tasks, listed)
                     pred = tasks.read_draft(found[0], other) if found else None
                     texts = [s.text for s in pred.segments if s.level == "subtask"] if pred else []
             except (ValueError, Unavailable):
@@ -217,7 +226,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     def list_videos(user: str = Depends(current_user)):
         out = []
         try:
-            known_tasks = tasks.load_all(root)
+            known_tasks, listed = tasks.load_all(root), tasks.prediction_names(root)
         except ValueError as err:
             raise HTTPException(500, str(err)) from err
         for video_id in library.video_ids(root):
@@ -235,7 +244,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
                     item["drafted"] = saved.prediction_set is not None
                     item["status"] = reviews.status(saved)
                 else:
-                    found = drafts(video_id, record, known_tasks)
+                    found = drafts(video_id, record, known_tasks, listed)
                     item["drafted"] = bool(found) and found[0].by == "machine"
             except Unavailable as err:
                 item["problem"] = str(err)
@@ -305,6 +314,55 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
             doc.revision, doc.saved_at, doc.saved_by = current + 1, reviews.now(), user
             reviews.save_atomic(doc, reviews_path(video_id))
         return {"doc": doc.model_dump(), "view": reviews.view(doc)}
+
+    def imported(key: str) -> None:
+        """Only keys that have a task file resolve to paths."""
+        if key not in {p.stem for p in (root / tasks.TASKS).glob("*.json")}:
+            raise HTTPException(404, "Unknown task")
+
+    def run_or_refuse(action) -> dict | None:
+        try:
+            action()
+        except learn.Refused as err:
+            raise HTTPException(409, {"message": str(err)}) from err
+        return learn.state(root)
+
+    @app.get("/api/run")
+    def run_state(user: str = Depends(current_user)):
+        """How far the last run is, for the header line and the Overview."""
+        return learn.state(root)
+
+    @app.get("/api/tasks/{key}")
+    def get_overview(key: str, user: str = Depends(current_user)):
+        imported(key)
+        try:
+            return {**overview.overview(root, key), "run": learn.state(root), "cost": learn.estimate(root, key)}
+        except ValueError as err:
+            raise HTTPException(409, {"message": str(err)}) from err
+
+    @app.post("/api/run")
+    def start_run(body: RunRequest, user: str = Depends(current_user)):
+        imported(body.key)
+        if blocked := overview.overview(root, body.key)["blocked"]:
+            raise HTTPException(409, {"message": blocked})
+        return run_or_refuse(lambda: learn.start(root, body.key))
+
+    @app.post("/api/run/stop")
+    def stop_run(body: RunRequest, user: str = Depends(current_user)):
+        return run_or_refuse(lambda: learn.stop(root))
+
+    @app.post("/api/tasks/{key}/use")
+    def use_model(key: str, body: UseRequest, user: str = Depends(current_user)):
+        """Put a kept model into use and draft with it. Refused during a run, which may be about to choose one."""
+        imported(key)
+        state = learn.state(root)
+        if state and state["status"] == "running":
+            raise HTTPException(409, {"message": "A run is on; wait for it, or stop it first"})
+
+        def switch():
+            learn.use(root, key, body.number)
+            learn.start(root, key, drafts_only=True)
+        return run_or_refuse(switch)
 
     if (web_dir / "index.html").exists():
         app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")

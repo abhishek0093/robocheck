@@ -98,6 +98,37 @@ export interface VideoItem {
   drafted: boolean; // a model's prediction is where the review started: the picker's AI sign until all is decided
 }
 
+/** The last model update, models/run.json (robocheck/learn.py). */
+export interface RunState {
+  status: "running" | "stopped" | "failed" | "done";
+  key: string;
+  stage: string;
+  detail: string;
+  log: string;
+  error?: string;
+  number?: number;
+  verdict?: string | null; // null: the run only wrote drafts
+}
+
+/** One task's Overview, worked out by robocheck/overview.py. */
+export interface OverviewData {
+  dataset: string; task: string; labels_by: "people" | "machine";
+  episodes: number; reviewed: number; new: number; left_out: number;
+  test: number[]; min_test: number; // the reviewed test episodes
+  newest: number | null; current: number | null; // model numbers
+  blocked: string | null; // why Update model can't be pressed
+  verdict: { verdict: "better" | "worse" | "close" | "few"; won: number; of: number; new: string; old: string; in_use: boolean } | null;
+  unreadable: { episode: number; test: boolean; problem: string }[];
+  errors: { episodes: number; kinds: [string, number][] };
+  renamed: [string, string, number][];
+  fixes: [string, number, number][];
+  scores: { name: string; number: number | null; trained_on?: number; mean: number | null; in_use: boolean; scores: Record<string, number> }[];
+  names: [string, number, string[]][];
+  names_file: string | null;
+  run: RunState | null;
+  cost: { download_gb: number; minutes: number; drafts: number; draft_minutes: number; missing: string[]; install: string };
+}
+
 export const LEVEL_NAMES: Record<Level, string> = {
   cycle: "Cycle",
   episode: "Episode",

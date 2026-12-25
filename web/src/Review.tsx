@@ -12,12 +12,14 @@ import { actionFor, EDIT_ACTIONS, type Action } from "./keys";
 import { InsertPanel, type InsertPanelHandle } from "./InsertPanel";
 import { addRange, besidePanel, byId, firstChild, gapOffers, idlePlacement, insertAction, markDraft, nextEpisode, nextPending, step,
   type Draft, type Gap, type PanelContext } from "./nav";
+import { Overview } from "./Overview";
+import { runText } from "./overviewText";
 import { Outline } from "./Outline";
 import { RowMenu, type MenuItem } from "./RowMenu";
 import { Stage, type PlayerHandle, type TimelinePoint } from "./Stage";
 import { derivedText, MISTAKE_CHOICES, MISTAKE_NAMES } from "./mistakes";
 import { episodeNames } from "./names";
-import { LEVEL_NAMES, type DraftVersion, type Edit, type ErrorType, type ReviewFile, type Segment, type Skipped, type Snapshot,
+import { LEVEL_NAMES, type DraftVersion, type Edit, type ErrorType, type ReviewFile, type RunState, type Segment, type Skipped, type Snapshot,
   type VideoItem, type WalkLevel } from "./types";
 
 type Load = { kind: "none" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready" };
@@ -116,11 +118,46 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     if (s && play) player.current?.playSegment(s);
   }, []);
 
+  // The Overview lies over the review, which stays loaded, unsaved edits and undo included.
+  const [overview, setOverview] = useState(false);
+  const [update, setUpdate] = useState<RunState | null>(null); // the last model update
+  const [unseen, setUnseen] = useState(false); // it ended while the Overview was closed
+  const running = update?.status === "running";
+
   const [videosError, setVideosError] = useState<string | null>(null);
   const refreshVideos = useCallback(() => api.videos()
     .then((v) => { setVideos(v); setVideosError(null); })
     .catch((err: unknown) => setVideosError(err instanceof Error ? err.message : String(err))), []);
   useEffect(() => { void refreshVideos(); }, [refreshVideos]);
+
+  // A run goes on when the app is closed, so ask for one at the start, and follow it while it is on.
+  useEffect(() => {
+    if (!running) {
+      void api.run().then((r) => r?.status === "running" && setUpdate(r)).catch(() => {});
+      return;
+    }
+    const timer = window.setInterval(() => void api.run().then(setUpdate).catch(() => {}), 2000);
+    return () => clearInterval(timer);
+  }, [running]);
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !running) {
+      if (!overview) setUnseen(true);
+      void refreshVideos(); // new drafts
+    }
+    wasRunning.current = running;
+  }, [running, overview, refreshVideos]);
+  const openOverview = useCallback(() => {
+    editor.current?.commitText();
+    player.current?.pause();
+    setUnseen(false);
+    setPickerOpen(false);
+    setOverview(true);
+  }, []);
+  const closeOverview = useCallback(() => {
+    setOverview(false);
+    requestAnimationFrame(() => document.getElementById("overview-link")?.focus());
+  }, []);
 
   const show = useCallback((s: Snapshot) => {
     docRef.current = s.doc;
@@ -698,7 +735,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const keyboardFocus = useRef(false);
   useLayoutEffect(() => {
     onKeyRef.current = (e: KeyboardEvent) => {
-      if (conflict || leaving || showKeys || pickerOpen || menu || gapMenu || mistakeMenu || draftMenu) return; // dialogs and menus own the keyboard
+      if (overview || conflict || leaving || showKeys || pickerOpen || menu || gapMenu || mistakeMenu || draftMenu) return; // dialogs and menus own the keyboard
       // Enter and Space on a button or link reached with the keyboard press it (the panel's Cancel cancels). After a
       // click on a button, Space still plays.
       if ((e.key === "Enter" || e.key === " ") && keyboardFocus.current
@@ -786,12 +823,13 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     </div>
   );
 
-  return (
-    <div className={`app${insert ? " inserting" : ""}`} ref={appRef}>
+  return (<>
+    <div className={`app${insert ? " inserting" : ""}`} ref={appRef} inert={overview}>
       <Header user={user} videos={videos} videosError={videosError} current={current} view={view} unsaved={unsaved} saveState={saveState}
         pickerOpen={pickerOpen} onPicker={setPickerOpen} onOpen={openVideo} onSave={() => void save()}
         onNextError={nextError} onSignOut={() => void leave(onSignOut)} locked={locked} hasNext={following !== null}
-        onNext={() => void openNext()} />
+        onNext={() => void openNext()} runLine={update && (running || unseen) ? runText(update) : null}
+        onOverview={current?.task_key ? openOverview : null} />
       {ready && doc && view ? (
         <>
           <Outline doc={doc} view={view} selected={selected} chip={chip} onChip={setChip} onSelect={(id) => select(id)}
@@ -874,7 +912,11 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
           }} />
       )}
     </div>
-  );
+    {overview && current?.task_key && (
+      <Overview taskKey={current.task_key} run={update} onRun={setUpdate} onClose={closeOverview} hasNext={following !== null}
+        onNext={() => { setOverview(false); void openNext(); }} />
+    )}
+  </>);
 }
 
 function draftName(d: DraftVersion): string {

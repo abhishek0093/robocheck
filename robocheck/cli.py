@@ -9,6 +9,8 @@
     python -m robocheck.cli apply-labels DIR SIDECAR --out NEW  write reviewed labels into a new folder in DIR's layout
     python -m robocheck.cli frames [VIDEO_ID ...]  check each episode record against its video file again
     python -m robocheck.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
+    python -m robocheck.cli update OWNER/NAME --task NAME  learn from a task's finished reviews (Update model)
+    python -m robocheck.cli use-model FILE         add a shared model for an imported task and draft with it
     python -m robocheck.cli train                  learn the prelabeling model from approved reviews
     python -m robocheck.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
     python -m robocheck.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
@@ -341,6 +343,49 @@ def cmd_export(args) -> int:
     return 1 if failed else 0
 
 
+def find_task(root: Path, dataset: str, task: str, camera: str | None):
+    """The imported task a command names; exits listing the imported ones when there is none, or more than one camera."""
+    from . import tasks
+
+    known = list(tasks.load_all(root).values())
+    found = [t for t in known if (t.dataset, t.task) == (dataset, task) and camera in (None, t.camera)]
+    if len(found) == 1:
+        return found[0]
+    lines = "\n".join(f"  {t.dataset} --task {t.task!r} --camera {t.camera}" for t in found or known)
+    sys.exit(f"{'more than one camera: add --camera' if found else f'{task!r} of {dataset} is not imported here'}\n"
+             + (f"imported:\n{lines}" if lines else "import a task first (make import-labels)"))
+
+
+def cmd_update(args) -> int:
+    """The app's Update model button, in the terminal."""
+    from . import learn
+
+    task = find_task(args.root, args.dataset, args.task, args.camera)
+    lock = learn.take_lock(args.root)
+    if lock is None:
+        sys.exit("update refused: a run is already on (the app's Overview shows it)")
+    with lock:
+        return learn.main(args.root, task.key)
+
+
+def cmd_use_model(args) -> int:
+    """Add a shared model file and draft with it."""
+    from . import learn
+
+    if missing := learn.missing_packages():
+        sys.exit(f"use-model FAILED: {', '.join(missing)} not installed; run {learn.INSTALL}")
+    lock = learn.take_lock(args.root)
+    if lock is None:
+        sys.exit("use-model refused: a run is on; wait for it, or stop it in the app")
+    with lock:
+        try:
+            key, number = learn.add_shared(args.root, args.file)
+        except (learn.Refused, OSError, ValueError) as err:
+            sys.exit(f"use-model FAILED: {err}")
+        print(f"added as Model {number}, now in use; writing drafts")
+        return learn.main(args.root, key, drafts_only=True)
+
+
 def cmd_train(args) -> int:
     import numpy as np
 
@@ -642,6 +687,14 @@ def main() -> int:
     e.add_argument("video_ids", nargs="*", help="default: every reviews/*.json in the data folder")
     e.add_argument("--verbose", action="store_true", help="list the ids of skipped subtasks")
     e.set_defaults(func=cmd_export)
+    up = sub.add_parser("update", parents=[data_root], help="learn from a task's finished reviews (the Update model button)")
+    up.add_argument("dataset", metavar="OWNER/NAME")
+    up.add_argument("--task", required=True, help="the task, as the dataset names it")
+    up.add_argument("--camera", help="needed when the task was imported from more than one camera")
+    up.set_defaults(func=cmd_update)
+    um = sub.add_parser("use-model", parents=[data_root], help="add a shared model file for an imported task and draft with it")
+    um.add_argument("file", type=Path)
+    um.set_defaults(func=cmd_use_model)
     t = sub.add_parser("train", parents=[data_root], help="learn the prelabeling model from approved subtasks")
     t.add_argument("--taxonomy", type=lambda p: Path(p).resolve(), required=True,
                    help="the label list, a taxonomy JSON file (docs/data-formats.md)")

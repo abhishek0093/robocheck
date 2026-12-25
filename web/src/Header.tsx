@@ -20,6 +20,8 @@ interface Props {
   onSignOut: () => void;
   locked: boolean; // a dataset's episode: it has no cycles to count
   hasNext: boolean;
+  runLine: string | null; // a model update that is on, or ended and was not looked at yet
+  onOverview: (() => void) | null; // null: the episode belongs to no dataset task
   onNext: () => void;
 }
 
@@ -74,6 +76,8 @@ export function Header(p: Props) {
           )}
         </div>
       )}
+      {p.onOverview && <button className="linkbtn" id="overview-link" onClick={p.onOverview}>Overview</button>}
+      {p.onOverview && p.runLine && <button className="linkbtn runline" role="status" title={p.runLine} onClick={p.onOverview}>{p.runLine}</button>}
       <span className="spacer" />
       {p.unsaved > 0 && (
         <span className="unsaved"><span className="num">{p.unsaved}</span> unsaved {p.unsaved === 1 ? "change" : "changes"}</span>

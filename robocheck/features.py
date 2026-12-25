@@ -6,6 +6,8 @@ The original video is read in place, never copied. torch is imported only when f
 """
 import functools
 import json
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -19,11 +21,14 @@ REPO = "facebookresearch/vjepa2:204698b45b3712590f06245fbfba32d3be539812"  # pin
 ENTRY = "vjepa2_1_vit_large_384"
 # The hub entry downloads from a test server (localhost:8300) at this commit, so the weights come from here.
 WEIGHTS = "https://dl.fbaipublicfiles.com/vjepa2/vjepa2_1_vitl_dist_vitG_384.pt"
+WEIGHTS_SHA256 = "7ea9b7cb4a75d10644a8a8d42cff9e177b10dca8f02173f0eaf2b0bed82838c6"
+WEIGHTS_BYTES = 5_151_198_524
 SIZE = 256
 SAMPLE_EVERY = 2  # decode every 2nd frame
 CLIP = 16  # decoded frames per encoder clip
 TUBELET = 2  # decoded frames per encoder token in time
 FRAMES_PER_STEP = SAMPLE_EVERY * TUBELET
+DIM = 1024  # numbers per step
 MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)  # ImageNet, as V-JEPA was trained
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
@@ -40,13 +45,37 @@ def device():
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-@functools.cache
-def encoder():
-    """The frozen encoder on the best device, loaded once per process (weights cached by torch.hub)."""
+def weights_path() -> Path:
+    """Where torch.hub keeps the encoder's weights. Worked out without torch, so the app can say whether they are there."""
+    cache = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
+    return Path(os.environ.get("TORCH_HOME") or Path(cache) / "torch") / "hub" / "checkpoints" / WEIGHTS.rsplit("/", 1)[1]
+
+
+def fetch_weights() -> Path:
+    """The weights file, downloaded on first use: disk space is checked before, and the checksum before the file gets
+    its name, so a cut-off or changed download is never used."""
+    path = weights_path()
+    if path.exists():
+        return path
     import torch
 
+    path.parent.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(path.parent).free
+    if free < WEIGHTS_BYTES * 1.1:
+        raise OSError(f"the video model needs {WEIGHTS_BYTES * 1.1 / 1e9:.1f} GB of free disk space and {free / 1e9:.1f} "
+                      "GB is free; make room, then try again")
+    torch.hub.download_url_to_file(WEIGHTS, str(path), hash_prefix=WEIGHTS_SHA256)
+    return path
+
+
+@functools.cache
+def encoder():
+    """The frozen encoder on the best device, loaded once per process."""
+    import torch
+
+    weights = fetch_weights()
     model, _ = torch.hub.load(REPO, ENTRY, pretrained=False, trust_repo=True)
-    state = torch.hub.load_state_dict_from_url(WEIGHTS, map_location="cpu", weights_only=True)["ema_encoder"]
+    state = torch.load(weights, map_location="cpu", weights_only=True)["ema_encoder"]
     model.load_state_dict({k.replace("module.", "").replace("backbone.", ""): v for k, v in state.items()})
     return model.eval().to(device())
 

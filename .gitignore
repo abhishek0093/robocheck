@@ -26,8 +26,9 @@ features/
 /reviews/
 # import-labels: each dataset's labels as given, what could not be shown, and the seeded draw
 /imports/
-# one file per imported task: its episodes, test episodes and step names
+# one file per imported task: its episodes and test episodes; and the step names its models learn
 /tasks/
+/names/
 # audit pages: published by hand after the licence check
 /audits/
 self_notes.txt

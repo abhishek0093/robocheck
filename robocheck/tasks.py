@@ -4,6 +4,7 @@ models, who wrote the dataset's labels, and which draft versions an episode has.
 Test episodes are chosen at import, every fourth in import order, and never change: no model trains on them, and they
 never open on a model's draft, because a review that started from Model 2 would favour Model 2.
 """
+import bisect
 import hashlib
 import json
 import os
@@ -125,26 +126,43 @@ def model_numbers(root: Path, task_key: str) -> list[int]:
     return sorted(int(p.name) for p in (root / MODELS / task_key).glob("*") if p.name.isdecimal() and p.is_dir())
 
 
+def current_model(root: Path, task_key: str) -> int | None:
+    """The number of the model in use, models/<key>/current; None before the first one."""
+    path = root / MODELS / task_key / "current"
+    text = path.read_text().strip() if path.exists() else ""
+    return int(text) if text.isdecimal() and int(text) in model_numbers(root, task_key) else None
+
+
 def draft_path(root: Path, task_key: str, number: int, video_id: str) -> Path:
     return root / MODELS / task_key / str(number) / "drafts" / f"{video_id}.model{number}.json"
 
 
-def drafts(root: Path, video_id: str, task: TaskFile | None) -> list[Draft]:
+def prediction_names(root: Path) -> list[str]:
+    """The file names in predictions/, sorted: listed once for a whole task, as drafts() listing the folder for each
+    episode took most of a second for 1,000 episodes."""
+    return sorted(p.name for p in (root / "predictions").glob("*.json"))
+
+
+def drafts(root: Path, video_id: str, task: TaskFile | None, listed: list[str] | None = None) -> list[Draft]:
     """The versions an episode's review can start from, the one that opens first at the front:
     - labels people wrote, if the dataset has them;
-    - else the newest model's draft, then Claude's, then the dataset's labels, then any other prediction file.
-    A test episode has no model drafts. Without a task file (a hand-made data folder) there may be only one file."""
+    - else the draft of the model in use, then the other models' (newest first), then Claude's, then the dataset's labels, then any other prediction file.
+    A test episode has no model drafts. listed: prediction_names(root), when asking for many episodes. Without a task file (a hand-made data folder) there may be only one file."""
     if task is None:
         path = library.prediction_for(video_id, root / "predictions")
         return [Draft(path.name, path, path.name.removeprefix(f"{video_id}.").removesuffix(".json"), "machine")] if path else []
-    files = {p.name.removeprefix(f"{video_id}.").removesuffix(".json"): p
-             for p in sorted((root / "predictions").glob(f"{video_id}.*.json"))}
+    listed, prefix, files = prediction_names(root) if listed is None else listed, f"{video_id}.", {}
+    for name in listed[bisect.bisect_left(listed, prefix):]:
+        if not name.startswith(prefix):
+            break
+        files[name.removeprefix(prefix).removesuffix(".json")] = root / "predictions" / name
     given = files.pop(DATASET, None)
     claude = files.pop(CLAUDE, None)
     episode = task.episode(video_id)
     out = []
     if episode is not None and not episode.test:
-        for n in reversed(model_numbers(root, task.key)):
+        current = current_model(root, task.key)
+        for n in sorted(model_numbers(root, task.key), key=lambda n: (n == current, n), reverse=True):
             path = draft_path(root, task.key, n, video_id)
             if path.exists():
                 out.append(Draft(path.name, path, f"Model {n}", "machine"))
