@@ -24,7 +24,7 @@ from pydantic import BaseModel, ValidationError
 
 from typing import get_args
 
-from .models import (IDLE_LEVELS, Comment, ErrorType, Original, PredictionFile, Provenance, Review, ReviewFile, Segment,
+from .models import (IDLE_LEVELS, Comment, EpisodeRecord, ErrorType, Original, PredictionFile, Provenance, Review, ReviewFile, Segment,
                      VideoInfo, live)
 
 LEVEL_NAMES = {"cycle": "Cycle", "episode": "Episode", "subtask": "Subtask", "other": "Other"}
@@ -174,7 +174,12 @@ def assign_parents(doc: ReviewFile) -> dict[str, list[tuple[str, str | None]]]:
         if len(parents) > 1:
             issues[s.id].append(("several_parents", parents[0].id))
         elif s.level == "subtask":
-            issues[s.id].append(("no_parent", None))
+            only = [e for e in doc.segments if e.level == "episode"]
+            if (len(only) == 1 and only[0].review.status == "rejected"
+                    and (only[0].start_frame, only[0].end_frame) == (0, doc.video.num_frames)):
+                s.parent_id = only[0].id  # a LeRobot episode rejected as unusable keeps its steps; nothing to fix
+            else:
+                issues[s.id].append(("no_parent", None))
         else:
             partial = [c for c in alive if c.level == "cycle" and overlaps(c, s)]
             if partial:
@@ -469,10 +474,36 @@ def view(doc: ReviewFile) -> dict:
     }
 
 
+def status(doc: ReviewFile) -> str:
+    """"not-started" (never saved), "in-progress" (steps still pending) or "reviewed" (every step decided, or the
+    episode rejected as unusable): the one rule the picker, Next episode, the Overview and training share."""
+    if doc.revision == 0:
+        return "not-started"
+    done, total = counts(doc)["subtask"]
+    return "reviewed" if rejected_episode(doc) or (total > 0 and done == total) else "in-progress"
+
+
+def rejected_episode(doc: ReviewFile) -> bool:
+    """A LeRobot episode the reviewer rejected as a whole: it is unusable, whatever its steps say."""
+    episodes = [s for s in doc.segments if s.level == "episode"]
+    return len(episodes) == 1 and episodes[0].review.status == "rejected"
+
+
+def left_out(doc: ReviewFile) -> str | None:
+    """Why a LeRobot episode's review neither trains nor scores a model, or None when it does both."""
+    if status(doc) != "reviewed":
+        return "not finished"
+    if rejected_episode(doc):
+        return "episode rejected"
+    if not any(s.level == "subtask" and s.review.status == "approved" and not s.idle for s in doc.segments):
+        return "no approved steps"
+    return None
+
+
 # ---------------------------------------------------------------- edits
 
 def _next_human_id(doc: ReviewFile) -> str:
-    nums = [int(s.id[1:]) for s in doc.segments if s.id.startswith("h") and s.id[1:].isdigit()]
+    nums = [int(s.id[1:]) for s in doc.segments if s.id.startswith("h") and s.id[1:].isdecimal()]
     return f"h{max(nums, default=0) + 1:03d}"
 
 
@@ -637,9 +668,43 @@ def _trim_siblings(doc: ReviewFile, level: str, start: int, end: int, names: dic
             s.review.reviewer, s.review.reviewed_at = user, now()
 
 
-def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
+def lock_problem(doc: ReviewFile, record: EpisodeRecord) -> str | None:
+    """Why a document can't be the review of this LeRobot episode, or None. The dataset fixes the episode's bounds and
+    task, so a review is that one episode with subtasks inside. Records without a dataset are free."""
+    if not is_locked(record):
+        return None
+    episodes = [s for s in doc.segments if s.level == "episode"]
+    if [(e.start_frame, e.end_frame, e.text) for e in episodes] != [(0, record.num_frames, record.task or "Episode")]:
+        return "The episode's bounds and task are set by the dataset; reload the episode"
+    if extra := next((s for s in doc.segments if s.level in ("cycle", "other")), None):
+        return f"A LeRobot episode has only subtasks, but {extra.id} is a {LEVEL_NAMES[extra.level].lower()}; reload the episode"
+    return None
+
+
+def is_locked(record: EpisodeRecord) -> bool:
+    return record.dataset is not None and record.episode_index is not None
+
+
+def _check_lock(doc: ReviewFile, edit: dict) -> None:
+    """Refuse an edit a LeRobot episode does not allow: its episode can only be approved, rejected or commented on,
+    only subtasks can be added, and the steps of a rejected (unusable) episode are frozen until it is restored."""
+    target = next((s for s in doc.segments if s.id == edit.get("id")), None)
+    if target is not None and target.level == "episode":
+        if edit.get("op") not in ("set_status", "comment"):
+            raise BlockedEdit("Set by the dataset; edit its subtasks instead. R marks the whole episode unusable")
+        return
+    if edit.get("op") == "add" and edit.get("level") != "subtask":
+        raise BlockedEdit("A LeRobot episode has only subtasks; add a subtask instead")
+    if rejected_episode(doc):
+        raise BlockedEdit("The episode is rejected; restore it first (select it, then A)")
+
+
+def apply_edit(doc: ReviewFile, edit: dict, user: str, locked: bool = False) -> ReviewFile:
     """Apply one edit (see _apply_edit) and return the new document; the input is not modified. An edit that
-    decides the last open subtask of a pending episode approves the episode too (_close_out)."""
+    decides the last open subtask of a pending episode approves the episode too (_close_out). locked: the review of a
+    LeRobot episode, whose bounds and task the dataset sets (is_locked)."""
+    if locked:
+        _check_lock(doc, edit)
     new = _apply_edit(doc, edit, user)
     _close_out(doc, new, user)
     return new
@@ -734,6 +799,8 @@ def _apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         text = _field(edit, "text", str)
         if text == target.text:
             return new
+        if not text.strip() and target.review.status == "approved":
+            raise BlockedEdit("An approved step needs a name; mark it pending first (U)")
         target.text = text
         decided_by_editor()
         refresh(new)
@@ -804,6 +871,8 @@ def _apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
             raise BlockedEdit("Idle can only mark a subtask or an other segment")
         if status not in ("pending", "approved"):
             raise BlockedEdit(f"Unknown status {status!r}; use pending or approved")
+        if status == "approved" and not idle and not text.strip():
+            raise BlockedEdit("Describe it first (E)")
         if start < 0 or end <= start:
             raise BlockedEdit("The new segment needs a start before its end, inside the video")
         if trim:
@@ -873,8 +942,10 @@ def export_rows(doc: ReviewFile) -> tuple[list[dict], dict]:
     """Training rows: approved subtasks whose parent episode is approved (parent design export).
 
     Returns the rows and the counts export prints: idle subtasks (never training rows, checked first),
-    flagged segments, and approved subtasks skipped because their episode is pending or rejected (eng D13).
+    flagged segments, and approved subtasks skipped because their episode is pending or rejected (eng D13). The rules
+    are checked again here, never read from the file's stored errors.
     """
+    refresh(doc)
     segs = {s.id: s for s in doc.segments}
     fps = doc.video.fps
     rows, skipped_parent, flagged, idle = [], [], [], []

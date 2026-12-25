@@ -1243,3 +1243,25 @@ def test_set_error_type_sets_each_value_clears_and_refuses_unknown_values_and_no
         edit(doc, "set_error_type", a, error_type="rewording")
     with pytest.raises(BlockedEdit, match="^Only subtasks have a VLM mistake$"):
         edit(doc, "set_error_type", by_start(doc, "episode", 0).id, error_type="none")
+
+
+def test_an_approved_step_never_loses_its_name():
+    doc = make_named = reviews.from_prediction(PredictionFile.model_validate({"video_id": "v", "model": "m", "version": "1", "segments": [
+        {"level": "episode", "start_frame": 0, "end_frame": 90, "text": "Fold"},
+        {"level": "subtask", "start_frame": 0, "end_frame": 90, "text": "Grasp"}]}), 90, 30.0, "v.m.json")
+    doc = reviews.apply_edit(doc, {"op": "set_status", "id": "s001", "status": "approved"}, "ann")
+    with pytest.raises(reviews.BlockedEdit, match="needs a name"):
+        reviews.apply_edit(doc, {"op": "set_text", "id": "s001", "text": "  "}, "ann")
+    with pytest.raises(reviews.BlockedEdit, match="Describe it first"):
+        reviews.apply_edit(make_named, {"op": "add", "level": "other", "start_frame": 0, "end_frame": 9, "text": "", "status": "approved"}, "ann")
+
+
+def test_export_checks_the_rules_again_instead_of_trusting_the_file():
+    doc = reviews.from_prediction(PredictionFile.model_validate({"video_id": "v", "model": "m", "version": "1", "segments": [
+        {"level": "episode", "start_frame": 0, "end_frame": 90, "text": "Fold"},
+        {"level": "subtask", "start_frame": 0, "end_frame": 60, "text": "Grasp"},
+        {"level": "subtask", "start_frame": 40, "end_frame": 90, "text": "Fold"}]}), 90, 30.0, "v.m.json")
+    for s in doc.segments:
+        s.review.status, s.validation_error = "approved", None  # a file edited by hand hides the overlap
+    rows, skipped = reviews.export_rows(doc)
+    assert rows == [] and sorted(skipped["flagged"]) == ["s001", "s002"]

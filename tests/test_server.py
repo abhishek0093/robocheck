@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from robocheck import cli, reviews
+from robocheck import cli, reviews, tasks
 from robocheck.accounts import SESSION_SECONDS, Accounts
 from robocheck.server import create_app
 
@@ -48,7 +48,7 @@ def env(tmp_path):
 
 
 def signed_in(env, user="ann"):
-    client = TestClient(env.app)
+    client = TestClient(env.app, base_url="http://127.0.0.1")
     r = client.post("/api/login", json={"username": user, "password": f"pw-{user}"})
     assert r.status_code == 200
     return client
@@ -67,12 +67,12 @@ def sub_id(body, start):
 # ---------------------------------------------------------------- sign-in
 
 def test_wrong_password_is_refused_with_the_screen_message(env):
-    r = TestClient(env.app).post("/api/login", json={"username": "ann", "password": "nope"})
+    r = TestClient(env.app, base_url="http://127.0.0.1").post("/api/login", json={"username": "ann", "password": "nope"})
     assert r.status_code == 401 and r.json()["detail"] == "Username or password is wrong"
 
 
 def test_api_needs_a_session_and_sessions_end_after_12_hours(env):
-    assert TestClient(env.app).get("/api/videos").status_code == 401
+    assert TestClient(env.app, base_url="http://127.0.0.1").get("/api/videos").status_code == 401
     client = signed_in(env)
     assert client.get("/api/me").json() == {"username": "ann"}
     env.clock.t += SESSION_SECONDS + 1
@@ -218,7 +218,7 @@ def test_a_reviews_file_that_is_not_text_blocks_only_its_video(env):
 def test_original_video_supports_byte_ranges_for_seeking(env):
     r = signed_in(env).get("/api/videos/v1/video", headers={"Range": "bytes=100-199"})
     assert r.status_code == 206 and r.headers["content-range"] == f"bytes 100-199/{256 * 40}"
-    assert TestClient(env.app).get("/api/videos/v1/video").status_code == 401
+    assert TestClient(env.app, base_url="http://127.0.0.1").get("/api/videos/v1/video").status_code == 401
 
 
 def test_packed_episode_serves_its_file_in_place_and_the_open_carries_its_start(env):
@@ -322,7 +322,7 @@ def test_a_no_op_edit_reports_changed_false(env):
 
 
 def test_an_internal_error_is_a_500_not_a_malformed_edit(env, monkeypatch):
-    client = TestClient(env.app, raise_server_exceptions=False)
+    client = TestClient(env.app, base_url="http://127.0.0.1", raise_server_exceptions=False)
     client.post("/api/login", json={"username": "ann", "password": "pw-ann"})
     body = opened(client)
 
@@ -469,7 +469,7 @@ def test_review_command_root_serves_another_data_folder_with_the_repo_web_app(en
     monkeypatch.setenv("REVIEW_PASSWORD", "secret")
     cli.cmd_review(SimpleNamespace(port=8000, root=env.root))
     assert Accounts(repo / "app.db").verify("lead", "secret")
-    client = TestClient(apps[0])
+    client = TestClient(apps[0], base_url="http://127.0.0.1")
     assert client.post("/api/login", json={"username": "lead", "password": "secret"}).status_code == 200
     assert [v["video_id"] for v in client.get("/api/videos").json()] == ["v1"]
     assert "robocheck" in client.get("/videos/v1").text
@@ -511,6 +511,92 @@ def test_password_update_ends_that_users_sessions_only(env):
 def test_unknown_api_paths_are_404_even_with_the_web_app_built(env):
     (env.root / "web" / "dist" / "assets").mkdir(parents=True)
     (env.root / "web" / "dist" / "index.html").write_text("<!doctype html><title>robocheck</title>")
-    client = TestClient(create_app(env.root, env.app.state.accounts))
+    client = TestClient(create_app(env.root, env.app.state.accounts), base_url="http://127.0.0.1")
     assert client.get("/api/nope").status_code == 404
     assert "robocheck" in client.get("/videos/v1").text
+
+
+# ---------------------------------------------------------------- drafts, the episode lock, the host check
+
+LEROBOT = {"dataset": "owner/set", "task": "Pack one shirt", "camera": "cam.top"}
+
+
+def lerobot_env(env, *sources):
+    """Episode 0 of a LeRobot task, with a draft from each source, whose one step is named after it."""
+    env.add_video("ep0", episode_index=0, **LEROBOT)
+    for source in sources:
+        (env.root / "predictions" / f"ep0.{source}.json").write_text(json.dumps(
+            {"video_id": "ep0", "model": source, "version": "1", "segments": [
+                {"level": "episode", "start_frame": 0, "end_frame": NUM_FRAMES, "text": "Pack one shirt"},
+                {"level": "subtask", "start_frame": 0, "end_frame": NUM_FRAMES, "text": f"by {source}"}]}))
+    tasks.add(env.root, "owner/set", "Pack one shirt", "cam.top", {0: "ep0"})
+    return signed_in(env)
+
+
+def step(body):
+    return next(s["text"] for s in body["doc"]["segments"] if s["level"] == "subtask")
+
+
+def test_an_episode_with_several_drafts_opens_the_first_and_can_start_from_another(env):
+    client = lerobot_env(env, "dataset", "claude")
+    body = opened(client, "ep0")
+    assert step(body) == "by claude" and [d["label"] for d in body["drafts"]] == ["Claude", "Dataset labels"]
+    other = client.get("/api/videos/ep0", params={"draft": "ep0.dataset.json"}).json()
+    assert step(other) == "by dataset"
+    saved = client.put("/api/videos/ep0", json={"doc": other["doc"], "base_revision": 0}).json()
+    assert saved["doc"]["prediction_set"]["file"] == "ep0.dataset.json"
+    assert step(opened(client, "ep0")) == "by dataset"  # the saved review opens, whichever draft would be first
+    r = client.get("/api/videos/ep0", params={"draft": "../app.db"})
+    assert r.status_code == 409 and "is not a draft of this episode" in r.json()["detail"]["message"]
+
+
+def test_a_lerobot_episode_without_labels_opens_with_its_episode_ready_for_steps(env):
+    client = lerobot_env(env)
+    body = opened(client, "ep0")
+    assert [(s["level"], s["end_frame"], s["text"]) for s in body["doc"]["segments"]] == [("episode", NUM_FRAMES, "Pack one shirt")]
+    assert body["doc"]["prediction_set"] is None and body["locked"]
+
+
+def test_the_lock_holds_on_edit_and_on_save(env):
+    client = lerobot_env(env, "claude")
+    doc = opened(client, "ep0")["doc"]
+    r = client.post("/api/videos/ep0/apply", json={"doc": doc, "edit": {"op": "set_text", "id": "e001", "text": "x"}})
+    assert r.status_code == 422 and "Set by the dataset" in r.json()["detail"]
+    doc["segments"][0]["text"] = "x"
+    r = client.put("/api/videos/ep0", json={"doc": doc, "base_revision": 0})
+    assert r.status_code == 422 and "set by the dataset" in r.json()["detail"]
+    assert not (env.root / "reviews" / "ep0.json").exists()
+
+
+def test_a_draft_that_belongs_to_another_episode_is_refused_when_opened(env):
+    (env.root / "predictions" / "v1.m.json").write_text(json.dumps({**PRED, "video_id": "v2"}))
+    r = signed_in(env).get("/api/videos/v1")
+    assert r.status_code == 409 and "holds labels for v2" in r.json()["detail"]["message"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["prediction_set"].update(file="../../app.db"),
+    lambda d: d["segments"].append(d["segments"][0]),
+])
+def test_a_document_with_a_path_for_a_draft_or_a_repeated_id_is_refused(env, change):
+    client = signed_in(env)
+    doc = opened(client)["doc"]
+    change(doc)
+    assert client.put("/api/videos/v1", json={"doc": doc, "base_revision": 0}).status_code == 422
+
+
+def test_only_this_machines_names_are_answered(env):
+    assert TestClient(env.app, base_url="http://evil.example").get("/api/me").status_code == 400
+    assert TestClient(env.app, base_url="http://localhost:8000").get("/api/me").status_code == 200
+
+
+def test_the_list_carries_each_reviews_status(env):
+    client = lerobot_env(env, "claude")
+    status = lambda: next(v["status"] for v in client.get("/api/videos").json() if v["video_id"] == "ep0")
+    assert status() == "not-started"
+    doc = opened(client, "ep0")["doc"]
+    doc = client.put("/api/videos/ep0", json={"doc": doc, "base_revision": 0}).json()["doc"]
+    assert status() == "in-progress"
+    doc = client.post("/api/videos/ep0/apply", json={"doc": doc, "edit": {"op": "set_status", "id": "s001", "status": "approved"}}).json()["doc"]
+    client.put("/api/videos/ep0", json={"doc": doc, "base_revision": 1})
+    assert status() == "reviewed"

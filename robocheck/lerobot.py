@@ -204,6 +204,47 @@ def sample_labelled(root: Path, dataset_dir: Path, info: dict, fetch: Callable[[
                     "codebase_version": info.get("codebase_version"), "walk": walk, "coverage": coverage}
 
 
+def task_sample(root: Path, dataset_dir: Path, info: dict, fetch: Callable[[str], Path], camera: str, task: str,
+                episodes: list[int] | None, size: int, unlabelled: int, seed: int, skip: set[int] = frozenset()
+                ) -> tuple[list[tuple[str, EpisodeRecord, list[tuple[str, float]]]], list[str]]:
+    """Episodes of one task to review: exactly `episodes` if given, else a seeded draw of `size` with subtask labels and
+    `unlabelled` without, leaving out `skip` (those imported before). Returns them as (video_id, record, subtask starts)
+    and a line per drawn episode that can't be reviewed; a chosen one that can't be is a ValueError."""
+    dataset_dir, name = checked_dataset(root, dataset_dir, info, camera)
+    rows = {row["episode_index"]: row for row in episode_rows(dataset_dir) if list(row["tasks"]) == [task]}
+    if not rows:
+        found = sorted({t for row in episode_rows(dataset_dir) for t in row["tasks"]})
+        raise ValueError(f"no episode of {name} has the task {task!r}; it has:\n" + "\n".join(f"  {t}" for t in found))
+    if episodes is not None and (wrong := sorted(set(episodes) - set(rows))):
+        raise ValueError(f"episodes {wrong} are not episodes of the task {task!r} in {name}")
+    order = sorted(set(episodes)) if episodes is not None else sorted(set(rows) - skip)
+    if episodes is None:
+        random.Random(seed).shuffle(order)
+    labels: dict[str, dict[int, list]] = {}  # data file -> episode -> starts
+    out, refused, checked, left = [], [], {}, {True: size, False: unlabelled}
+    for index in order:
+        if episodes is None and not any(left.values()):
+            break
+        row = rows[index]
+        data = info["data_path"].format(chunk_index=row["data/chunk_index"], file_index=row["data/file_index"])
+        if data not in labels:
+            labels[data] = subtask_starts(fetch(data))
+        starts = labels[data].get(index, [])
+        if episodes is None and not left[bool(starts)]:
+            continue
+        fetch(video_file(dataset_dir, info, row, camera).relative_to(dataset_dir).as_posix())
+        try:
+            record = episode_record(root, dataset_dir, name, info, row, camera, checked)
+        except ValueError as err:
+            if episodes is not None:
+                raise ValueError(f"episode {index}: {err}") from err
+            refused.append(f"episode {index}: {err}")
+            continue
+        left[bool(starts)] -= 1
+        out.append((video_id(name, index, camera), record, starts))
+    return out, refused
+
+
 def hub_source(repo_id: str, revision: str, local_dir: Path) -> tuple[Callable[[str], Path], str]:
     """Fetch files of a Hub dataset at one commit into local_dir (each file once; a re-run reuses what is there), and
     that commit's sha, so the sample can be drawn again exactly."""

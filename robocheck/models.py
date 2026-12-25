@@ -134,9 +134,15 @@ class VideoInfo(BaseModel):
 
 
 class PredictionSet(BaseModel):
-    file: str
+    file: str  # the draft's file name (tasks.Draft.file), never a path: the page sends it back on save
     model: str
     version: str
+
+    @model_validator(mode="after")
+    def _file_is_a_name(self):
+        if not self.file or "/" in self.file or "\\" in self.file or self.file.startswith("."):
+            raise ValueError(f"prediction_set file {self.file!r} must be a file name, not a path")
+        return self
 
 
 class ReviewFile(BaseModel):
@@ -146,6 +152,13 @@ class ReviewFile(BaseModel):
     saved_at: str | None = None
     saved_by: str | None = None
     segments: list[Segment]
+
+    @model_validator(mode="after")
+    def _ids_unique(self):
+        ids = [s.id for s in self.segments]
+        if repeated := sorted({i for i in ids if ids.count(i) > 1 or not i.strip()}):
+            raise ValueError(f"every segment needs its own id; repeated or empty: {repeated}")
+        return self
 
 
 def live(segments: list[Segment]) -> list[Segment]:
