@@ -15,8 +15,9 @@
     python -m robocheck.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
     python -m robocheck.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
 
-review, import-lerobot, import-labels, audit, frames, export, train, prelabel and report take --root DIR to use another data folder; train and report take
---taxonomy FILE, the label list. train and prelabel need the ML dependencies (make install-ml); report needs only numpy.
+Those that read the data folder take --root DIR to use another one. import-labels, export and update take --task NAME for
+one task of a dataset. train and report take --taxonomy FILE, a label list written by hand. update, use-model, train and
+prelabel need the ML dependencies (make install-ml); report needs only numpy.
 """
 import argparse
 import getpass
@@ -699,7 +700,7 @@ def main() -> int:
     a.set_defaults(func=cmd_audit)
     al = sub.add_parser("apply-labels", help="write reviewed labels into a new folder in the dataset's own layout")
     al.add_argument("dataset_dir", type=Path, help="the downloaded dataset folder, such as downloads/owner/name")
-    al.add_argument("sidecar", type=Path, help="the reviewed labels audit wrote, audits/<owner>__<name>.labels.parquet")
+    al.add_argument("sidecar", type=Path, help="the label file export --task or audit wrote (.labels.parquet)")
     al.add_argument("--out", type=Path, required=True, help="a new or empty folder; videos and meta are linked, not copied")
     al.set_defaults(func=cmd_apply_labels)
     f = sub.add_parser("frames", parents=[data_root], help="check each episode record against its video file again")

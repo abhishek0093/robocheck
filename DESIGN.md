@@ -218,6 +218,10 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - hovering a block in the lanes or the zoom strip shows "Subtask 1.2.3 · description", the description cut at 80 characters, "Rejected:" or "Deleted:" in front when it is
   - while the New subtask panel is open, it takes the place of the lanes, the legend and the zoom strip
 - **Header:** wordmark, video picker, progress counts, then the error count ("⚠ Errors n", amber, jumps to the next flagged segment), then unsaved count and Save on the right.
+- **Overview link and run line:** after the counts, an underlined "Overview" link on episodes of an imported task; beside it, while a model update runs or has ended unseen, one line of its state ("Reading video 3 of 12"), also a link.
+- **Demo:** the demo shows "Demo: 4 label mistakes to find" in `ink-2` where Sign out is.
+- **Draft source line:** above the outline, ✦ and "Draft: Model 2" (or "Dataset labels, written by a machine"), with Change until the first edit.
+- **Overview page:** covers the review, which stays loaded and inert underneath. One left-aligned column: title and count, the one primary button (Update model) with its cost or the reason it is off beside it, then Model scores, What was wrong in the dataset's labels, and Step names as plain tables. No charts, no cards. Verdicts are words, never colour alone.
 - **Video picker rows:** episode, then status word, then "subtasks n/m". A fully decided episode shows ✓ before "Reviewed". An episode a model drafted shows ✦ in `ink-2` before its status word until then (accessible name "Model draft to review"); ✦ is a marker, not a status, so it takes no status colour.
 - **Spacing:** a 4px base. Use 16px panel padding, 24px between editor sections and 8px between related controls.
 
@@ -367,6 +371,9 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 
 | Date | Decision | Rationale |
 |------|----------|-----------|
+| 2026-12-25 | Overview page with the Update model button, one per task, opened from the header; tables only | The app's point is that the model learns from the fixes; a rough overview of the label mistakes is enough (founder, 2026-12-25) |
+| 2026-12-25 | LeRobot episodes are locked; Next episode ⇧J; a draft source line that can be switched until the first edit | The dataset fixes an episode's bounds and task; a task is reviewed in one sitting; the reviewer must know whose labels they start from (autoplan 2026-12-25) |
+| 2026-12-25 | The demo has no sign-in and says it trains nothing | A visitor should be fixing a label within a minute (founder, 2026-12-25) |
 | 2026-12-22 | Name list on a subtask's name box and the New subtask panel's field: this episode's names, then the task's, most used first; opens on E or a click; manual highlight; two-step Esc; a "New name" notice | One spelling per step across audits, training data and sidecars (eng D24/D25; design review 2026-12-22 D28-D33, founder) |
 | 2026-12-22 | Label mistake line and Change list on every subtask (T); left-out import labels as outline rows | Each change to a dataset's labels needs an error type for the audit, and labels the import could not show must stay visible (design review 2026-12-18 DR5, DR10, DR11) |
 | 2026-10-09 | Initial design system created | /design-consultation from the review-screen design and eng reviews, design knowledge (research declined), and one independent Claude-subagent proposal (Codex unavailable) |

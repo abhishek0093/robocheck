@@ -1,7 +1,8 @@
 # Usage: install, review, export and the model commands
 
-How to install robocheck, import a LeRobot dataset's episodes, review them in the app, export training data, and
-train, prelabel and score with the model.
+How to install robocheck, import one task of a LeRobot dataset, review it, let a model learn from the reviews, and
+write the reviewed labels back. To look at the review app first, without any of this: `make demo` (synthetic episodes,
+no account), or the released demo in the [README](../README.md#try-the-demo).
 
 ## Install
 
@@ -14,6 +15,53 @@ make install            # Python dependencies, then builds the web app (web/dist
 
 ffmpeg (installed in the env above) checks each episode's timing (`make import`, `make frames`) and runs the browser
 tests and the model commands.
+
+## One task, from import to write-back
+
+```bash
+make import-labels ARGS="OWNER/NAME --camera observation.images.top --task 'TASK NAME'"
+make review                                         # fix the labels, then Overview > Update model
+make export ARGS="OWNER/NAME --task 'TASK NAME'"    # finished reviews -> exports/<key>.labels.parquet
+make apply-labels ARGS="downloads/OWNER/NAME exports/KEY.labels.parquet --out downloads/OWNER/NAME-reviewed"
+```
+
+`import-labels --task` draws 16 labelled episodes of that task (`--sample N` for another number, `--episodes 3 7 12` for
+exact ones) and downloads only their files. Run it again to add more; episodes already there stay as they are.
+
+- `--unlabelled N` also draws N episodes of the task that have no labels, for the model to draft.
+- `--labels-by people` says that people wrote the dataset's labels (the default is `machine`). The model then never
+  replaces those labels as the draft, and step names that differ only in colour, size or position are learned as one.
+- A wrong camera or task name is answered with the dataset's own list.
+
+## The learning loop
+
+**Update model** on a task's Overview page (or `make update ARGS="OWNER/NAME --task 'TASK NAME'"`) runs these steps in
+its own process, so you can go on reviewing, and closing the app does not end it. One run at a time.
+
+1. **Read video.** V-JEPA 2.1 features of every finished episode, kept in `features/`, so each episode is read once.
+   The first run downloads the video model: 5.2 GB, checked against its SHA-256 before use.
+2. **Train** on the finished reviews, except the test episodes. It needs `make install-ml`, and at least 4 finished
+   episodes, 2 of them not for testing.
+3. **Score** the new model and every kept one on the finished test episodes.
+4. **Draft** up to 20 episodes that have no saved review. The next update, or **Use this model**, drafts 20 more.
+
+The rules:
+
+- **Finished** means every step is decided, at least one is approved, and the episode itself is not rejected.
+- **Every fourth imported episode is a test episode.** It scores models, never trains them and never opens on a model's
+  draft.
+- **The score is segment F1:** a step counts when its name is right and it overlaps the reviewed step by at least half.
+- **Better** means at least 1 point higher on average and on three quarters of the test episodes; **worse** is the
+  opposite; anything else is too close to call. Under 4 test episodes the page says it can't judge yet. The first model
+  is compared with the dataset's labels. A model that is worse is kept but not used; you can switch with **Use this
+  model**.
+- Reviews that start from a draft can lean towards that draft, and so can a score measured on them.
+- **Step names** are collected in `names/<key>.json` from your reviews. A run only adds names. To teach the model that two texts
+  are one step, edit the file: `{"pick up food": ["pick up food", "grab the food"]}`.
+- A run that is stopped or fails changes nothing; its log is `models/<key>/log.txt`.
+
+`make use-model ARGS="model.pt"` adds a model file someone shared (their `models/<key>/<n>/model.pt`). It is read as
+plain data, never as code, and refused unless it fits a task you imported.
 
 ## The data folder
 
@@ -37,6 +85,8 @@ whose file was not downloaded are left out and counted.
 | `episodes/<video_id>.json` | One record per episode: which frames of which file, its fps and task ([episode record](data-formats.md#episode-record)) |
 | `predictions/<video_id>.<model>.json` | Optional: labels to review, one file per episode ([label format](data-formats.md#label-format)) |
 | `reviews/<video_id>.json` | Saved reviews, written by the app |
+| `tasks/<key>.json`, `names/<key>.json` | One imported task: its episodes, and the step names its models learn ([format](data-formats.md#task-and-names-files)) |
+| `models/<key>/<n>/` | Each kept model, its test labels and its drafts |
 
 ### Check a dataset's own subtask labels
 
@@ -57,6 +107,8 @@ make import-labels ARGS="OWNER/NAME --camera observation.images.head"   # --samp
   revision draw the same episodes.
 - `--revision` takes a branch, tag or commit; the import records the commit it resolved to, so the audit names the
   exact labels it checked. A folder you downloaded yourself works too: pass its path instead of `OWNER/NAME`.
+- This draw, across a dataset's tasks, is for an audit. With `--task` the import serves the learning loop
+  ([above](#one-task-from-import-to-write-back)).
 - It refuses to set up an episode that already has another prediction file (the app opens one per episode), and never
   replaces the prediction file of an episode with a saved review. A failed download stops it with the file named;
   run it again to resume.
@@ -90,15 +142,20 @@ make audit ARGS="OWNER/NAME --spot-checked 5 --disagreements 0"
 
 ### Write the reviewed labels back
 
-`make audit` also writes the reviewed labels beside the page, `audits/<owner>__<name>.labels.parquet` (the
-[sidecar](data-formats.md#sidecar)). To put them into the dataset itself:
+`make export ARGS="OWNER/NAME --task 'TASK NAME'"` writes a task's finished reviews as one label file, the
+[sidecar](data-formats.md#sidecar); `make audit` writes the same kind of file beside its page. An episode with a
+stretch that has no step, or an idle one, is left out by name: LeRobot's format can't hold it. To put the labels into
+the dataset itself:
 
 ```bash
 make apply-labels ARGS="downloads/OWNER/NAME audits/OWNER__NAME.labels.parquet --out downloads/OWNER/NAME-reviewed"
 ```
 
 It writes a new folder in the dataset's own layout (inside `downloads/`, so it stays out of git): rewritten data
-files for the reviewed episodes, everything else linked to the download. Load the folder with LeRobot's dataset loader before offering it to the dataset's owner.
+files for the reviewed episodes, everything else linked to the download. Before the folder gets its name, every other
+column and row is compared with the original, and if LeRobot is installed in the same Python environment, its own loader
+reads both and the first, middle and last frames are compared, video included. Without LeRobot, or when the download
+lacks files it needs, the command says that this check was skipped. A copy that fails a check never gets its name.
 
 ### Stills for the spot check and the gallery
 
@@ -142,7 +199,10 @@ make export             # approved subtasks under approved episodes -> exports/<
 A review saved for another frame count or fps than its episode record now gives is not exported and stops
 `make train`: run `make frames`, then fix whichever file is wrong.
 
-## Train, prelabel and score
+## Train, prelabel and score with your own step list
+
+For labels that did not come from `make import-labels`. For an imported task use the [learning loop](#the-learning-loop);
+these commands neither read nor change its models.
 
 The model learns a fixed list of steps for one task, written as a taxonomy file
 ([taxonomy format](data-formats.md#taxonomy-file)).
@@ -159,8 +219,8 @@ The model learns a fixed list of steps for one task, written as a taxonomy file
 - The first `make train` or `make prelabel` also has torch.hub fetch and run the
   [facebookresearch/vjepa2](https://github.com/facebookresearch/vjepa2) code at the commit pinned in
   `robocheck/features.py` (`trust_repo=True`). The checkpoint (`vjepa2_1_vitl_dist_vitG_384.pt`, SHA-256
-  `7ea9b7cb4a75d10644a8a8d42cff9e177b10dca8f02173f0eaf2b0bed82838c6`) is loaded with `weights_only=True`; nothing
-  checks its hash for you. Set `TORCH_HOME` to choose where both are cached.
+  `7ea9b7cb4a75d10644a8a8d42cff9e177b10dca8f02173f0eaf2b0bed82838c6`) is checked against that hash when it
+  is downloaded and loaded with `weights_only=True`. Set `TORCH_HOME` to choose where both are cached.
 - `make train` prints the approved steps it skipped because their text is not on the list; split or rename them in
   the app, or add an alias.
 
@@ -169,6 +229,8 @@ The model learns a fixed list of steps for one task, written as a taxonomy file
 ```bash
 make test         # pytest and Vitest
 make test-e2e     # Playwright browser tests on a synthetic clip (needs ffmpeg and make install)
+make demo         # the demo, from the clone
+make demo-wheel   # dist/robocheck-<version>-py3-none-any.whl: the demo with the web app and clips inside (needs uv)
 ```
 
 Every `make` target runs in the `robocheck` conda env: `make test CONDA_ENV=other` picks another env, and

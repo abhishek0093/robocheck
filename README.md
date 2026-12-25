@@ -1,38 +1,58 @@
 # robocheck: review and fix subtask labels in LeRobot robot datasets
 
-**robocheck is an open-source tool for checking the subtask labels in LeRobot robot-learning datasets.** Subtask labels say which step of the task each stretch of an episode shows, and robot policies now train on them. Many datasets get these labels from a vision-language model that nobody checks. robocheck shows each episode with its labels in a local web app, where a person approves, rejects or fixes every subtask, and exports the approved ones as training rows.
+**robocheck is an open-source tool for checking the subtask labels in LeRobot robot-learning datasets.** Subtask labels say which step of the task each stretch of an episode shows, and robot policies now train on them. Many datasets get these labels from a vision-language model that nobody checks. robocheck shows each episode with its labels in a local web app, where a person approves, rejects or fixes every subtask, and a model learns from those fixes to draft the next episodes.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](requirements.txt)
 
-> **Status: early.** The review app, export and the model commands are working code carried over from [roboreview](https://github.com/abhishek0093/roboreview). The LeRobot import, which loads a dataset's episodes and their subtask labels, is being built. Until it lands, the app reads a local data folder you prepare ([Usage](docs/usage.md)).
+## Try the demo
+
+Three short synthetic episodes with 4 label mistakes to find and fix. It needs [uv](https://docs.astral.sh/uv/) and nothing else: no account, no dataset, no GPU. It shows the review app; it does not train a model.
+
+```bash
+uvx --python 3.13 --from https://github.com/abhishek0093/robocheck/releases/download/v0.3.0/robocheck-0.3.0-py3-none-any.whl robocheck-demo
+```
 
 ## What it does
 
-| Step | What happens | Status |
-|---|---|---|
-| Import | Read a LeRobot dataset's episodes and subtask labels in place, without copying or transcoding video | In progress |
-| Review | A web app on 127.0.0.1: walk the subtasks by keyboard; approve, reject, re-time, rename, add, split, merge or delete them. The original label stays next to every fix | Works |
-| Export | `make export`: approved subtasks as JSONL training rows | Works |
-| Report | `make report`: score a model's labels against the review and count what the reviewer changed | Works; error rates for imported labels are in progress |
-| Model | `make train` learns from approved reviews (frozen V-JEPA 2.1 features, a small temporal network, Viterbi decoding); `make prelabel` labels more episodes for review | Works on the local data folder; moving to LeRobot episodes |
+| Step | What happens |
+|---|---|
+| Import | `make import-labels` downloads a sample of one task's episodes from the Hugging Face Hub with the subtask labels the dataset has. Video is read in place, never copied or transcoded |
+| Review | A local web app: walk the steps by keyboard; approve, reject, re-time, rename, add, split, merge or delete them. The original label stays next to every fix |
+| Learn | The **Update model** button trains a small model on your finished reviews (frozen V-JEPA 2.1 features, a temporal network, Viterbi decoding), scores it on episodes kept for testing, and drafts the episodes you have not reviewed. A model that does worse is not used |
+| Overview | One page per task: what was wrong in the labels the dataset came with, how many fixes each draft needed, and the score of every model |
+| Write back | `make export` and `make apply-labels` put the reviewed labels into a new folder in the dataset's own layout, checked against the original and with LeRobot's own loader when it is installed |
 
-## Labels
+## Use it on your dataset
 
-A LeRobot dataset holds episodes: one recording each, named by its task (for example "put the cup in the sink"). The dataset fixes each episode's start, end and task, so robocheck checks the **subtasks** inside an episode (until the LeRobot import lands, the app still has roboreview's cycle and episode editing): each one has a start frame, an end frame and a plain description. Frames are 0-based integers within the episode, in half-open ranges `[start_frame, end_frame)`.
-
-## Quick start
+It works with LeRobot v3 datasets that keep subtask labels in the `language_persistent` column.
 
 ```bash
 git clone https://github.com/abhishek0093/robocheck.git && cd robocheck
 conda create -n robocheck -c conda-forge python=3.13 nodejs ffmpeg   # once
 make install            # Python dependencies and the web app
-make test               # pytest and Vitest
 cp .env.example .env    # then set REVIEW_USERNAME and REVIEW_PASSWORD (letters and digits)
+make import-labels ARGS="OWNER/NAME --camera observation.images.top --task 'TASK NAME'"   # 16 episodes
 make review             # the review app on http://127.0.0.1:8000
 ```
 
-The app lists the episodes in its data folder. Download a LeRobot v3 dataset into `downloads/` and import one camera's episodes with `make import`, which checks each episode's frames in its video file and writes one record per episode to `episodes/` ([Usage](docs/usage.md#the-data-folder)). How to review, key by key: [reviewer guide](docs/reviewer-guide.md).
+A wrong camera or task name is answered with the dataset's own list. How to review, key by key: [reviewer guide](docs/reviewer-guide.md).
+
+### Train your first model
+
+```bash
+make install-ml         # torch, timm, einops
+```
+
+Review 4 episodes, open **Overview** and press **Update model**. The first press also downloads the V-JEPA 2.1 video model (5.2 GB, once), and reading video takes about three quarters of its length on an Apple M1 Pro; the page shows the cost before you press. Once 4 test episodes are reviewed (every fourth episode is one), it also says whether a new model is better than the last. The rules it follows: [the learning loop](docs/usage.md#the-learning-loop).
+
+### Use a shared model
+
+`make use-model ARGS="model.pt"` adds a model someone trained on the same dataset, task and camera, and drafts your unreviewed episodes with it.
+
+## Labels
+
+A LeRobot dataset holds episodes: one recording each, named by its task (for example "put the cup in the sink"). The dataset fixes each episode's start, end and task, so in robocheck you edit only the **subtasks** inside it: each has a start frame, an end frame and a plain description. Frames are 0-based integers within the episode, in half-open ranges `[start_frame, end_frame)`.
 
 ## Prior work: roboreview
 
@@ -47,19 +67,22 @@ An open-source tool that lets a person check, fix and export the subtask labels 
 A span of an episode with a description of the step it shows, such as "grasp the cup" from frame 120 to frame 210. Policies and reward models that learn task progress use these labels as training input.
 
 **Does robocheck change my dataset?**
-No. It reads the dataset's video files in place and never copies or transcodes them. Reviews are separate JSON files.
+No. It reads the dataset's files in place, and reviews are separate JSON files. `make apply-labels` writes the reviewed labels into a new folder; videos there are links to your download.
+
+**How good is the model?**
+On the Armnet benchmark, with 16 labelled episodes per task and the top camera alone, it scores 71.7 segment F1, against 75.4 for Macrodata's model and 47.2 for the Terra vision-language model, which both read more cameras and signals ([benchmark](docs/benchmark.md)). On your data, the Overview tells you.
 
 **Can I review my own model's labels?**
 Yes. Write one JSON file per video with each segment's level, start and end frame, text and optional confidence ([label format](docs/data-formats.md#label-format)). The review app, export and `make report` work with it.
 
 **Do I need a GPU?**
-Not for reviewing. The model commands were developed on an Apple M1 Pro (Apple MPS); without MPS they use CUDA or the CPU.
+Not for reviewing. Model updates were developed on an Apple M1 Pro (Apple MPS); without MPS they use CUDA or the CPU.
 
 ## Documentation
 
-- [Usage](docs/usage.md): install, the data folder, review, export, the model commands, development.
+- [Usage](docs/usage.md): install, import, review, the learning loop, export and write-back, development.
 - [Reviewer guide](docs/reviewer-guide.md): every review task in the app, step by step, and every key.
-- [Data formats](docs/data-formats.md): prediction files, reviews files, export rows, taxonomy files and report output.
+- [Data formats](docs/data-formats.md): episode records, labels, reviews, tasks, step names, models and exports.
 - [Armnet benchmark](docs/benchmark.md): the model against Macrodata's model and the Terra VLM, from the top camera alone.
 - [AGENTS.md](AGENTS.md): code layout and conventions for coding agents. [DESIGN.md](DESIGN.md): the review app's design system.
 
