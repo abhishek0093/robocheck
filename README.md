@@ -52,7 +52,11 @@ Review 4 episodes, open **Overview** and press **Update model**. The first press
 
 ## Results so far
 
-We reviewed one task from each of two datasets. This is what was wrong in the labels they came with:
+robocheck is an early release.
+
+**The model on a public benchmark.** On the [Armnet subtask benchmark](docs/benchmark.md), 16 labelled episodes per task and the top camera alone are enough for a segment F1 of **71.7**. The Terra vision-language model, used without training, gets 47.2, and Macrodata's own model 75.4; both also read the wrist cameras and robot signals.
+
+**Mistakes found in published labels.** We reviewed one task from each of two datasets. This is what was wrong in the labels they came with:
 
 | | [HIW-500](https://huggingface.co/datasets/BitRobot/HIW-500-LeRobot), "restocking fridge" | [FineART](https://huggingface.co/datasets/lerobot/FineART), "Pick & Place hat" |
 |---|---|---|
@@ -66,7 +70,16 @@ We reviewed one task from each of two datasets. This is what was wrong in the la
 
 A label can have more than one mistake. One person did the reviews, starting from drafts (for HIW-500 mostly written by Claude, for FineART the dataset's labels) and not from a blank page. For FineART we also shortened names such as "right black cap" to "black cap"; those are not counted as mistakes. For HIW-500 we used only recordings whose converted length matches the original within 0.25 s.
 
-The models trained on these reviews are early. They learned from 17 and 12 episodes and do not yet match the datasets' own labels, so use their drafts as a starting point for review. **Update model** trains again as you review more, and the Overview shows whether it helped.
+**Two models to start from**, trained on these reviews: [HIW-500 "restocking fridge"](https://huggingface.co/abhishek072/robocheck-hiw-500-restocking-fridge) (17 episodes) and [FineART "Pick & Place hat"](https://huggingface.co/abhishek072/robocheck-fineart-pick-place-hat) (12 episodes). They are first versions and do not yet match the datasets' own labels; their scores are on their pages. Add one with [`make use-model`](#use-a-shared-model), review its drafts, and press **Update model** to train it on your fixes.
+
+## Next steps
+
+- Connect to Hugging Face from the app: pick a dataset and see its episodes and labels there, without the import command.
+- Stream video straight from the Hub, so that reviewing needs no download first.
+- A key that replays the selected subtask from its beginning at any moment (today Space does so once the subtask has played to its end).
+- More reviewed episodes and tasks for the shared models.
+
+Ideas and problems are welcome in the [issues](https://github.com/abhishek0093/robocheck/issues).
 
 ## Labels
 
