@@ -52,23 +52,21 @@ Review 4 episodes, open **Overview** and press **Update model**. The first press
 
 ## Results so far
 
-One task of [HIW-500](https://huggingface.co/datasets/BitRobot/HIW-500-LeRobot), "restocking fridge": 17 episodes from a humanoid robot's head camera, reviewed by one person. The dataset's own labels are machine-written.
+We reviewed one task from each of two datasets. This is what was wrong in the labels they came with:
 
-**What was wrong in the dataset's 132 labels:** 93 had an edge off by more than 1 s, 12 had the wrong name, 15 described a step that never happened, and 13 steps were missing. A label can have more than one mistake.
+| | [HIW-500](https://huggingface.co/datasets/BitRobot/HIW-500-LeRobot), "restocking fridge" | [FineART](https://huggingface.co/datasets/lerobot/FineART), "Pick & Place hat" |
+|---|---|---|
+| Labels written by | a machine | people |
+| Episodes reviewed | 22 | 16 |
+| Labels in them | 163 | 104 |
+| An edge off by more than 1 s | 117 | 11 |
+| Wrong name | 21 | 2 |
+| A step that never happened | 19 | 4 |
+| A missing step | 14 | 0 |
 
-**How close each set of labels is to the review** (segment F1: right name, and at least half overlap):
+A label can have more than one mistake. One person did the reviews, starting from drafts and not from a blank page. For FineART we also shortened names such as "right black cap" to "black cap"; those are not counted as mistakes. For HIW-500 we used only recordings whose converted length matches the original within 0.25 s.
 
-| Labels | Segment F1 |
-|---|---|
-| Dataset's own | 73.6 |
-| robocheck's model, trained on 12 reviewed episodes | 56.9 |
-| robocheck's model, 8 episodes | 56.3 |
-| robocheck's model, 4 episodes | 46.9 |
-| The usual order of steps, without looking at the video | 39.4 |
-
-Here the model does **not** beat the labels the dataset came with yet. It learns from the video, but this few episodes of a long household task are not enough; on the shorter tasks of the [Armnet benchmark](docs/benchmark.md) 16 per task were. The model's scores are the mean of 3 seeds over 4 folds, always on episodes it was not trained on.
-
-Two limits. 16 of the 17 reviews started from drafts written by Claude, which needed 2.3 fixes per episode, so the reviews may lean towards those drafts. And only recordings whose converted length matches the original within 0.25 s were used: 49 of the 75 we checked for this task.
+The models trained on these reviews are early. They learned from 17 and 12 episodes and do not yet match the datasets' own labels, so use their drafts as a starting point for review. **Update model** trains again as you review more, and the Overview shows whether it helped.
 
 ## Labels
 
