@@ -4,11 +4,9 @@ Guide for coding agents working in this repository. People should start with [RE
 
 ## What this is
 
-robocheck is an open-source tool for checking the subtask labels in [LeRobot](https://github.com/huggingface/lerobot) robot-learning datasets. Many of these labels are written by a vision-language model and never checked. A person approves, rejects or fixes each subtask in a local web app, approved subtasks export as JSONL training rows, `report` scores a set of labels against the review, and `train`/`prelabel` learn from approved reviews to label more episodes. It began as a copy of [roboreview](https://github.com/abhishek0093/roboreview), the same pipeline for egocentric factory video, whose history it keeps. The egocentric download, clips, example and released model stay in roboreview.
+robocheck is an open-source tool for checking the subtask labels in [LeRobot](https://github.com/huggingface/lerobot) robot-learning datasets. Many of these labels are written by a vision-language model and never checked. A person approves, rejects or fixes each subtask in a local web app, and a model learns from the finished reviews (the Update model button) to draft more episodes. Reviewed labels can be written back into the dataset's layout. It began as a copy of [roboreview](https://github.com/abhishek0093/roboreview), the same pipeline for egocentric factory video, whose history it keeps. The egocentric download, clips, example and released model stay in roboreview.
 
-Status: the LeRobot import is not built yet. Until it lands, the app reads a local data folder (layout below).
-
-Labels: a LeRobot dataset holds **episodes**, one recording each, named by its task. The dataset fixes an episode's bounds and task, so once the import lands reviewers edit only the **subtasks** inside it (one step each, variable length). That lock isn't built yet: `reviews.apply_edit` still allows cycle and episode edits. The backend's hierarchy also has **cycle** and **other** levels from roboreview; LeRobot episodes don't use them. Frames are 0-based integers within the episode (LeRobot's `frame_index`), in half-open ranges `[start_frame, end_frame)`. Each dataset's fps comes from its metadata; `video.check_timing` and `features.py` still assume 30 fps. Today's data folder holds one episode per video file, starting at t=0. LeRobot v3 packs many episodes into one file, so the import must add each episode's start time where frames map to time (`web/src/frames.ts`, `features.py`). Never call segments "chunks" (that collides with robot-policy action chunks), and never fix a subtask's length.
+Labels: a LeRobot dataset holds **episodes**, one recording each, named by its task. The dataset fixes an episode's bounds and task, so reviewers edit only the **subtasks** inside it (one step each, variable length); `reviews.apply_edit` refuses the rest. The backend's hierarchy also has **cycle** and **other** levels from roboreview; LeRobot episodes don't use them. Frames are 0-based integers within the episode (LeRobot's `frame_index`), in half-open ranges `[start_frame, end_frame)`. Each episode's fps comes from its dataset. LeRobot v3 packs many episodes into one file, so an episode record has a `start_frame`, added wherever frames map to time (`web/src/frames.ts`, `features.py`). Never call segments "chunks" (that collides with robot-policy action chunks), and never fix a subtask's length.
 
 ## Layout
 
@@ -16,19 +14,27 @@ Labels: a LeRobot dataset holds **episodes**, one recording each, named by its t
   - `models.py`: pydantic schemas for prediction files and reviews files.
   - `reviews.py`: hierarchy rules, edits, review view and export. The one implementation the server, save and export share.
   - `server.py`: the review API and the built web app, on 127.0.0.1 only.
-  - `cli.py`: `review`, `import-lerobot`, `frames`, `export`, `add-user`, `train`, `prelabel`, `report`.
-  - `lerobot.py`: the LeRobot v3 import (one record per episode of one camera) and labels given in seconds.
+  - `cli.py`: `review`, `import-lerobot`, `import-labels`, `audit`, `apply-labels`, `frames`, `export`, `update`, `use-model`, `add-user`, `train`, `prelabel`, `report`.
+  - The learning loop: `tasks.py` (one imported task: its episodes, every fourth for testing, and the drafts an episode can start from), `names.py` (the step names its models learn), `overview.py` (comparing labels with reviews: mistakes, segment F1, the better/worse verdict, the Overview page's data; numpy only), `learn.py` (one run at a time in its own process, holding a file lock: read video, train, score, draft).
+  - `demo.py`: the demo's synthetic clips and labels; `make demo`, and `robocheck-demo` in the released wheel (`pyproject.toml` is only for that wheel).
+  - `audit.py`: the audit page: error types per drawn episode from its review, figures with episode-level bootstrap intervals, the markdown page (numpy only).
+  - `lerobot.py`: the LeRobot v3 import (one record per episode of one camera), labels given in seconds, and import-labels: a seeded draw of a dataset's labelled episodes with their `language_persistent` subtask rows; the write-back: the sidecar parquet and apply-labels.
   - `library.py`: data folder paths and episode records. `video.py`: frame timing checks of files and episodes. `accounts.py`: reviewer accounts (SQLite).
-  - Prelabeling (`train`, `prelabel`; needs `make install-ml`): `features.py` (frozen V-JEPA 2.1 features per 4-frame step, cached), `head.py` (the temporal network, torch), `segmenter.py` (labels from reviews and predictions, Viterbi decoding, the predicted hierarchy, scores; numpy only, so `report` runs without torch).
+  - The model (needs `make install-ml`; `train` and `prelabel` are the older commands for a hand-written step list): `features.py` (frozen V-JEPA 2.1 features per 4-frame step, cached), `head.py` (the temporal network, torch), `segmenter.py` (labels from reviews and predictions, Viterbi decoding, the predicted hierarchy, scores; numpy only, so `report` runs without torch).
 - `web/src/`: the review app (React 19, TypeScript, Vite). Unit tests are `*.test.ts` (Vitest).
 - `tests/`: pytest. `tests/e2e/`: Playwright browser tests on a synthetic ffmpeg clip.
+- `scripts/frame_sheet.py`: still frames and short clips from the original files (`video.seek_args`), for the spot check and the audit's gallery.
 - `benchmarks/armnet/run.py`: the Armnet subtask benchmark (drafts to review from our held-out predictions or Terra's, cross-validated training, Macrodata's grader).
 - `.github/workflows/ci.yml`: `make test` and `make test-e2e` on every push and pull request.
 - The data folder (the repo root, or `--root DIR`), local and not in git:
   - `downloads/<owner>/<name>/`: LeRobot datasets as downloaded from the Hub; videos are read in place, never copied.
   - `episodes/<video_id>.json`: one record per episode, written by `make import`: its video `file`, `start_frame`, `num_frames`, `fps`, `task`. Frames are 0-based within the episode.
+  - `audits/`: audit pages and their reviewed labels (sidecar parquet) from `make audit`.
+  - `imports/`: written by `make import-labels`: each drawn episode's labels as the dataset gives them, the labels that could not be shown, and the draw (`<owner>__<name>.sample.json`).
   - `predictions/`: model output, one file per video, never modified by the app.
-  - `reviews/` (saved reviews), `exports/`, `features/`, `models/`.
+  - `tasks/<key>.json`, `names/<key>.json`: written by `make import-labels` with `--task`, and by model updates.
+  - `models/<key>/<n>/`: each kept model with its test labels and drafts; `models/<key>/current` names the one in use.
+  - `reviews/` (saved reviews), `exports/`, `features/`.
 - `docs/usage.md`: install, the data folder, review, export, the model commands, development. `docs/reviewer-guide.md`: task-by-task guide for reviewers. `docs/data-formats.md`: prediction, reviews, export, taxonomy and report formats. `docs/benchmark.md`: Armnet benchmark scores (scores only; predictions and results stay local). `DESIGN.md`: the design system.
 
 ## Commands
@@ -41,8 +47,14 @@ make test        # pytest (not e2e) and Vitest
 make test-e2e    # Playwright browser tests; needs ffmpeg and a built web app
 make review      # review app on http://127.0.0.1:8000 for the repo's own data folder
 make import      # one camera of a downloaded LeRobot v3 dataset -> episodes/<video_id>.json (ARGS="DATASET --camera KEY")
+make import-labels # a seeded sample of a dataset's labelled episodes -> imports/, predictions/<video_id>.dataset.json (ARGS="OWNER/NAME --camera KEY")
+make audit       # the audit page of a reviewed sample -> audits/<owner>__<name>.md, and its .labels.parquet (ARGS="OWNER/NAME --spot-checked N --disagreements M")
+make apply-labels # reviewed labels into a new folder in the dataset's layout, checked (ARGS="DATASET_DIR SIDECAR --out NEW")
+make update      # the Update model button from the terminal (ARGS="OWNER/NAME --task 'TASK'")
+make use-model   # add a shared model.pt for an imported task
+make demo        # the review demo on synthetic episodes; make demo-wheel builds the released one
 make frames      # check every episode record against its video file again
-make export      # approved subtasks -> exports/<video_id>.jsonl
+make export      # approved subtasks -> exports/<video_id>.jsonl; with ARGS="OWNER/NAME --task 'TASK'", the file for apply-labels
 make install-ml  # torch, timm, einops for prelabeling (requirements-ml.txt)
 make train       # learn the prelabeling model from approved reviews -> models/vjepa21-tcn.pt (needs ARGS="--taxonomy FILE")
 make prelabel    # model predictions for videos with no review -> predictions/<video_id>.vjepa21-tcn.json

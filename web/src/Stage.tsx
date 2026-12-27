@@ -10,6 +10,7 @@ import type { ReviewFile, Segment, View } from "./types";
 export interface PlayerHandle {
   playSegment: (seg: Segment) => void;
   toggle: () => void;
+  pause: () => void;
   step: (frames: number) => void;
   /** The frame on screen, or the one a step or seek is heading to before its seek settles. */
   frame: () => number | null;
@@ -298,6 +299,7 @@ export const Stage = forwardRef<PlayerHandle, Props>(function Stage(p, ref) {
       v.currentTime = rangeRef.current.from;
       void v.play().catch(() => {});
     },
+    pause: () => videoRef.current?.pause(),
     toggle,
     step(frames) {
       const v = videoRef.current;

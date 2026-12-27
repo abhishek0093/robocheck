@@ -73,4 +73,16 @@ describe("EditQueue", () => {
     await h.idle();
     expect(h.log).toEqual(["signed out"]);
   });
+
+  it("drops the answer of an edit that was in flight when the reviewer left the video", async () => {
+    const h = harness((id) => (id === "late failure" ? { status: 0, message: "Server not responding" } : null));
+    for (const id of ["left behind", "late failure"]) {
+      h.q.push(edit(id));
+      h.q.clear();
+      h.q.push(edit(`after ${id}`));
+      await h.idle();
+    }
+    expect(h.log).toEqual(["applied after left behind", "applied after late failure"]);
+    expect(h.q.stopped).toBe(false);
+  });
 });

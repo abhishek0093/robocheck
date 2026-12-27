@@ -21,6 +21,7 @@ export class EditQueue {
   private pending: Edit[] = [];
   private running = false;
   private failedEdit: Edit | null = null;
+  private generation = 0; // raised by clear(): an answer from before it belongs to the video the reviewer left
 
   constructor(private hooks: QueueHooks) {}
 
@@ -49,6 +50,7 @@ export class EditQueue {
 
   /** Forget everything, for example when the reviewer switches video or undoes. */
   clear(): void {
+    this.generation += 1;
     this.pending = [];
     this.failedEdit = null;
   }
@@ -59,10 +61,12 @@ export class EditQueue {
     try {
       while (this.pending.length > 0 && !this.failedEdit) {
         const edit = this.pending.shift()!;
+        const generation = this.generation;
         try {
           const snap = await this.hooks.apply(this.hooks.current(), edit);
-          this.hooks.applied(snap, edit);
+          if (generation === this.generation) this.hooks.applied(snap, edit);
         } catch (err) {
+          if (generation !== this.generation) continue;
           const e = err as QueueError;
           if (e.status === 422) {
             this.hooks.blocked(e.message, edit);

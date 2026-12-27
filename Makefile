@@ -5,7 +5,7 @@ ENV := conda run --no-capture-output -n $(CONDA_ENV)
 -include .env
 export
 
-.PHONY: install install-ml test test-e2e review import frames export train prelabel report
+.PHONY: install install-ml test test-e2e review import import-labels audit apply-labels frames export update use-model demo demo-wheel train prelabel report
 
 install:
 	$(ENV) python -m pip install -r requirements.txt
@@ -28,11 +28,35 @@ review:
 import:
 	$(ENV) python -m robocheck.cli import-lerobot $(ARGS)
 
+import-labels:
+	$(ENV) python -m robocheck.cli import-labels $(ARGS)
+
+audit:
+	$(ENV) python -m robocheck.cli audit $(ARGS)
+
+apply-labels:
+	$(ENV) python -m robocheck.cli apply-labels $(ARGS)
+
 frames:
 	$(ENV) python -m robocheck.cli frames $(ARGS)
 
 export:
 	$(ENV) python -m robocheck.cli export $(ARGS)
+
+update:
+	$(ENV) python -m robocheck.cli update $(ARGS)
+
+use-model:
+	$(ENV) python -m robocheck.cli use-model $(ARGS)
+
+demo:
+	$(ENV) python -m robocheck.demo $(ARGS)
+
+# The wheel for a GitHub release: the package, the built web app and the demo's clips. Needs uv.
+demo-wheel:
+	$(ENV) python -c "from pathlib import Path; from robocheck.demo import make_clips; make_clips(Path('build/demo'))"
+	cd web && $(ENV) npm run build
+	uv build --wheel
 
 train:
 	$(ENV) python -m robocheck.cli train $(ARGS)

@@ -6,6 +6,7 @@ export type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" 
 
 interface Props {
   user: string;
+  demo: number | null; // the demo's number of label mistakes; it has no accounts
   videos: VideoItem[];
   videosError: string | null;
   current: VideoItem | null;
@@ -18,15 +19,18 @@ interface Props {
   onSave: () => void;
   onNextError: () => void;
   onSignOut: () => void;
+  locked: boolean; // a dataset's episode: it has no cycles to count
+  hasNext: boolean;
+  runLine: string | null; // a model update that is on, or ended and was not looked at yet
+  onOverview: (() => void) | null; // null: the episode belongs to no dataset task
+  onNext: () => void;
 }
 
 const COUNT_LABELS: [WalkLevel, string][] = [["subtask", "Subtasks"], ["episode", "Episodes"], ["cycle", "Cycles"]];
 
 export function videoStatus(v: VideoItem): "problem" | "not-started" | "in-progress" | "reviewed" {
   if (v.problem) return "problem";
-  if (!v.counts || v.revision === 0) return "not-started";
-  const [done, total] = v.counts.subtask;
-  return total > 0 && done === total ? "reviewed" : "in-progress";
+  return v.status;
 }
 
 const STATUS_LABEL = { "problem": "Problem", "not-started": "Not started", "in-progress": "In progress", "reviewed": "Reviewed" };
@@ -60,7 +64,7 @@ export function Header(p: Props) {
       </div>
       {p.view && (
         <div className="counts" aria-label="Decided per level">
-          {COUNT_LABELS.map(([level, label]) => (
+          {COUNT_LABELS.filter(([level]) => !(p.locked && level === "cycle")).map(([level, label]) => (
             <span key={level}>
               {label} <span className="num">{p.view!.counts[level][0]}</span>
               <span className="dimnum">/{p.view!.counts[level][1]}</span>
@@ -73,13 +77,20 @@ export function Header(p: Props) {
           )}
         </div>
       )}
+      {p.onOverview && <button className="linkbtn" id="overview-link" onClick={p.onOverview}>Overview</button>}
+      {p.onOverview && p.runLine && <button className="linkbtn runline" role="status" title={p.runLine} onClick={p.onOverview}>{p.runLine}</button>}
       <span className="spacer" />
       {p.unsaved > 0 && (
         <span className="unsaved"><span className="num">{p.unsaved}</span> unsaved {p.unsaved === 1 ? "change" : "changes"}</span>
       )}
       <SaveStatus state={p.saveState} onRetry={p.onSave} />
       <button className="btn" onClick={p.onSave} disabled={!p.view}>Save <kbd>⌘S</kbd></button>
-      <button className="btn ghost" onClick={p.onSignOut} title={`Signed in as ${p.user}`}>Sign out</button>
+      <button className="btn" onClick={p.onNext} disabled={!p.view || !p.hasNext}
+        title={p.view && !p.hasNext ? "No other episode of this task is left to review" : "Save, then open the next episode of this task to review"}>
+        Next episode <kbd>⇧J</kbd></button>
+      {p.demo === null
+        ? <button className="btn ghost" onClick={p.onSignOut} title={`Signed in as ${p.user}`}>Sign out</button>
+        : <span className="meta demo-note">Demo: {p.demo} label mistakes to find</span>}
     </header>
   );
 }

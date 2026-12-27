@@ -4,17 +4,20 @@ The server keeps no per-reviewer state. Unsaved edits live in the page (design r
 sends its working document with each edit, and Python applies the rules (eng D2). Save writes the
 next revision of reviews/<video_id>.json, refusing if someone saved since the page opened it (eng D3).
 """
+import json
 import threading
+from collections import Counter
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import library, reviews, video
+from . import learn, library, lerobot, overview, reviews, tasks
 from .accounts import SESSION_SECONDS, Accounts
-from .models import EpisodeRecord, PredictionFile, ReviewFile
+from .models import EpisodeRecord, ReviewFile, live
 
 COOKIE = "robocheck_session"
 
@@ -43,21 +46,33 @@ def episode_label(video_id: str, record) -> dict:
             "episode": f"ep {record.episode_index}"}
 
 
+class RunRequest(BaseModel):
+    key: str
+
+
+class UseRequest(BaseModel):
+    number: int
+
+
 class Unavailable(Exception):
     """A video that can't be reviewed right now; the stage shows the message and the fix (design D5, eng D8)."""
 
 
-def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_dir: Path | None = None) -> FastAPI:
-    predictions_dir, reviews_dir = root / "predictions", root / "reviews"
+def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_dir: Path | None = None,
+               demo: int | None = None) -> FastAPI:
+    """demo: the number of label mistakes in the demo's own temporary folder (demo.py), the one case with no sign-in."""
+    reviews_dir = root / "reviews"
     web_dir = web_dir or root / "web" / "dist"
     accounts = accounts or Accounts(root / "app.db")
     app = FastAPI(title="robocheck", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.accounts = accounts
+    # Only this machine's own names: a web page elsewhere can point its domain at 127.0.0.1, but not change this header.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     # Save handlers run in a thread pool: the revision check and the write must happen as one step.
     save_lock = threading.Lock()
 
     def current_user(request: Request) -> str:
-        user = accounts.user_for(request.cookies.get(COOKIE))
+        user = "you" if demo else accounts.user_for(request.cookies.get(COOKIE))
         if user is None:
             raise HTTPException(401, "Sign in again")
         return user
@@ -101,25 +116,81 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
             raise Unavailable(f"{mismatch}. Run make frames to check the episode, fix whichever file is wrong, then Reload")
         return saved
 
-    def prediction_path(video_id: str) -> Path | None:
+    def drafts(video_id: str, record: EpisodeRecord | None, known_tasks: dict | None = None,
+               listed: list[str] | None = None) -> list[tasks.Draft]:
+        """The versions a review of this episode can start from, the default first (tasks.drafts)."""
         try:
-            return library.prediction_for(video_id, predictions_dir)
+            task_key = tasks.record_key(record)
+            task = None if task_key is None else known_tasks.get(task_key) if known_tasks is not None \
+                else tasks.load(root, task_key)
+            return tasks.drafts(root, video_id, task, listed)
         except ValueError as err:
-            raise Unavailable(str(err))
+            raise Unavailable(str(err)) from err
 
-    def open_review(video_id: str) -> ReviewFile:
-        info = timing(video_id)
-        saved = saved_for(video_id, info)
-        if saved is not None:
-            return saved
-        pred_path = prediction_path(video_id)
-        if pred_path is None:
-            return reviews.empty_review(video_id, info["num_frames"], info["fps"])
+    def open_review(video_id: str, draft: str | None = None) -> ReviewFile:
+        """The saved review, or revision 0 built from the draft asked for by file name (default: the first)."""
+        record, info = episode(video_id), timing(video_id)
+        if draft is None:
+            saved = saved_for(video_id, info)
+            if saved is not None:
+                return saved
+        found = drafts(video_id, record)
+        chosen = found[0] if found and draft is None else next((d for d in found if d.file == draft), None)
+        if draft is not None and chosen is None:
+            raise Unavailable(f"{draft} is not a draft of this episode; Reload")
+        if chosen is None:
+            if not reviews.is_locked(record):
+                return reviews.empty_review(video_id, info["num_frames"], info["fps"])
+            doc = reviews.from_prediction(lerobot.episode_prediction(video_id, record, [], "dataset", ""),
+                                          info["num_frames"], info["fps"], "none")
+            doc.prediction_set = None  # the episode itself, with no labels to start from
+            return doc
         try:
-            pred = reviews.read_model(pred_path, PredictionFile)
-        except reviews.LoadError as err:
-            raise Unavailable(f"predictions/{pred_path.name} can't be read: {err}")
-        return reviews.from_prediction(pred, info["num_frames"], info["fps"], pred_path.name)
+            doc = reviews.from_prediction(tasks.read_draft(chosen, video_id), info["num_frames"], info["fps"], chosen.file)
+        except ValueError as err:
+            raise Unavailable(str(err)) from err
+        if problem := reviews.lock_problem(doc, record):
+            raise Unavailable(f"{chosen.file} does not fit the episode: {problem}")
+        return doc
+
+    def task_names(video_id: str, record: EpisodeRecord) -> list[list]:
+        """Each subtask name used in the other episodes of this episode's dataset and task, with its number of uses,
+        most used first, for the name list (eng D24, D25): from an episode's saved review (its live steps) if it has
+        one, else from its prediction file. An episode whose files can't be read is skipped here; opening it names
+        the problem."""
+        uses = Counter()
+        known_tasks, listed = tasks.load_all(root), tasks.prediction_names(root)
+        for other in library.video_ids(root):
+            if other == video_id:
+                continue
+            try:
+                rec = library.read_record(root, other)
+                if rec is None or (rec.dataset, rec.task) != (record.dataset, record.task):
+                    continue
+                saved = read_saved(other)
+                if saved is not None:
+                    texts = [s.text for s in live(saved.segments) if s.level == "subtask" and not s.idle]
+                else:
+                    found = drafts(other, rec, known_tasks, listed)
+                    pred = tasks.read_draft(found[0], other) if found else None
+                    texts = [s.text for s in pred.segments if s.level == "subtask"] if pred else []
+            except (ValueError, Unavailable):
+                continue
+            uses.update(t.strip() for t in texts if t.strip())
+        return [[name, n] for name, n in sorted(uses.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    def skipped_labels(doc: ReviewFile) -> list[dict]:
+        """The labels the import could not show (imports/<prediction file>.skipped.json, design DR5), for the
+        outline's "left out" rows."""
+        if doc.prediction_set is None:
+            return []
+        path = root / "imports" / f"{doc.prediction_set.file.removesuffix('.json')}.skipped.json"
+        if not path.exists():
+            return []
+        try:
+            return json.loads(path.read_text())
+        except (UnicodeDecodeError, json.JSONDecodeError) as err:
+            raise Unavailable(f"imports/{path.name} can't be read ({err}); run make import-labels again, then Reload")
 
     def unavailable(err: Unavailable) -> HTTPException:
         return HTTPException(409, {"message": str(err)})
@@ -130,6 +201,8 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
         info = timing(video_id)
         if (doc.video.num_frames, doc.video.fps) != (info["num_frames"], info["fps"]):
             raise HTTPException(422, "Frame count or fps does not match this video; reload the video")
+        if problem := reviews.lock_problem(doc, episode(video_id)):
+            raise HTTPException(422, problem)
         reviews.refresh(doc)
         return doc
 
@@ -149,11 +222,15 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
     @app.get("/api/me")
     def me(request: Request):
         """Who is signed in, or null; the page asks this on load, so "nobody" is not an error."""
-        return {"username": accounts.user_for(request.cookies.get(COOKIE))}
+        return {"username": "you" if demo else accounts.user_for(request.cookies.get(COOKIE)), "demo": demo}
 
     @app.get("/api/videos")
     def list_videos(user: str = Depends(current_user)):
         out = []
+        try:
+            known_tasks, listed = tasks.load_all(root), tasks.prediction_names(root)
+        except ValueError as err:
+            raise HTTPException(500, str(err)) from err
         for video_id in library.video_ids(root):
             try:
                 record = library.read_record(root, video_id)
@@ -161,29 +238,38 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
                 record = None  # episode() below names what's wrong with the file
             # drafted: a model's prediction is (or was, before the first save) where the review started
             item = {"video_id": video_id, **episode_label(video_id, record), "problem": None, "revision": 0,
-                    "counts": None, "drafted": False}
+                    "counts": None, "drafted": False, "status": "not-started", "task_key": tasks.record_key(record)}
             try:
                 saved = saved_for(video_id, timing(video_id))
                 if saved is not None:
                     item["revision"], item["counts"] = saved.revision, reviews.counts(saved)
                     item["drafted"] = saved.prediction_set is not None
+                    item["status"] = reviews.status(saved)
                 else:
-                    item["drafted"] = prediction_path(video_id) is not None
+                    found = drafts(video_id, record, known_tasks, listed)
+                    item["drafted"] = bool(found) and found[0].by == "machine"
             except Unavailable as err:
                 item["problem"] = str(err)
             out.append(item)
         return out
 
     @app.get("/api/videos/{video_id}")
-    def get_video(video_id: str, user: str = Depends(current_user)):
-        """The review and, for the player, the episode's first frame in its video file (a packed file holds many)."""
+    def get_video(video_id: str, draft: str | None = None, user: str = Depends(current_user)):
+        """The review; for the player, the episode's first frame in its video file (a packed file holds many); the
+        step names used in the task's other episodes (the name list); the labels the import left out; and the drafts
+        the review can start from. draft: start from that one (its file name) instead of the default or a saved
+        review; nothing changes until the review is saved."""
         known(video_id)
         try:
-            doc = open_review(video_id)
-            start = episode(video_id).start_frame
+            doc = open_review(video_id, draft)
+            record = episode(video_id)
+            skipped = skipped_labels(doc)
+            versions = [{"file": d.file, "label": d.label, "by": d.by} for d in drafts(video_id, record)]
         except Unavailable as err:
             raise unavailable(err) from err
-        return {"doc": doc.model_dump(), "view": reviews.view(doc), "start_frame": start}
+        return {"doc": doc.model_dump(), "view": reviews.view(doc), "start_frame": record.start_frame,
+                "names": task_names(video_id, record), "skipped": skipped, "drafts": versions,
+                "locked": reviews.is_locked(record)}
 
     @app.get("/api/videos/{video_id}/video")
     def get_video_file(video_id: str, user: str = Depends(current_user)):
@@ -202,7 +288,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
         # a bug and surfaces as a 500 with its traceback, never as a fake "Malformed edit" (ENG-4).
         try:
             doc = checked(video_id, body.doc)
-            new = reviews.apply_edit(doc, body.edit, user)
+            new = reviews.apply_edit(doc, body.edit, user, locked=reviews.is_locked(episode(video_id)))
         except Unavailable as err:
             raise unavailable(err) from err
         except reviews.BlockedEdit as err:
@@ -230,6 +316,57 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
             doc.revision, doc.saved_at, doc.saved_by = current + 1, reviews.now(), user
             reviews.save_atomic(doc, reviews_path(video_id))
         return {"doc": doc.model_dump(), "view": reviews.view(doc)}
+
+    def imported(key: str) -> None:
+        """Only keys that have a task file resolve to paths."""
+        if key not in {p.stem for p in (root / tasks.TASKS).glob("*.json")}:
+            raise HTTPException(404, "Unknown task")
+
+    def run_or_refuse(action) -> dict | None:
+        try:
+            action()
+        except learn.Refused as err:
+            raise HTTPException(409, {"message": str(err)}) from err
+        return learn.state(root)
+
+    @app.get("/api/run")
+    def run_state(user: str = Depends(current_user)):
+        """How far the last run is, for the header line and the Overview."""
+        return learn.state(root)
+
+    @app.get("/api/tasks/{key}")
+    def get_overview(key: str, user: str = Depends(current_user)):
+        imported(key)
+        try:
+            return {**overview.overview(root, key), "run": learn.state(root), "cost": learn.estimate(root, key)}
+        except ValueError as err:
+            raise HTTPException(409, {"message": str(err)}) from err
+
+    @app.post("/api/run")
+    def start_run(body: RunRequest, user: str = Depends(current_user)):
+        imported(body.key)
+        if demo:
+            raise HTTPException(409, {"message": "The demo does not train a model"})
+        if blocked := overview.overview(root, body.key)["blocked"]:
+            raise HTTPException(409, {"message": blocked})
+        return run_or_refuse(lambda: learn.start(root, body.key))
+
+    @app.post("/api/run/stop")
+    def stop_run(body: RunRequest, user: str = Depends(current_user)):
+        return run_or_refuse(lambda: learn.stop(root))
+
+    @app.post("/api/tasks/{key}/use")
+    def use_model(key: str, body: UseRequest, user: str = Depends(current_user)):
+        """Put a kept model into use and draft with it. Refused during a run, which may be about to choose one."""
+        imported(key)
+        state = learn.state(root)
+        if state and state["status"] == "running":
+            raise HTTPException(409, {"message": "A run is on; wait for it, or stop it first"})
+
+        def switch():
+            learn.use(root, key, body.number)
+            learn.start(root, key, drafts_only=True)
+        return run_or_refuse(switch)
 
     if (web_dir / "index.html").exists():
         app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")

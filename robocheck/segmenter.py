@@ -248,6 +248,18 @@ def scores(pred: np.ndarray, truth: np.ndarray) -> dict[str, float]:
     return out
 
 
+def bootstrap(stat, n: int, resamples: int = 2000, seed: int = 0) -> tuple[float, float] | None:
+    """The 95% interval (2.5th to 97.5th percentile) of stat over episode-level resamples, seeded so it repeats (Dec 17
+    R5). stat takes an array of n episode indices drawn with replacement and returns a number, or None where it is
+    undefined (say, no boundary errors in that resample); None if it never is defined."""
+    rng = np.random.default_rng(seed)
+    vals = [v for v in (stat(rng.integers(0, n, n)) for _ in range(resamples)) if v is not None]
+    if not vals:
+        return None
+    lo, hi = np.percentile(vals, [2.5, 97.5])
+    return float(lo), float(hi)
+
+
 def _edit(p_seg, g_seg) -> float:
     a, b = [c for c, _, _ in p_seg], [c for c, _, _ in g_seg]
     if not a and not b:
@@ -261,6 +273,14 @@ def _edit(p_seg, g_seg) -> float:
 
 
 def _f1(p_seg, g_seg, overlap) -> float:
+    tp = hits(p_seg, g_seg, overlap)
+    precision, recall = tp / max(len(p_seg), 1), tp / max(len(g_seg), 1)
+    return 100 * 2 * precision * recall / (precision + recall) if tp else 0.0
+
+
+def hits(p_seg, g_seg, overlap) -> int:
+    """Predicted segments (class, start, end) matched one-to-one to a true segment of the same class whose overlap
+    (IoU) is at least overlap. Give every segment the same class to match by time alone."""
     hit = [False] * len(g_seg)
     tp = 0
     for c, s, e in p_seg:
@@ -269,5 +289,4 @@ def _f1(p_seg, g_seg, overlap) -> float:
         best = int(np.argmax(ious)) if ious else -1
         if best >= 0 and ious[best] >= overlap and not hit[best]:
             hit[best], tp = True, tp + 1
-    precision, recall = tp / max(len(p_seg), 1), tp / max(len(g_seg), 1)
-    return 100 * 2 * precision * recall / (precision + recall) if tp else 0.0
+    return tp

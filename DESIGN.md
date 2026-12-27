@@ -218,6 +218,10 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - hovering a block in the lanes or the zoom strip shows "Subtask 1.2.3 · description", the description cut at 80 characters, "Rejected:" or "Deleted:" in front when it is
   - while the New subtask panel is open, it takes the place of the lanes, the legend and the zoom strip
 - **Header:** wordmark, video picker, progress counts, then the error count ("⚠ Errors n", amber, jumps to the next flagged segment), then unsaved count and Save on the right.
+- **Overview link and run line:** after the counts, an underlined "Overview" link on episodes of an imported task; beside it, while a model update runs or has ended unseen, one line of its state ("Reading video 3 of 12"), also a link.
+- **Demo:** the demo shows "Demo: 4 label mistakes to find" in `ink-2` where Sign out is.
+- **Draft source line:** above the outline, ✦ and "Draft: Model 2" (or "Dataset labels, written by a machine"), with Change until the first edit.
+- **Overview page:** covers the review, which stays loaded and inert underneath. One left-aligned column: title and count, the one primary button (Update model) with its cost or the reason it is off beside it, then Model scores, What was wrong in the dataset's labels, and Step names as plain tables. No charts, no cards. Verdicts are words, never colour alone.
 - **Video picker rows:** episode, then status word, then "subtasks n/m". A fully decided episode shows ✓ before "Reviewed". An episode a model drafted shows ✦ in `ink-2` before its status word until then (accessible name "Model draft to review"); ✦ is a marker, not a status, so it takes no status colour.
 - **Spacing:** a 4px base. Use 16px panel padding, 24px between editor sections and 8px between related controls.
 
@@ -267,6 +271,39 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - **Hide deleted:** while any deleted segment can be hidden, a 13px `ink-2` link under the chips, right-aligned,
     reads "Hide deleted (n)" or "Show deleted (n)". Hidden deleted rows leave the outline only (the zoom strip and
     lanes keep their thin bars); a deleted parent that still holds a visible row stays. Remembered per browser.
+  - **Left out by import** (design DR5): each label the import could not show (`imports/<video_id>.<source>.skipped.json`)
+    is an outline row at its time position, one level in under an open row and hidden under a collapsed one; labels
+    wholly outside the episode sit at the top or the bottom. `ink-3` text, never struck through, a "left out" tag in
+    the idle-chip style (1px dotted `ink-3`, 2px radius) and the reason: "f312 · Grasp the cup · too short (0.03 s)"
+    or "f610 · Release · outside episode". Not a segment: no status, number or menu, and J/K, N and ↑/↓ pass it by;
+    a click moves the playhead there. Its accessible name ends "Left out by import". "Hide left out (n)" / "Show left
+    out (n)" sits beside "Hide deleted (n)", shown by default and remembered per browser.
+- **Label mistake line** (design DR10/DR11): one 14px `ink-2` line under the "From <model>" line of every subtask, never
+  amber and never a status glyph: "Label mistake: Wrong name (from your edit) · Change T", "Label mistake: None", "Label
+  mistake: Out of order (set by you)", "Not decided yet" for an undecided step, and "Wrong name (from your edit), not
+  decided yet" for a pending step already renamed. Change or T opens a row-menu list: "From your edits · <what the
+  edits say>", a rule, then Wrong name, Invented, Missed, Boundary, Out of order, None. A choice is one undoable edit;
+  the toast reads "Label mistake on 1.3: Out of order · ⌘Z to undo". Esc returns focus where it was.
+- **Name list** (design review 2026-12-22, D28-D33): a WAI-ARIA 1.2 combobox (list autocomplete, manual selection)
+  on a subtask's name box and the New subtask panel's field. Focus stays in the box.
+  - Opens on E or a click in the box, never on J/K or when the app moves focus there (↓ opens it then). It never
+    opens when the task has no names.
+  - Two groups under `.group-name`-style headers (14px `ink-2` 500): "This episode", then "Other episodes of this
+    task" (the task's predictions and saved reviews). A name appears once, in the first group it belongs to; most
+    used first, ties A-Z. Unfiltered while the box holds the saved name; then a case-insensitive substring filter.
+  - Row: the name in 14/20 Sans `ink-1`, the match at 500, two lines then "…" (full name in `title` and the option's
+    name "pick trash, used 12 times"); the count right-aligned in Plex Mono 14 `ink-2`. Keyboard highlight
+    `row-selected` with 500; hover `chrome-hover`.
+  - A typed name that is not on the list adds a notice row after a `menu-rule`: `New name "<typed>" · ⏎` in 14px
+    `ink-2`, not selectable, announced politely.
+  - Keys: typing filters and clears the highlight; ↓/↑ move it (none until ↓; ↑ on the first row back to none);
+    Enter picks the highlighted name, else does what Enter did; the first Esc closes the list and keeps the text, the
+    next does what Esc did; Tab closes it and goes on.
+  - A pick in the editor saves that name at once and leaves the box (one edit, one ⌘Z; picking the current name
+    changes nothing); in the panel it only fills the field, and Add stays its own step.
+  - The surface is the row menu's (`chrome-field`, 1px `chrome-rule`, 6px radius, the floating shadow), as wide as
+    the field (480px at most in the panel), 240px at most then it scrolls, 2px under the field, flipping above near
+    the window bottom.
 - **Timeline menus:** a right-click on a block in the lanes or the zoom strip opens that segment's row menu (selected,
   not played). A right-click or double-click between blocks opens the gap menu at the pointer, in the row menu's
   style: "Add subtask · f1,690–f1,733 (1.43 s)" over exactly the gap (from the block before to the block after,
@@ -334,6 +371,11 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 
 | Date | Decision | Rationale |
 |------|----------|-----------|
+| 2026-12-25 | Overview page with the Update model button, one per task, opened from the header; tables only | The app's point is that the model learns from the fixes; a rough overview of the label mistakes is enough (founder, 2026-12-25) |
+| 2026-12-25 | LeRobot episodes are locked; Next episode ⇧J; a draft source line that can be switched until the first edit | The dataset fixes an episode's bounds and task; a task is reviewed in one sitting; the reviewer must know whose labels they start from (autoplan 2026-12-25) |
+| 2026-12-25 | The demo has no sign-in and says it trains nothing | A visitor should be fixing a label within a minute (founder, 2026-12-25) |
+| 2026-12-22 | Name list on a subtask's name box and the New subtask panel's field: this episode's names, then the task's, most used first; opens on E or a click; manual highlight; two-step Esc; a "New name" notice | One spelling per step across audits, training data and sidecars (eng D24/D25; design review 2026-12-22 D28-D33, founder) |
+| 2026-12-22 | Label mistake line and Change list on every subtask (T); left-out import labels as outline rows | Each change to a dataset's labels needs an error type for the audit, and labels the import could not show must stay visible (design review 2026-12-18 DR5, DR10, DR11) |
 | 2026-10-09 | Initial design system created | /design-consultation from the review-screen design and eng reviews, design knowledge (research declined), and one independent Claude-subagent proposal (Codex unavailable) |
 | 2026-10-09 | Color conditioning: gray-green chrome, true-neutral stage | Tools vs evidence read instantly; footage colors stay true |
 | 2026-10-09 | Done goes quiet | Both independent voices proposed it; "what's left" is where the eye lands |

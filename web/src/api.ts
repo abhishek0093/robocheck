@@ -1,4 +1,4 @@
-import type { Applied, Edit, Opened, ReviewFile, Snapshot, VideoItem } from "./types";
+import type { Applied, Edit, Opened, OverviewData, ReviewFile, RunState, Snapshot, VideoItem } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, public detail: unknown) {
@@ -37,14 +37,20 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const api = {
   login: (username: string, password: string) => request<{ username: string }>("POST", "/api/login", { username, password }),
   logout: () => request<null>("POST", "/api/logout"),
-  me: () => request<{ username: string | null }>("GET", "/api/me"),
+  me: () => request<{ username: string | null; demo: number | null }>("GET", "/api/me"),
   videos: () => request<VideoItem[]>("GET", "/api/videos"),
-  open: (id: string) => request<Opened>("GET", `/api/videos/${encodeURIComponent(id)}`),
+  open: (id: string, draft?: string) => request<Opened>("GET",
+    `/api/videos/${encodeURIComponent(id)}${draft ? `?draft=${encodeURIComponent(draft)}` : ""}`),
   apply: (doc: ReviewFile, edit: Edit) =>
     request<Applied>("POST", `/api/videos/${encodeURIComponent(doc.video.video_id)}/apply`, { doc, edit }),
   save: (doc: ReviewFile, baseRevision: number, overwrite = false) =>
     request<Snapshot>("PUT", `/api/videos/${encodeURIComponent(doc.video.video_id)}`, {
       doc, base_revision: baseRevision, overwrite,
     }),
+  overview: (key: string) => request<OverviewData>("GET", `/api/tasks/${encodeURIComponent(key)}`),
+  run: () => request<RunState | null>("GET", "/api/run"),
+  startRun: (key: string) => request<RunState | null>("POST", "/api/run", { key }),
+  stopRun: (key: string) => request<RunState | null>("POST", "/api/run/stop", { key }),
+  useModel: (key: string, number: number) => request<RunState | null>("POST", `/api/tasks/${encodeURIComponent(key)}/use`, { number }),
   videoUrl: (id: string) => `/api/videos/${encodeURIComponent(id)}/video`,
 };

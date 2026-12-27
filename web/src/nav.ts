@@ -1,6 +1,6 @@
 // Guided-walk navigation (design D6) over the walk order the server computes, plus tree moves.
 import { paintOrder } from "./blocks";
-import type { ReviewFile, Segment, WalkLevel } from "./types";
+import type { ReviewFile, Segment, VideoItem, WalkLevel } from "./types";
 
 export function byId(doc: ReviewFile): Map<string, Segment> {
   return new Map(doc.segments.map((s) => [s.id, s]));
@@ -355,4 +355,11 @@ export function gapOffers(doc: ReviewFile, covered: ReadonlySet<string>, level: 
     reason ??= g.blocked;
   }
   return reason ? { gaps: [], blocked: reason } : { gaps: [] };
+}
+
+/** The first episode of the same task that is not Reviewed, in episode order, other than the current one. */
+export function nextEpisode(videos: VideoItem[], current: VideoItem): VideoItem | null {
+  const group = (v: VideoItem) => v.task_key ?? `${v.dataset}\n${v.task ?? ""}`;
+  return videos.find((v) => v.video_id !== current.video_id && !v.problem && v.status !== "reviewed"
+    && group(v) === group(current)) ?? null;
 }

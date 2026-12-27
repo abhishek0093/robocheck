@@ -109,3 +109,8 @@ def test_record_file_must_stay_inside_the_data_folder(file):
     with pytest.raises(ValueError, match="must be a path inside the data folder"):
         record(file=file)
     assert json.loads(record().model_dump_json())["file"] == "videos/packed.mp4"
+
+
+@pytest.mark.parametrize("start, fps, args", [(0, 20.0, []), (25, 20.0, ["-ss", "1.225000"]), (1, 30.0, ["-ss", "0.016667"])])
+def test_seek_args_land_half_a_frame_early_and_none_at_frame_0(start, fps, args):
+    assert video.seek_args(start, fps) == args

@@ -46,6 +46,9 @@ class PredictionFile(BaseModel):
 IDLE_LEVELS = ("subtask", "other")  # cycles and episodes are tasks, so they are never idle
 
 Status = Literal["pending", "approved", "rejected"]
+# The label mistake a reviewer chose for a predicted subtask (design review DR10/DR11). Null means "from your edits": the
+# audit derives the type from the review record. web/src/types.ts mirrors this list (tests/test_models.py checks it).
+ErrorType = Literal["wrong_name", "invented", "missed", "boundary", "out_of_order", "none"]
 
 
 class Original(BaseModel):
@@ -75,6 +78,7 @@ class Review(BaseModel):
     derived_from: list[str] = []
     comments: list[Comment] = []
     deleted: bool = False  # rejected because it is not a real step (Delete), not just wrong as given (Reject)
+    error_type: ErrorType | None = None  # set from the label mistake list; None: derived from the edits
 
 
 class Segment(BaseModel):
@@ -130,9 +134,15 @@ class VideoInfo(BaseModel):
 
 
 class PredictionSet(BaseModel):
-    file: str
+    file: str  # the draft's file name (tasks.Draft.file), never a path: the page sends it back on save
     model: str
     version: str
+
+    @model_validator(mode="after")
+    def _file_is_a_name(self):
+        if not self.file or "/" in self.file or "\\" in self.file or self.file.startswith("."):
+            raise ValueError(f"prediction_set file {self.file!r} must be a file name, not a path")
+        return self
 
 
 class ReviewFile(BaseModel):
@@ -142,6 +152,13 @@ class ReviewFile(BaseModel):
     saved_at: str | None = None
     saved_by: str | None = None
     segments: list[Segment]
+
+    @model_validator(mode="after")
+    def _ids_unique(self):
+        ids = [s.id for s in self.segments]
+        if repeated := sorted({i for i in ids if ids.count(i) > 1 or not i.strip()}):
+            raise ValueError(f"every segment needs its own id; repeated or empty: {repeated}")
+        return self
 
 
 def live(segments: list[Segment]) -> list[Segment]:

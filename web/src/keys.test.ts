@@ -22,10 +22,13 @@ describe("key map", () => {
     expect(actionFor(press("I", { shiftKey: true }))).toBe("markSpanIdle");
     expect(actionFor(press("f"))).toBe("toggleFailed");
     expect(actionFor(press("f", { target: { tagName: "TEXTAREA" } }))).toBe(null); // typing an f in a description
+    expect(actionFor(press("J", { shiftKey: true }))).toBe("nextEpisode");
+    expect(actionFor(press("t"))).toBe("mistake"); // the label mistake list (DR10)
+    expect(actionFor(press("t", { target: { tagName: "TEXTAREA" } }))).toBe(null);
   });
 
   it("mark pending and the idle actions are edit actions, paused with the others while the server is down", () => {
-    for (const action of ["approve", "reject", "markPending", "markIdle", "markSpanIdle", "add", "split", "toggleFailed"] as const) {
+    for (const action of ["approve", "reject", "markPending", "markIdle", "markSpanIdle", "add", "split", "toggleFailed", "mistake"] as const) {
       expect(EDIT_ACTIONS.has(action)).toBe(true);
     }
     expect(EDIT_ACTIONS.has("next")).toBe(false);

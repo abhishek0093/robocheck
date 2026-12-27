@@ -586,7 +586,7 @@ def test_export_counts_approved_idle_subtasks_as_idle_before_any_other_reason(tm
     reviews_dir = tmp_path / "reviews"
     save_atomic(doc, reviews_dir / "v.json")
     monkeypatch.setattr(cli, "ROOT", tmp_path)
-    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 0
+    assert cli.cmd_export(SimpleNamespace(task=None, video_ids=[], verbose=False, root=tmp_path)) == 0
     assert "0 with validation errors, 3 idle" in capsys.readouterr().out
 
 
@@ -595,11 +595,11 @@ def test_export_reports_a_bad_file_writes_the_others_and_fails(tmp_path, monkeyp
     save_atomic(doc_of(*BASE), reviews_dir / "v.json")
     (reviews_dir / "w.json").write_text("{")
     monkeypatch.setattr(cli, "ROOT", tmp_path)
-    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 1
+    assert cli.cmd_export(SimpleNamespace(task=None, video_ids=[], verbose=False, root=tmp_path)) == 1
     out = capsys.readouterr().out
     assert "w.json: FAILED, can't be read: not valid JSON at line 1, column 2" in out
     assert (tmp_path / "exports" / "v.jsonl").exists()
-    assert cli.cmd_export(SimpleNamespace(video_ids=["gone", "v"], verbose=False, root=tmp_path)) == 1
+    assert cli.cmd_export(SimpleNamespace(task=None, video_ids=["gone", "v"], verbose=False, root=tmp_path)) == 1
     out = capsys.readouterr().out
     assert "gone.json: FAILED, not found; review and save that video first" in out and "v: " in out
 
@@ -617,11 +617,11 @@ def test_export_refuses_a_review_saved_for_other_timing_than_its_episode_record(
                             "is wrong"),
                            ("{", "episodes/v.json is not a valid episode record: not valid JSON")):
         record.write_text(written)
-        assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 1
+        assert cli.cmd_export(SimpleNamespace(task=None, video_ids=[], verbose=False, root=tmp_path)) == 1
         assert f"v.json: FAILED, {fault}" in capsys.readouterr().out
         assert not (tmp_path / "exports" / "v.jsonl").exists()
     record.write_text(json.dumps({**good, "fps": 30}))  # the same timing, written as an int, still matches
-    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=tmp_path)) == 0
+    assert cli.cmd_export(SimpleNamespace(task=None, video_ids=[], verbose=False, root=tmp_path)) == 0
     assert (tmp_path / "exports" / "v.jsonl").exists()
 
 
@@ -629,7 +629,7 @@ def test_export_root_reads_and_writes_inside_that_data_folder(tmp_path, monkeypa
     data = tmp_path / "examples"
     save_atomic(doc_of(*BASE), data / "reviews" / "v.json")
     monkeypatch.setattr(cli, "ROOT", tmp_path)
-    assert cli.cmd_export(SimpleNamespace(video_ids=[], verbose=False, root=data)) == 0
+    assert cli.cmd_export(SimpleNamespace(task=None, video_ids=[], verbose=False, root=data)) == 0
     assert (data / "exports" / "v.jsonl").exists() and not (tmp_path / "exports").exists()
     assert "-> examples/exports/v.jsonl" in capsys.readouterr().out
 
@@ -1154,3 +1154,114 @@ def test_episodes_an_edit_creates_around_decided_steps_stay_pending():
     pieces = [s for s in doc.segments if s.level == "episode" and s.review.original is None]
     assert len(pieces) == 2 and all(p.review.status == "pending" for p in pieces)
     assert export_rows(doc)[0] == []
+
+
+# ---------------------------------------------------------------- label mistakes (Dec 17 R1, design review DR10)
+
+
+def mistakes(doc, label=lambda t: t):
+    return {(s.start_frame, s.end_frame, s.text): kinds for s in doc.segments
+            for i, kinds in reviews.errors(doc, label).items() if i == s.id}
+
+
+def ep_with_two_steps():
+    return doc_of(seg("episode", 0, 300), seg("subtask", 0, 100, "a"), seg("subtask", 100, 200, "b"))
+
+
+def test_approved_steps_derive_wrong_name_and_boundary_only_past_one_second():
+    doc = ep_with_two_steps()
+    a, b = sub_at(doc, 0).id, sub_at(doc, 100).id
+    doc = edit(doc, "set_status", a, status="approved")
+    doc = edit(doc, "set_bounds", b, start_frame=100, end_frame=230)  # 30 frames = 1.0 s at 30 fps: not past it
+    doc = edit(doc, "set_status", b, status="approved")
+    assert reviews.errors(doc) == {a: [], b: []}
+    doc = edit(doc, "set_bounds", b, start_frame=100, end_frame=231)  # 31 frames: 1.03 s
+    doc = edit(doc, "set_text", a, text="grab a")
+    assert reviews.errors(doc) == {a: ["wrong_name"], b: ["boundary"]}
+    doc = edit(doc, "set_text", b, text="c")
+    assert reviews.errors(doc)[b] == ["wrong_name", "boundary"]
+    assert reviews.errors(doc, label=lambda t: {"grab a": "a"}.get(t, t))[a] == []  # an alias of the same label is no rename
+
+
+def test_pending_and_rejected_with_nothing_in_place_are_unresolved_and_deleted_is_invented():
+    doc = ep_with_two_steps()
+    a, b = sub_at(doc, 0).id, sub_at(doc, 100).id
+    assert reviews.errors(doc) == {a: ["unresolved"], b: ["unresolved"]}
+    doc = edit(edit(doc, "set_status", a, status="rejected"), "delete", b)
+    assert reviews.errors(doc) == {a: ["unresolved"], b: ["invented"]}
+
+
+def test_split_and_merge_are_granularity_on_the_prediction_and_nothing_on_the_pieces():
+    doc = ep_with_two_steps()
+    a, b = sub_at(doc, 0).id, sub_at(doc, 100).id
+    split = edit(doc, "split", a, at_frame=50)
+    got = mistakes(split)
+    assert got[(0, 100, "a")] == ["granularity"] and got[(0, 50, "a")] == [] and got[(50, 100, "a")] == []
+    merged = edit(doc, "merge", a, with_id=b)
+    got = mistakes(merged)
+    assert got[(0, 100, "a")] == got[(100, 200, "b")] == ["granularity"] and got[(0, 200, "a; b")] == []
+
+
+def test_added_step_is_missed_unless_it_replaces_a_rejected_prediction():
+    doc = ep_with_two_steps()
+    a = sub_at(doc, 0).id
+    added = edit(doc, "add", level="subtask", start_frame=200, end_frame=300, text="c")
+    assert mistakes(added)[(200, 300, "c")] == ["missed"]
+    redrawn = edit(edit(doc, "set_status", a, status="rejected"), "add", level="subtask", start_frame=0,
+                   end_frame=100, text="z")
+    got = mistakes(redrawn)
+    assert got[(0, 100, "a")] == ["wrong_name"] and got[(0, 100, "z")] == []
+    same = edit(edit(doc, "set_status", a, status="rejected"), "add", level="subtask", start_frame=10,
+                end_frame=100, text="a")
+    assert mistakes(same)[(0, 100, "a")] == []  # redrawn within a second under the same name: correct
+
+
+def test_a_chosen_error_type_replaces_the_derived_one_except_on_unresolved_steps():
+    doc = ep_with_two_steps()
+    a, b = sub_at(doc, 0).id, sub_at(doc, 100).id
+    doc = edit(doc, "set_error_type", a, error_type="out_of_order")
+    assert reviews.errors(doc)[a] == ["unresolved"]  # still pending: decide it first
+    doc = edit(edit(doc, "set_status", a, status="approved"), "set_text", b, text="other")
+    doc = edit(doc, "set_status", b, status="approved")
+    assert reviews.errors(doc) == {a: ["out_of_order"], b: ["wrong_name"]}
+    doc = edit(doc, "set_error_type", b, error_type="none")
+    assert reviews.errors(doc)[b] == [] and reviews.derived_errors(doc)[b] == ["wrong_name"]
+    added = edit(doc, "add", level="subtask", start_frame=200, end_frame=300, text="c")
+    c = sub_at(added, 200).id
+    assert reviews.errors(edit(added, "set_error_type", c, error_type="none"))[c] == []
+
+
+def test_set_error_type_sets_each_value_clears_and_refuses_unknown_values_and_non_subtasks():
+    doc = ep_with_two_steps()
+    a = sub_at(doc, 0).id
+    for value in ("wrong_name", "invented", "missed", "boundary", "out_of_order", "none"):
+        assert sub_at(edit(doc, "set_error_type", a, error_type=value), 0).review.error_type == value
+    chosen = edit(doc, "set_error_type", a, error_type="boundary")
+    assert edit(chosen, "set_error_type", a, error_type="boundary") == chosen  # no-op: no new revision
+    assert sub_at(edit(chosen, "set_error_type", a, error_type=None), 0).review.error_type is None
+    with pytest.raises(BlockedEdit, match="^Unknown label mistake 'rewording'"):
+        edit(doc, "set_error_type", a, error_type="rewording")
+    with pytest.raises(BlockedEdit, match="^Only subtasks have a label mistake$"):
+        edit(doc, "set_error_type", by_start(doc, "episode", 0).id, error_type="none")
+
+
+def test_an_approved_step_never_loses_its_name():
+    doc = make_named = reviews.from_prediction(PredictionFile.model_validate({"video_id": "v", "model": "m", "version": "1", "segments": [
+        {"level": "episode", "start_frame": 0, "end_frame": 90, "text": "Fold"},
+        {"level": "subtask", "start_frame": 0, "end_frame": 90, "text": "Grasp"}]}), 90, 30.0, "v.m.json")
+    doc = reviews.apply_edit(doc, {"op": "set_status", "id": "s001", "status": "approved"}, "ann")
+    with pytest.raises(reviews.BlockedEdit, match="needs a name"):
+        reviews.apply_edit(doc, {"op": "set_text", "id": "s001", "text": "  "}, "ann")
+    with pytest.raises(reviews.BlockedEdit, match="Describe it first"):
+        reviews.apply_edit(make_named, {"op": "add", "level": "other", "start_frame": 0, "end_frame": 9, "text": "", "status": "approved"}, "ann")
+
+
+def test_export_checks_the_rules_again_instead_of_trusting_the_file():
+    doc = reviews.from_prediction(PredictionFile.model_validate({"video_id": "v", "model": "m", "version": "1", "segments": [
+        {"level": "episode", "start_frame": 0, "end_frame": 90, "text": "Fold"},
+        {"level": "subtask", "start_frame": 0, "end_frame": 60, "text": "Grasp"},
+        {"level": "subtask", "start_frame": 40, "end_frame": 90, "text": "Fold"}]}), 90, 30.0, "v.m.json")
+    for s in doc.segments:
+        s.review.status, s.validation_error = "approved", None  # a file edited by hand hides the overlap
+    rows, skipped = reviews.export_rows(doc)
+    assert rows == [] and sorted(skipped["flagged"]) == ["s001", "s002"]

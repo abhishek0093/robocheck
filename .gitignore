@@ -17,6 +17,9 @@ __pycache__/
 app.db*
 web/node_modules/
 web/dist/
+# the demo wheel (make demo-wheel)
+/build/
+/dist/
 exports/
 # Prelabeling: cached video features and trained models, rebuilt by make prelabel and make train
 features/
@@ -24,4 +27,11 @@ features/
 # Labels: model predictions and saved reviews in the default data folder (the repo root)
 /predictions/
 /reviews/
+# import-labels: each dataset's labels as given, what could not be shown, and the seeded draw
+/imports/
+# one file per imported task: its episodes and test episodes; and the step names its models learn
+/tasks/
+/names/
+# audit pages: published by hand after the licence check
+/audits/
 self_notes.txt

@@ -22,7 +22,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-from .models import IDLE_LEVELS, Comment, Original, PredictionFile, Provenance, Review, ReviewFile, Segment, VideoInfo, live
+from typing import get_args
+
+from .models import (IDLE_LEVELS, Comment, EpisodeRecord, ErrorType, Original, PredictionFile, Provenance, Review, ReviewFile, Segment,
+                     VideoInfo, live)
 
 LEVEL_NAMES = {"cycle": "Cycle", "episode": "Episode", "subtask": "Subtask", "other": "Other"}
 PARENT_LEVEL = {"subtask": "episode", "episode": "cycle"}
@@ -171,7 +174,12 @@ def assign_parents(doc: ReviewFile) -> dict[str, list[tuple[str, str | None]]]:
         if len(parents) > 1:
             issues[s.id].append(("several_parents", parents[0].id))
         elif s.level == "subtask":
-            issues[s.id].append(("no_parent", None))
+            only = [e for e in doc.segments if e.level == "episode"]
+            if (len(only) == 1 and only[0].review.status == "rejected"
+                    and (only[0].start_frame, only[0].end_frame) == (0, doc.video.num_frames)):
+                s.parent_id = only[0].id  # a LeRobot episode rejected as unusable keeps its steps; nothing to fix
+            else:
+                issues[s.id].append(("no_parent", None))
         else:
             partial = [c for c in alive if c.level == "cycle" and overlaps(c, s)]
             if partial:
@@ -315,6 +323,99 @@ def changes(doc: ReviewFile, label=lambda text: text) -> dict:
     return out
 
 
+BOUNDARY_S = 1.0  # an edge moved by more than this many seconds is a boundary error (audit rubric, Dec 17 R1)
+UNRESOLVED = "unresolved"  # a predicted subtask still pending, or rejected with nothing in its place: no type yet
+GRANULARITY = "granularity"  # split or merged into pieces: reported, not an error
+
+
+def compared_with(doc: ReviewFile) -> dict[str, Segment]:
+    """Each predicted subtask whose review kept a step in its place, mapped to the step it is compared with (Dec 17
+    R1): an approved one to itself, with its current frames and text; a rejected one (not deleted, split or merged)
+    to the live subtask the reviewer drew over it, the one overlapping it most. Pending ones, and rejected ones with
+    nothing in their place, are left out."""
+    subs = [s for s in doc.segments if s.level == "subtask"]
+    split_from = {d for s in subs for d in s.review.derived_from}
+    drawn = [a for a in live(subs) if not a.idle and a.review.original is None and not a.review.derived_from]
+    out = {}
+    for s in subs:
+        if s.review.original is None or s.review.status == "pending":
+            continue
+        if s.review.status == "approved":
+            out[s.id] = s
+            continue
+        if s.review.deleted or s.id in split_from:
+            continue
+        over = [a for a in drawn if overlaps(a, s)]
+        if over:
+            out[s.id] = max(over, key=lambda a: min(a.end_frame, s.end_frame) - max(a.start_frame, s.start_frame))
+    return out
+
+
+def edge_shifts(s: Segment, target: Segment, fps: float) -> list[float]:
+    """How far, in seconds, each edge of a predicted subtask's original moved to the step it is compared with."""
+    o = s.review.original
+    return [abs(target.start_frame - o.start_frame) / fps, abs(target.end_frame - o.end_frame) / fps]
+
+
+def derived_errors(doc: ReviewFile, label=lambda text: text) -> dict[str, list[str]]:
+    """The label mistakes each subtask's review record shows (Dec 17 R1), before any Review.error_type override.
+    [] means correct. Predicted subtasks (review.original set):
+    - pending, or rejected with nothing overlapping it in its place: [UNRESOLVED];
+    - deleted (not a real step): invented; split or merged into pieces: granularity;
+    - otherwise compared with the step in its place (compared_with): wrong_name when the label changed, boundary
+      when an edge moved by more than BOUNDARY_S.
+    A live subtask the reviewer added is missed, unless it replaces a rejected prediction it overlaps. Split and
+    merge pieces and idle marks carry nothing: the predicted subtask they came from holds the type. label maps a
+    text to its canonical label, so an alias is not a rename."""
+    subs = [s for s in doc.segments if s.level == "subtask"]
+    split_from = {d for s in subs for d in s.review.derived_from}
+    targets = compared_with(doc)
+    replacements = {t.id for sid, t in targets.items() if t.id != sid}
+    out = {}
+    for s in subs:
+        o = s.review.original
+        if o is None:
+            missed = s.review.status != "rejected" and not s.idle and not s.review.derived_from
+            out[s.id] = ["missed"] if missed and s.id not in replacements else []
+        elif s.review.status == "rejected" and s.review.deleted:
+            out[s.id] = ["invented"]
+        elif s.id in split_from and s.review.status == "rejected":
+            out[s.id] = [GRANULARITY]
+        elif s.id not in targets:
+            out[s.id] = [UNRESOLVED]
+        else:
+            out[s.id] = changed_kinds(s, targets[s.id], doc.video.fps, label)
+    return out
+
+
+def changed_kinds(s: Segment, target: Segment, fps: float, label=lambda text: text) -> list[str]:
+    """What comparing a predicted subtask's original with the step in its place shows: wrong_name when the label
+    changed, boundary when an edge moved by more than BOUNDARY_S."""
+    return (["wrong_name"] if label(target.text) != label(s.review.original.text) else []) + \
+        (["boundary"] if max(edge_shifts(s, target, fps)) > BOUNDARY_S else [])
+
+
+def mistake_preview(doc: ReviewFile) -> dict[str, list[str]]:
+    """derived_errors for the label mistake line: a pending predicted subtask the reviewer already renamed or moved also
+    shows what that edit will count as once decided, after UNRESOLVED (the audit still refuses it)."""
+    out = derived_errors(doc)
+    for s in doc.segments:
+        if s.level == "subtask" and s.review.status == "pending" and s.review.original is not None:
+            out[s.id] = [UNRESOLVED, *changed_kinds(s, s, doc.video.fps)]
+    return out
+
+
+def errors(doc: ReviewFile, label=lambda text: text) -> dict[str, list[str]]:
+    """derived_errors with each reviewer's choice applied: a Review.error_type replaces the derived list ("none":
+    no mistake), except on a subtask still unresolved, which needs a decision first."""
+    out = derived_errors(doc, label)
+    for s in doc.segments:
+        chosen = s.review.error_type
+        if s.id in out and chosen is not None and out[s.id] != [UNRESOLVED]:
+            out[s.id] = [] if chosen == "none" else [chosen]
+    return out
+
+
 def walk_order(doc: ReviewFile, level: str, hidden: set[str] | None = None) -> list[str]:
     """Guided walk (design review D6), including uncovered rejected segments; covered ones are skipped."""
     hidden = covered(doc) if hidden is None else hidden
@@ -369,13 +470,40 @@ def view(doc: ReviewFile) -> dict:
         "errors": sum(s.validation_error is not None for s in doc.segments),
         "covered": sorted(hidden),
         "first_pending": next((i for i in subtask_walk if by_id[i].review.status == "pending"), None),
+        "mistakes": mistake_preview(doc),  # per subtask, before Review.error_type (the "From your edits" choice)
     }
+
+
+def status(doc: ReviewFile) -> str:
+    """"not-started" (never saved), "in-progress" (steps still pending) or "reviewed" (every step decided, or the
+    episode rejected as unusable): the one rule the picker, Next episode, the Overview and training share."""
+    if doc.revision == 0:
+        return "not-started"
+    done, total = counts(doc)["subtask"]
+    return "reviewed" if rejected_episode(doc) or (total > 0 and done == total) else "in-progress"
+
+
+def rejected_episode(doc: ReviewFile) -> bool:
+    """A LeRobot episode the reviewer rejected as a whole: it is unusable, whatever its steps say."""
+    episodes = [s for s in doc.segments if s.level == "episode"]
+    return len(episodes) == 1 and episodes[0].review.status == "rejected"
+
+
+def left_out(doc: ReviewFile) -> str | None:
+    """Why a LeRobot episode's review neither trains nor scores a model, or None when it does both."""
+    if status(doc) != "reviewed":
+        return "not finished"
+    if rejected_episode(doc):
+        return "episode rejected"
+    if not any(s.level == "subtask" and s.review.status == "approved" and not s.idle for s in doc.segments):
+        return "no approved steps"
+    return None
 
 
 # ---------------------------------------------------------------- edits
 
 def _next_human_id(doc: ReviewFile) -> str:
-    nums = [int(s.id[1:]) for s in doc.segments if s.id.startswith("h") and s.id[1:].isdigit()]
+    nums = [int(s.id[1:]) for s in doc.segments if s.id.startswith("h") and s.id[1:].isdecimal()]
     return f"h{max(nums, default=0) + 1:03d}"
 
 
@@ -540,9 +668,43 @@ def _trim_siblings(doc: ReviewFile, level: str, start: int, end: int, names: dic
             s.review.reviewer, s.review.reviewed_at = user, now()
 
 
-def apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
+def lock_problem(doc: ReviewFile, record: EpisodeRecord) -> str | None:
+    """Why a document can't be the review of this LeRobot episode, or None. The dataset fixes the episode's bounds and
+    task, so a review is that one episode with subtasks inside. Records without a dataset are free."""
+    if not is_locked(record):
+        return None
+    episodes = [s for s in doc.segments if s.level == "episode"]
+    if [(e.start_frame, e.end_frame, e.text) for e in episodes] != [(0, record.num_frames, record.task or "Episode")]:
+        return "The episode's bounds and task are set by the dataset; reload the episode"
+    if extra := next((s for s in doc.segments if s.level in ("cycle", "other")), None):
+        return f"A LeRobot episode has only subtasks, but {extra.id} is a {LEVEL_NAMES[extra.level].lower()}; reload the episode"
+    return None
+
+
+def is_locked(record: EpisodeRecord) -> bool:
+    return record.dataset is not None and record.episode_index is not None
+
+
+def _check_lock(doc: ReviewFile, edit: dict) -> None:
+    """Refuse an edit a LeRobot episode does not allow: its episode can only be approved, rejected or commented on,
+    only subtasks can be added, and the steps of a rejected (unusable) episode are frozen until it is restored."""
+    target = next((s for s in doc.segments if s.id == edit.get("id")), None)
+    if target is not None and target.level == "episode":
+        if edit.get("op") not in ("set_status", "comment"):
+            raise BlockedEdit("Set by the dataset; edit its subtasks instead. R marks the whole episode unusable")
+        return
+    if edit.get("op") == "add" and edit.get("level") != "subtask":
+        raise BlockedEdit("A LeRobot episode has only subtasks; add a subtask instead")
+    if rejected_episode(doc):
+        raise BlockedEdit("The episode is rejected; restore it first (select it, then A)")
+
+
+def apply_edit(doc: ReviewFile, edit: dict, user: str, locked: bool = False) -> ReviewFile:
     """Apply one edit (see _apply_edit) and return the new document; the input is not modified. An edit that
-    decides the last open subtask of a pending episode approves the episode too (_close_out)."""
+    decides the last open subtask of a pending episode approves the episode too (_close_out). locked: the review of a
+    LeRobot episode, whose bounds and task the dataset sets (is_locked)."""
+    if locked:
+        _check_lock(doc, edit)
     new = _apply_edit(doc, edit, user)
     _close_out(doc, new, user)
     return new
@@ -637,6 +799,8 @@ def _apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         text = _field(edit, "text", str)
         if text == target.text:
             return new
+        if not text.strip() and target.review.status == "approved":
+            raise BlockedEdit("An approved step needs a name; mark it pending first (U)")
         target.text = text
         decided_by_editor()
         refresh(new)
@@ -652,6 +816,18 @@ def _apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
         if outcome == target.outcome:
             return new
         target.outcome = outcome
+        decided_by_editor()
+        return new
+    if op == "set_error_type":
+        # The label mistake list (design review DR10): None is "From your edits", the derived type.
+        chosen = _field(edit, "error_type", str, None)
+        if chosen is not None and chosen not in get_args(ErrorType):
+            raise BlockedEdit(f"Unknown label mistake {chosen!r}; use one of {', '.join(get_args(ErrorType))}")
+        if target.level != "subtask":
+            raise BlockedEdit("Only subtasks have a label mistake")
+        if chosen == target.review.error_type:
+            return new
+        target.review.error_type = chosen
         decided_by_editor()
         return new
     if op == "comment":
@@ -695,6 +871,8 @@ def _apply_edit(doc: ReviewFile, edit: dict, user: str) -> ReviewFile:
             raise BlockedEdit("Idle can only mark a subtask or an other segment")
         if status not in ("pending", "approved"):
             raise BlockedEdit(f"Unknown status {status!r}; use pending or approved")
+        if status == "approved" and not idle and not text.strip():
+            raise BlockedEdit("Describe it first (E)")
         if start < 0 or end <= start:
             raise BlockedEdit("The new segment needs a start before its end, inside the video")
         if trim:
@@ -764,8 +942,10 @@ def export_rows(doc: ReviewFile) -> tuple[list[dict], dict]:
     """Training rows: approved subtasks whose parent episode is approved (parent design export).
 
     Returns the rows and the counts export prints: idle subtasks (never training rows, checked first),
-    flagged segments, and approved subtasks skipped because their episode is pending or rejected (eng D13).
+    flagged segments, and approved subtasks skipped because their episode is pending or rejected (eng D13). The rules
+    are checked again here, never read from the file's stored errors.
     """
+    refresh(doc)
     segs = {s.id: s for s in doc.segments}
     fps = doc.video.fps
     rows, skipped_parent, flagged, idle = [], [], [], []

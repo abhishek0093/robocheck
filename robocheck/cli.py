@@ -3,14 +3,21 @@
     python -m robocheck.cli review [--port 8000]   run the review app on http://127.0.0.1 (this machine only)
     python -m robocheck.cli add-user NAME          add a reviewer account (asks for the password)
     python -m robocheck.cli import-lerobot DIR --camera KEY  write an episode record for each downloaded episode
+    python -m robocheck.cli import-labels DATASET --camera KEY  draw a seeded sample of labelled episodes to review
+    python -m robocheck.cli audit OWNER/NAME --spot-checked N --disagreements M  write the dataset's audit page
+                                                   and its reviewed labels (sidecar parquet)
+    python -m robocheck.cli apply-labels DIR SIDECAR --out NEW  write reviewed labels into a new folder in DIR's layout
     python -m robocheck.cli frames [VIDEO_ID ...]  check each episode record against its video file again
     python -m robocheck.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
+    python -m robocheck.cli update OWNER/NAME --task NAME  learn from a task's finished reviews (Update model)
+    python -m robocheck.cli use-model FILE         add a shared model for an imported task and draft with it
     python -m robocheck.cli train                  learn the prelabeling model from approved reviews
     python -m robocheck.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
     python -m robocheck.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
 
-review, import-lerobot, frames, export, train, prelabel and report take --root DIR to use another data folder; train and report take
---taxonomy FILE, the label list. train and prelabel need the ML dependencies (make install-ml); report needs only numpy.
+Those that read the data folder take --root DIR to use another one. import-labels, export and update take --task NAME for
+one task of a dataset. train and report take --taxonomy FILE, a label list written by hand. update, use-model, train and
+prelabel need the ML dependencies (make install-ml); report needs only numpy.
 """
 import argparse
 import getpass
@@ -25,6 +32,7 @@ from pathlib import Path
 from . import library, reviews, video
 from .library import ROOT
 from .models import PredictionFile, Taxonomy, live
+from .tasks import write_atomic
 
 
 def cmd_review(args) -> int:
@@ -105,6 +113,185 @@ def cmd_import(args) -> int:
     return 1 if problems else 0
 
 
+def import_episode(root: Path, vid: str, record, starts: list, revision: str) -> tuple[int, bool]:
+    """Set one labelled episode up for review. Returns how many labels could not be shown, and whether a saved review
+    kept its predictions/ file as it was."""
+    from . import lerobot
+
+    subtasks, notes = lerobot.spans_from_starts(starts, record.fps, record.num_frames)
+    pred = lerobot.episode_prediction(vid, record, subtasks, lerobot.SOURCE, revision).model_dump_json(indent=1)
+    write_atomic(root / library.EPISODES / f"{vid}.json", record.model_dump_json(indent=1, exclude_none=True))
+    write_atomic(root / "imports" / f"{vid}.{lerobot.SOURCE}.json", pred)
+    skipped = root / "imports" / f"{vid}.{lerobot.SOURCE}.skipped.json"
+    if notes:
+        write_atomic(skipped, json.dumps(notes, indent=1))
+    elif skipped.exists():
+        skipped.unlink()
+    reviewed = (root / "reviews" / f"{vid}.json").exists()
+    if not reviewed:  # never replace the file a saved review was made from
+        write_atomic(root / "predictions" / f"{vid}.{lerobot.SOURCE}.json", pred)
+    return sum(not n["kept"] for n in notes), reviewed
+
+
+def import_task(args, dataset_dir: Path, info: dict, fetch, revision: str) -> int:
+    """import-labels --task: episodes of one task, added to its task file (tasks.py)."""
+    from . import lerobot, tasks
+
+    dataset = lerobot.checked_dataset(args.root, dataset_dir, info, args.camera)[1]
+    before = tasks.load(args.root, tasks.key(dataset, args.task, args.camera))
+    have = {e.episode_index for e in before.episodes} if before else set()
+    size = args.sample if args.sample is not None else 0 if args.unlabelled else 16
+    found, refused = lerobot.task_sample(args.root, dataset_dir, info, fetch, args.camera, args.task, args.episodes,
+                                         size, args.unlabelled, args.seed, have)
+    shown = kept = 0
+    for vid, record, starts in found:
+        if starts:
+            hidden, reviewed = import_episode(args.root, vid, record, starts, revision)
+            shown, kept = shown + hidden, kept + reviewed
+        else:
+            write_atomic(args.root / library.EPISODES / f"{vid}.json", record.model_dump_json(indent=1, exclude_none=True))
+    task = tasks.add(args.root, dataset, args.task, args.camera, {r.episode_index: vid for vid, r, _ in found},
+                     args.labels_by, revision)
+    bare = sum(not starts for _, _, starts in found)
+    print(f"{len(found)} episodes of {args.task!r} from {dataset} at {revision}"
+          + (f", {bare} of them with no labels" if bare else "") + f"; {len(task.episodes)} imported in all")
+    if args.episodes is None and len(found) < size + args.unlabelled:
+        print(f"  only {len(found)} of the {size + args.unlabelled} asked for could be drawn")
+    for line in refused:
+        print(f"  refused {line}")
+    if shown:
+        print(f"  {shown} labels could not be shown (listed in imports/*.skipped.json)")
+    if kept:
+        print(f"  {kept} episodes already have a saved review; their predictions/ file was left as it was")
+    print(f"  labels written by: {task.labels_by} (change it with --labels-by people or --labels-by machine)")
+    print("next: make review")
+    return 0
+
+
+def cmd_import_labels(args) -> int:
+    """Set a LeRobot dataset's labelled episodes up for review: with --task, episodes of one task for the learning loop;
+    without, a seeded sample of the whole dataset for the audit (eng D15). Each gets its record, its labels untouched in
+    imports/<video_id>.dataset.json with the labels that could not be shown as given in .skipped.json, and a copy for
+    the app in predictions/. The audit's draw is kept in imports/<dataset>.sample.json."""
+    from . import lerobot, tasks
+
+    if args.task is None and (args.episodes or args.unlabelled or args.labels_by):
+        sys.exit("import-labels FAILED: --episodes, --unlabelled and --labels-by need --task")
+    if args.revision is None:  # a later import of a task stays on the commit of the first
+        known = tasks.load(args.root, tasks.key(args.dataset, args.task, args.camera)) if args.task else None
+        args.revision = known.revision if known and known.revision not in (None, "local") else "main"
+
+    local = Path(args.dataset).expanduser()
+    try:
+        if local.is_dir():
+            dataset_dir, revision = local.resolve(), "local"
+            fetch = lerobot.local_source(dataset_dir)
+        else:
+            if args.dataset.count("/") != 1:
+                sys.exit(f"import-labels FAILED: {args.dataset} is neither a folder nor a Hub dataset id like owner/name")
+            dataset_dir = args.root / "downloads" / args.dataset
+            fetch, revision = lerobot.hub_source(args.dataset, args.revision, dataset_dir)
+        info = json.loads(fetch("meta/info.json").read_text())
+        note = lerobot.label_layout(info, args.dataset)
+        if note:
+            print(f"note: {note}")
+        if args.task is not None:
+            return import_task(args, dataset_dir, info, fetch, revision)
+        args.sample = 30 if args.sample is None else args.sample
+        sample, draw = lerobot.sample_labelled(args.root, dataset_dir, info, fetch, args.camera, args.sample, args.seed)
+    except (ValueError, OSError, subprocess.CalledProcessError) as err:
+        # OSError includes Hub download errors; files already fetched stay in downloads/, so a re-run resumes
+        sys.exit(f"import-labels FAILED: {err}")
+    for vid, _, _ in sample:
+        blocker = [p.name for p in sorted((args.root / "predictions").glob(f"{vid}.*.json"))
+                   if p.name != f"{vid}.{lerobot.SOURCE}.json"]
+        if blocker:
+            sys.exit(f"import-labels FAILED: predictions/{blocker[0]} exists and the app opens one prediction file per "
+                     "episode; move it aside first")
+    shown = kept = 0
+    for vid, record, starts in sample:
+        hidden, reviewed = import_episode(args.root, vid, record, starts, revision)
+        shown, kept = shown + hidden, kept + reviewed
+    name = draw["dataset"]
+    write_atomic(args.root / "imports" / f"{name.replace('/', '__')}.sample.json",
+               json.dumps({**draw, "revision": revision, "sampled": [vid for vid, _, _ in sample]}, indent=1))
+    results = Counter(step["result"] for step in draw["walk"])
+    cov = draw["coverage"]
+    print(f"{len(sample)} of {args.sample} episodes drawn from {name} at {revision} (seed {args.seed}): walked "
+          f"{len(draw['walk'])}, {results['no labels']} with no labels, {results['refused']} refused")
+    if len(sample) < args.sample:
+        print(f"  only {len(sample)} labelled episodes could be drawn")
+    print(f"  coverage: {cov['unlabelled']} of {cov['episodes']} episodes in {len(cov['data_files'])} data files have "
+          "no subtask labels")
+    for step in draw["walk"]:
+        if step["result"] == "refused":
+            print(f"  refused episode {step['episode']}: {step['reason']}")
+    if shown:
+        print(f"  {shown} labels could not be shown (listed in imports/*.skipped.json)")
+    if kept:
+        print(f"  {kept} episodes already have a saved review; their predictions/ file was left as it was")
+    return 0
+
+
+def robocheck_commit() -> str:
+    """The commit the audit ran from, for its page, flagged when tracked files have changes."""
+    git = ["git", "-C", str(ROOT)]
+    try:
+        head = subprocess.run([*git, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)
+        dirty = subprocess.run([*git, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True,
+                               check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown (not a git checkout)"
+    return f"{head.stdout.strip()} with local changes" if dirty.stdout.strip() else head.stdout.strip()
+
+
+def cmd_audit(args) -> int:
+    """Write the audit page of a dataset's drawn and reviewed episodes (audits/<owner>__<name>.md by default) and its
+    reviewed labels beside it (<page>.labels.parquet, the sidecar)."""
+    from . import audit, lerobot
+
+    try:
+        result = audit.read(args.root, args.dataset)
+    except audit.Refused as err:
+        sys.exit(f"audit refused: {err}")
+    figs = audit.figures(result["episodes"])
+    out = args.out or args.root / "audits" / f"{audit.file_name(args.dataset)}.md"
+    commit = robocheck_commit()
+    write_atomic(out, audit.page(result, figs, commit, args.spot_checked, args.disagreements))
+    sidecar = out.with_suffix(".labels.parquet")
+    lerobot.write_sidecar(audit.sidecar_rows(result["episodes"]), sidecar,
+                          {"dataset": args.dataset, "revision": result["draw"]["revision"], "commit": commit})
+    anyone, f1, name = figs["errors"]["any"], figs["f1"], figs["name_accuracy"]
+    print(f"{args.dataset}: {figs['n']} episodes audited, {len(result['unusable'])} unusable -> "
+          f"{os.path.relpath(out, Path.cwd())}")
+    print(f"  reviewed labels -> {os.path.relpath(sidecar, Path.cwd())}")
+    f1_text = "none" if f1["value"] is None else f"{f1['value']:.1f}"
+    name_text = "none" if name["value"] is None else f"{name['value']:.0f}%"
+    print(f"  episodes with an error: {anyone['episodes']} of {figs['n']}; boundary F1@50 {f1_text}; "
+          f"name accuracy {name_text}")
+    lows = [f"{label} {fmt(f['ci'][0])}" for label, f, fmt in [("F1@50", f1, lambda x: f"{x:.1f}"),
+                                                                ("name accuracy", name, lambda x: f"{x:.0f}%")]
+            if f["ci"]]
+    lows_text = f" ({', '.join(lows)})" if lows else ""
+    print(f"  quality bar (lower ends: boundary F1@50 >= {audit.F1_BAR:g}, name accuracy >= {audit.NAME_BAR:g}%): "
+          f"{'met' if audit.meets_bar(figs) else 'not met'}{lows_text}")
+    return 0
+
+
+def cmd_apply_labels(args) -> int:
+    """Write a sidecar's reviewed labels into a new folder in the dataset's own layout (eng D13)."""
+    from . import lerobot
+
+    try:
+        done = lerobot.apply_labels(args.dataset_dir, args.sidecar, args.out)
+    except (ValueError, OSError) as err:
+        sys.exit(f"apply-labels FAILED: {err}\n{args.out} was not made and {args.dataset_dir} is unchanged")
+    print(f"{done['episodes']} episodes' labels written into {done['files']} data files in {args.out}; everything "
+          f"else links to {args.dataset_dir}")
+    print(f"  checked: every other column and row, episode lengths and links. LeRobot's loader: {done['loader']}")
+    return 0
+
+
 def timing_problem(root: Path, doc) -> str | None:
     """Why a saved review can't be used with its episode record, ending with the fix, or None. An episode with no
     record can't be compared (reviews copied without their records), so its review is used as saved."""
@@ -120,7 +307,29 @@ def timing_problem(root: Path, doc) -> str | None:
     return f"{mismatch}; run make frames to check the episode and fix whichever file is wrong"
 
 
+def export_task(args) -> int:
+    """export OWNER/NAME --task: the task's finished reviews as one label file for apply-labels."""
+    from . import lerobot, overview
+
+    if len(args.video_ids) != 1:
+        sys.exit("export --task takes one dataset, as OWNER/NAME")
+    task = find_task(args.root, args.video_ids[0], args.task, args.camera)
+    rows, refused = overview.reviewed_labels(args.root, task)
+    for line in refused:
+        print(f"  left out, {line}")
+    if not rows:
+        sys.exit("export FAILED: no finished review of this task can be written back")
+    out = args.root / "exports" / f"{task.key}.labels.parquet"
+    lerobot.write_sidecar(rows, out, {"dataset": task.dataset, "revision": task.revision or "unknown",
+                                      "commit": robocheck_commit()})
+    print(f"{len({r['episode_index'] for r in rows})} episodes, {len(rows)} subtasks -> {os.path.relpath(out, Path.cwd())}")
+    print("next: make apply-labels, with the downloaded dataset, this file and --out NEW_FOLDER")
+    return 0
+
+
 def cmd_export(args) -> int:
+    if args.task is not None:
+        return export_task(args)
     reviews_dir = args.root / "reviews"
     paths = [reviews_dir / f"{v}.json" for v in args.video_ids] or sorted(reviews_dir.glob("*.json"))
     if not paths:
@@ -155,6 +364,49 @@ def cmd_export(args) -> int:
                 if ids:
                     print(f"  {kind}: {', '.join(ids)}")
     return 1 if failed else 0
+
+
+def find_task(root: Path, dataset: str, task: str, camera: str | None):
+    """The imported task a command names; exits listing the imported ones when there is none, or more than one camera."""
+    from . import tasks
+
+    known = list(tasks.load_all(root).values())
+    found = [t for t in known if (t.dataset, t.task) == (dataset, task) and camera in (None, t.camera)]
+    if len(found) == 1:
+        return found[0]
+    lines = "\n".join(f"  {t.dataset} --task {t.task!r} --camera {t.camera}" for t in found or known)
+    sys.exit(f"{'more than one camera: add --camera' if found else f'{task!r} of {dataset} is not imported here'}\n"
+             + (f"imported:\n{lines}" if lines else "import a task first (make import-labels)"))
+
+
+def cmd_update(args) -> int:
+    """The app's Update model button, in the terminal."""
+    from . import learn
+
+    task = find_task(args.root, args.dataset, args.task, args.camera)
+    lock = learn.take_lock(args.root)
+    if lock is None:
+        sys.exit("update refused: a run is already on (the app's Overview shows it)")
+    with lock:
+        return learn.main(args.root, task.key)
+
+
+def cmd_use_model(args) -> int:
+    """Add a shared model file and draft with it."""
+    from . import learn
+
+    if missing := learn.missing_packages():
+        sys.exit(f"use-model FAILED: {', '.join(missing)} not installed; run {learn.INSTALL}")
+    lock = learn.take_lock(args.root)
+    if lock is None:
+        sys.exit("use-model refused: a run is on; wait for it, or stop it in the app")
+    with lock:
+        try:
+            key, number = learn.add_shared(args.root, args.file)
+        except (learn.Refused, OSError, ValueError) as err:
+            sys.exit(f"use-model FAILED: {err}")
+        print(f"added as Model {number}, now in use; writing drafts")
+        return learn.main(args.root, key, drafts_only=True)
 
 
 def cmd_train(args) -> int:
@@ -424,13 +676,50 @@ def main() -> int:
     i.add_argument("--camera", required=True, help="the video key to review, such as observation.images.top")
     i.add_argument("--episodes", nargs="*", type=int, help="episode indexes (default: every downloaded episode)")
     i.set_defaults(func=cmd_import)
+    il = sub.add_parser("import-labels", parents=[data_root],
+                        help="draw a seeded sample of a LeRobot dataset's labelled episodes and set them up for review")
+    il.add_argument("dataset", help="a Hub dataset id (owner/name; downloaded into downloads/) or a downloaded folder")
+    il.add_argument("--camera", required=True, help="the video key to review, such as observation.images.head")
+    il.add_argument("--task", help="import episodes of this task only, for the learning loop")
+    il.add_argument("--episodes", type=int, nargs="+", help="with --task: exactly these episode numbers")
+    il.add_argument("--unlabelled", type=int, default=0, metavar="N",
+                    help="with --task: also draw N episodes that have no labels, for the model to draft")
+    il.add_argument("--labels-by", choices=["people", "machine"],
+                    help="with --task: who wrote the dataset's labels (default machine); run again to change it")
+    il.add_argument("--sample", type=int, help="episodes to draw (default 16 with --task, else 30)")
+    il.add_argument("--seed", type=int, default=0, help="the draw's seed, published with the audit (default 0)")
+    il.add_argument("--revision", help="Hub branch, tag or commit; the commit is recorded (default: the task's earlier "
+                                       "import, else main)")
+    il.set_defaults(func=cmd_import_labels)
+    a = sub.add_parser("audit", parents=[data_root],
+                       help="write the audit page of a dataset's reviewed sample (after import-labels and review)")
+    a.add_argument("dataset", help="the dataset id given to import-labels, owner/name")
+    a.add_argument("--spot-checked", type=int, required=True, help="episodes the independent spot check looked at")
+    a.add_argument("--disagreements", type=int, required=True, help="disagreements the spot check found")
+    a.add_argument("--out", type=lambda p: Path(p).resolve(), help="default: audits/<owner>__<name>.md in the data folder")
+    a.set_defaults(func=cmd_audit)
+    al = sub.add_parser("apply-labels", help="write reviewed labels into a new folder in the dataset's own layout")
+    al.add_argument("dataset_dir", type=Path, help="the downloaded dataset folder, such as downloads/owner/name")
+    al.add_argument("sidecar", type=Path, help="the label file export --task or audit wrote (.labels.parquet)")
+    al.add_argument("--out", type=Path, required=True, help="a new or empty folder; videos and meta are linked, not copied")
+    al.set_defaults(func=cmd_apply_labels)
     f = sub.add_parser("frames", parents=[data_root], help="check each episode record against its video file again")
     f.add_argument("video_ids", nargs="*", help="default: every episodes/*.json in the data folder")
     f.set_defaults(func=cmd_frames)
     e = sub.add_parser("export", parents=[data_root], help="write approved subtasks under approved episodes as JSONL")
     e.add_argument("video_ids", nargs="*", help="default: every reviews/*.json in the data folder")
+    e.add_argument("--task", help="with OWNER/NAME: write this task's finished reviews as a label file for apply-labels")
+    e.add_argument("--camera", help="needed when the task was imported from more than one camera")
     e.add_argument("--verbose", action="store_true", help="list the ids of skipped subtasks")
     e.set_defaults(func=cmd_export)
+    up = sub.add_parser("update", parents=[data_root], help="learn from a task's finished reviews (the Update model button)")
+    up.add_argument("dataset", metavar="OWNER/NAME")
+    up.add_argument("--task", required=True, help="the task, as the dataset names it")
+    up.add_argument("--camera", help="needed when the task was imported from more than one camera")
+    up.set_defaults(func=cmd_update)
+    um = sub.add_parser("use-model", parents=[data_root], help="add a shared model file for an imported task and draft with it")
+    um.add_argument("file", type=Path)
+    um.set_defaults(func=cmd_use_model)
     t = sub.add_parser("train", parents=[data_root], help="learn the prelabeling model from approved subtasks")
     t.add_argument("--taxonomy", type=lambda p: Path(p).resolve(), required=True,
                    help="the label list, a taxonomy JSON file (docs/data-formats.md)")

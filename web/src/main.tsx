@@ -13,11 +13,12 @@ import { Review } from "./Review";
 import { SignIn } from "./SignIn";
 
 function App() {
+  const [demo, setDemo] = useState<number | null>(null); // the demo's number of label mistakes; null: not the demo
   const [user, setUser] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
     onSignedOut(() => setUser(null));
-    api.me().then((me) => setUser(me.username)).catch(() => setUser(null));
+    api.me().then((me) => { setDemo(me.demo); setUser(me.username); }).catch(() => setUser(null));
   }, []);
 
   return (
@@ -27,7 +28,7 @@ function App() {
       {user === undefined ? null : user === null ? (
         <SignIn onSignedIn={setUser} />
       ) : (
-        <Review user={user} onSignOut={() => api.logout().finally(() => setUser(null))} />
+        <Review user={user} demo={demo} onSignOut={() => api.logout().finally(() => setUser(null))} />
       )}
     </>
   );

@@ -10,12 +10,17 @@ import { Header, type SaveState } from "./Header";
 import { History } from "./history";
 import { actionFor, EDIT_ACTIONS, type Action } from "./keys";
 import { InsertPanel, type InsertPanelHandle } from "./InsertPanel";
-import { addRange, besidePanel, byId, firstChild, gapOffers, idlePlacement, insertAction, markDraft, nextPending, step,
+import { addRange, besidePanel, byId, firstChild, gapOffers, idlePlacement, insertAction, markDraft, nextEpisode, nextPending, step,
   type Draft, type Gap, type PanelContext } from "./nav";
+import { Overview } from "./Overview";
+import { runText } from "./overviewText";
 import { Outline } from "./Outline";
 import { RowMenu, type MenuItem } from "./RowMenu";
 import { Stage, type PlayerHandle, type TimelinePoint } from "./Stage";
-import { LEVEL_NAMES, type Edit, type ReviewFile, type Segment, type Snapshot, type VideoItem, type WalkLevel } from "./types";
+import { derivedText, MISTAKE_CHOICES, MISTAKE_NAMES } from "./mistakes";
+import { episodeNames } from "./names";
+import { LEVEL_NAMES, type DraftVersion, type Edit, type ErrorType, type ReviewFile, type RunState, type Segment, type Skipped, type Snapshot,
+  type VideoItem, type WalkLevel } from "./types";
 
 type Load = { kind: "none" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready" };
 /** A toast label, or one written after the edit so it can use the new numbers (design H2). */
@@ -32,19 +37,24 @@ interface InsertState { ctx: PanelContext; draft: Draft; text: string; error: st
 type Conflict = { revision: number; saved_by: string | null; saved_at: string | null };
 
 
-export function Review({ user, onSignOut }: { user: string; onSignOut: () => void }) {
+export function Review({ user, demo, onSignOut }: { user: string; demo: number | null; onSignOut: () => void }) {
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [pickerOpen, setPickerOpen] = useState(true);
   const [videoId, setVideoId] = useState<string | null>(null);
   const [load, setLoad] = useState<Load>({ kind: "none" });
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [startFrame, setStartFrame] = useState(0);
+  const [taskNames, setTaskNames] = useState<[string, number][]>([]); // the task's other episodes' step names
+  const [skipped, setSkipped] = useState<Skipped[]>([]); // the labels the import left out (design DR5)
   const [selected, setSelected] = useState<string | null>(null);
   const [chip, setChip] = useState<WalkLevel>("subtask");
   const [unsaved, setUnsaved] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>({ kind: "idle" });
   const [conflict, setConflict] = useState<Conflict | null>(null);
-  const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null); // where to, once unsaved work is settled
+  const [drafts, setDrafts] = useState<DraftVersion[]>([]);
+  const [locked, setLocked] = useState(false);
+  const [draftMenu, setDraftMenu] = useState<DOMRect | null>(null);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [serverDown, setServerDown] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
@@ -63,6 +73,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const naming = useRef(false);
   const [menu, setMenu] = useState<{ id: string; anchor: DOMRect; align?: "start" } | null>(null);
   const [gapMenu, setGapMenu] = useState<{ anchor: DOMRect; items: MenuItem[] } | null>(null);
+  // The label mistake Change list (DR10): its subtask, under the line's Change button; focus goes back where it was.
+  const [mistakeMenu, setMistakeMenu] = useState<{ id: string; anchor: DOMRect; back: HTMLElement | null } | null>(null);
   const [insert, setInsert] = useState<InsertState | null>(null);
   const insertRef = useRef<InsertState | null>(null);
   insertRef.current = insert;
@@ -88,6 +100,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const view = snap?.view ?? null;
   const segs = useMemo(() => (doc ? byId(doc) : new Map<string, Segment>()), [doc]);
   const sel = selected ? segs.get(selected) ?? null : null;
+  const stepNames = useMemo(() => (doc ? episodeNames(doc) : []), [doc]);
+  const names = useMemo(() => ({ here: stepNames, task: taskNames }), [stepNames, taskNames]);
   const shownSel = sel && inflight?.id === sel.id ? { ...sel, start_frame: inflight.start, end_frame: inflight.end } : sel;
 
   const say = useCallback((text: string) => setToast((t) => ({ text, n: (t?.n ?? 0) + 1 })), []);
@@ -104,11 +118,46 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     if (s && play) player.current?.playSegment(s);
   }, []);
 
+  // The Overview lies over the review, which stays loaded, unsaved edits and undo included.
+  const [overview, setOverview] = useState(false);
+  const [update, setUpdate] = useState<RunState | null>(null); // the last model update
+  const [unseen, setUnseen] = useState(false); // it ended while the Overview was closed
+  const running = update?.status === "running";
+
   const [videosError, setVideosError] = useState<string | null>(null);
   const refreshVideos = useCallback(() => api.videos()
     .then((v) => { setVideos(v); setVideosError(null); })
     .catch((err: unknown) => setVideosError(err instanceof Error ? err.message : String(err))), []);
   useEffect(() => { void refreshVideos(); }, [refreshVideos]);
+
+  // A run goes on when the app is closed, so ask for one at the start, and follow it while it is on.
+  useEffect(() => {
+    if (!running) {
+      void api.run().then((r) => r?.status === "running" && setUpdate(r)).catch(() => {});
+      return;
+    }
+    const timer = window.setInterval(() => void api.run().then(setUpdate).catch(() => {}), 2000);
+    return () => clearInterval(timer);
+  }, [running]);
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !running) {
+      if (!overview) setUnseen(true);
+      void refreshVideos(); // new drafts
+    }
+    wasRunning.current = running;
+  }, [running, overview, refreshVideos]);
+  const openOverview = useCallback(() => {
+    editor.current?.commitText();
+    player.current?.pause();
+    setUnseen(false);
+    setPickerOpen(false);
+    setOverview(true);
+  }, []);
+  const closeOverview = useCallback(() => {
+    setOverview(false);
+    requestAnimationFrame(() => document.getElementById("overview-link")?.focus());
+  }, []);
 
   const show = useCallback((s: Snapshot) => {
     docRef.current = s.doc;
@@ -168,22 +217,35 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     signedOut: () => {},
   }), [show, say, select]);
 
-  const doOpen = useCallback(async (id: string) => {
+  const waitForQueue = useCallback(async () => {
+    while (queue.busy && !queue.stopped) await new Promise((r) => setTimeout(r, 20));
+  }, [queue]);
+
+  const opening = useRef(0); // the latest open: a slower answer to an earlier one is dropped
+  const doOpen = useCallback(async (id: string, draft?: string) => {
+    const turn = ++opening.current;
     queue.clear();
+    naming.current = false;
     setInflight(null);
     setInsert(null);
     setGapMenu(null);
     setServerDown(null);
     setBlocked(null);
     setConflict(null);
-    setLeaveTarget(null);
+    setLeaving(null);
+    setDraftMenu(null);
     setPickerOpen(false);
     setVideoId(id);
     setLoad({ kind: "loading" });
     setSnap(null);
     try {
-      const { start_frame, ...s } = await api.open(id);
+      const { start_frame, names, skipped: left, drafts: versions, locked: fixed, ...s } = await api.open(id, draft);
+      if (turn !== opening.current) return;
+      setDrafts(versions);
+      setLocked(fixed);
       setStartFrame(start_frame);
+      setTaskNames(names);
+      setSkipped(left);
       history.current = new History(s);
       baseRevision.current = s.doc.revision;
       setSaveState({ kind: "idle" });
@@ -192,42 +254,52 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
       setChip(s.view.counts.subtask[1] > 0 ? "subtask" : s.view.counts.episode[1] > 0 ? "episode" : "cycle");
       setSelected(s.view.first_pending ?? s.view.walk.subtask[0] ?? s.doc.segments[0]?.id ?? null);
     } catch (err) {
+      if (turn !== opening.current) return;
       history.current = null;
       docRef.current = null;
       setLoad({ kind: "error", message: (err as Error).message });
     }
   }, [queue, show]);
 
+  /** Leave the open review: what was typed is sent first, and unsaved work asks before it is lost. */
+  const leave = useCallback(async (go: () => void) => {
+    editor.current?.commitText();
+    await waitForQueue();
+    if ((history.current?.unsaved ?? 0) === 0 && !queue.stopped) return go();
+    setPickerOpen(false);
+    setLeaving({ go });
+  }, [queue, waitForQueue]);
+
   const openVideo = useCallback((id: string) => {
     if (id === videoId && load.kind === "ready") return setPickerOpen(false);
-    if ((history.current?.unsaved ?? 0) > 0) {
-      setPickerOpen(false);
-      return setLeaveTarget(id);
-    }
-    void doOpen(id);
-  }, [videoId, load.kind, doOpen]);
+    void leave(() => void doOpen(id));
+  }, [videoId, load.kind, doOpen, leave]);
 
   // Closing the tab with unsaved changes asks the browser's leave prompt (design D4).
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if ((history.current?.unsaved ?? 0) > 0) e.preventDefault();
+      if ((history.current?.unsaved ?? 0) > 0 || queue.busy || queue.stopped) e.preventDefault();
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+  }, [queue]);
 
   // ---------------------------------------------------------------- edits, undo, save
 
   const ready = load.kind === "ready" && doc !== null;
   const editsPaused = serverDown !== null;
 
-  const edit = useCallback((e: Edit, label: Label, opts: EditOptions = {}) => {
-    if (!docRef.current) return;
+  const edit = useCallback((e: Edit, label: Label, opts: EditOptions = {}): boolean => {
+    if (!docRef.current) return false;
     labels.current.set(e, label);
     options.current.set(e, opts);
-    if (!queue.push(e)) return setServerDown((m) => m ?? "server not responding");
+    if (!queue.push(e)) {
+      setServerDown((m) => m ?? "server not responding");
+      return false;
+    }
     if (e.op === "set_bounds") setInflight({ edit: e, id: e.id, start: e.start_frame, end: e.end_frame });
     if (opts.focusText) naming.current = true; // only once queued: a refused push must not leave keys ignored
+    return true;
   }, [queue]);
 
   const nameOf = useCallback((s: Segment) => (snap ? segmentName(snap.view, s) : LEVEL_NAMES[s.level]), [snap]);
@@ -236,17 +308,21 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     const h = history.current;
     if (!h) return;
     if (queue.busy || queue.stopped) return say("Wait for the last change to reach the server");
+    const before = h.current;
     const entry = which === "undo" ? h.undo() : h.redo();
     if (!entry) return say(which === "undo" ? "Nothing to undo" : "Nothing to redo");
     show(h.current);
     say(`${which === "undo" ? "Undid" : "Redid"}: ${entry.label}`);
     // Back to the segment the change acted on, when it exists in the restored document (design M1).
-    if (entry.focus && h.current.doc.segments.some((x) => x.id === entry.focus)) select(entry.focus, false);
+    const has = (id: string | null | undefined) => h.current.doc.segments.some((x) => x.id === id);
+    if (entry.focus && has(entry.focus)) return select(entry.focus, false);
+    if (has(selectedRef.current)) return;
+    // The selected segment went with the change (an undone add): the nearest one of the walk takes its place.
+    const gone = before.doc.segments.find((x) => x.id === selectedRef.current)?.start_frame ?? 0;
+    const starts = byId(h.current.doc);
+    const away = (id: string) => Math.abs((starts.get(id)?.start_frame ?? 0) - gone);
+    select([...h.current.view.walk[chipRef.current]].sort((a, b) => away(a) - away(b))[0] ?? null, false);
   }, [queue, say, select, show]);
-
-  const waitForQueue = useCallback(async () => {
-    while (queue.busy && !queue.stopped) await new Promise((r) => setTimeout(r, 20));
-  }, [queue]);
 
   const saving = useRef(false);
   const save = useCallback(async (overwrite = false): Promise<boolean> => {
@@ -258,8 +334,16 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     setConflict(null);
     setSaveState({ kind: "saving" });
     try {
+      if (queue.stopped) { // the change the server never got is part of what is being saved
+        setServerDown(null);
+        queue.retry();
+      }
       await waitForQueue();
       if (history.current !== h) return false; // another video was opened meanwhile
+      if (queue.stopped) {
+        setSaveState({ kind: "failed", message: "Your last change has not reached the server" });
+        return false;
+      }
       // The entry being saved: edits made while the save is in flight must not be overwritten by its answer.
       const entry = h.currentEntry;
       const s = await api.save(entry.value.doc, baseRevision.current, overwrite);
@@ -283,7 +367,19 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     } finally {
       saving.current = false;
     }
-  }, [waitForQueue, show, refreshVideos]);
+  }, [queue, waitForQueue, show, refreshVideos]);
+
+  const current = videos.find((v) => v.video_id === videoId) ?? null;
+  const following = useMemo(() => (current ? nextEpisode(videos, current) : null), [videos, current]);
+  /** Save this review, then open the task's next episode to review; a failed save stays here. */
+  const openNext = useCallback(async () => {
+    if (!following) return say("No other episode of this task is left to review");
+    const from = history.current;
+    editor.current?.commitText();
+    await waitForQueue();
+    if (((history.current?.unsaved ?? 0) > 0 || queue.stopped) && !(await save())) return;
+    if (history.current === from) void doOpen(following.video_id);
+  }, [doOpen, following, queue, save, say, waitForQueue]);
 
   // ---------------------------------------------------------------- keys
 
@@ -361,8 +457,9 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     if (start === null || end === null) return setInsert({ ...i, error: "Mark the new step first: [ on its first frame, ] after its last" });
     const text = i.text.trim();
     setInsert({ ...i, busy: true, error: null });
-    edit({ op: "add", level: i.ctx.level, text, start_frame: start, end_frame: end, trim: true }, addedLabel,
+    const sent = edit({ op: "add", level: i.ctx.level, text, start_frame: start, end_frame: end, trim: true }, addedLabel,
       { panel: true, play: true, focusText: !text });
+    if (!sent) setInsert({ ...i, busy: false }); // refused while the server is down: no answer will clear it
   }, [addedLabel, edit]);
 
   const markPanel = useCallback((which: "start" | "end") => {
@@ -471,10 +568,36 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     });
   }, [edit, nameOf, sel]);
 
+  /** Open the label mistake Change list for the selected subtask (DR10), under the editor's Change button. */
+  const openMistakes = useCallback(() => {
+    const s = sel;
+    if (!s) return;
+    if (s.level !== "subtask") return setBlocked("Only subtasks have a label mistake");
+    const button = editor.current?.mistakeButton();
+    if (!button) return;
+    setMenu(null);
+    setGapMenu(null);
+    setMistakeMenu({ id: s.id, anchor: button.getBoundingClientRect(),
+      back: document.activeElement instanceof HTMLElement ? document.activeElement : null });
+  }, [sel]);
+
+  const mistakeItems = (s: Segment): MenuItem[] => {
+    const label = view?.labels[s.id] || nameOf(s);
+    const choose = (error_type: ErrorType | null, name: string) => () =>
+      edit({ op: "set_error_type", id: s.id, error_type }, `Label mistake on ${label}: ${name}`);
+    const derived = derivedText(view?.mistakes[s.id] ?? []);
+    return [
+      { label: `From your edits · ${derived}`, disabled: editsPaused, onSelect: choose(null, `from your edits (${derived})`) },
+      ...MISTAKE_CHOICES.map((k, i) => ({ label: MISTAKE_NAMES[k], divider: i === 0, disabled: editsPaused,
+        onSelect: choose(k, MISTAKE_NAMES[k]) })),
+    ];
+  };
+
   const run = useCallback((action: Action) => {
     const d = docRef.current;
     if (action === "save") return void save();
     if (action === "help") return setShowKeys(true);
+    if (action === "nextEpisode") return ready ? void openNext() : undefined;
     if (!d || !view || !ready) return;
     if (EDIT_ACTIONS.has(action) && editsPaused) return;
     const walk = view.walk[chip];
@@ -530,7 +653,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         return edit({ op: "set_outcome", id: s.id, outcome },
           outcome === "failed" ? `Marked ${nameOf(s)} a failed attempt` : `Marked ${nameOf(s)} a success`);
       }
-      case "editText": return editor.current?.focusText();
+      case "editText": return editor.current?.focusText(true);
+      case "mistake": return openMistakes();
       case "comment": return editor.current?.focusComment();
       case "setStart": case "setEnd": {
         // The bounds as last sent: a ] still on its way must not be undone by a [ right after it (eng review).
@@ -577,8 +701,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         return edit({ op: "split", id: s.id, at_frame: at }, `Split ${nameOf(s)}`);
       }
     }
-  }, [chip, edit, editsPaused, here, mergeNext, moveLabel, nameOf, openPanel, ready, remove, save, say, sel, select,
-    shownSel, undoRedo, view]);
+  }, [chip, edit, editsPaused, here, mergeNext, moveLabel, nameOf, openMistakes, openNext, openPanel, ready, remove, save, say,
+    sel, select, shownSel, undoRedo, view]);
 
   /** Keys while the New subtask panel is open: [ ] mark, Space plays the mark, Enter adds, Esc cancels, E describes. */
   const runPanel = useCallback((action: Action) => {
@@ -611,7 +735,7 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   const keyboardFocus = useRef(false);
   useLayoutEffect(() => {
     onKeyRef.current = (e: KeyboardEvent) => {
-      if (conflict || leaveTarget || showKeys || pickerOpen || menu || gapMenu) return; // dialogs and menus own the keyboard
+      if (overview || conflict || leaving || showKeys || pickerOpen || menu || gapMenu || mistakeMenu || draftMenu) return; // dialogs and menus own the keyboard
       // Enter and Space on a button or link reached with the keyboard press it (the panel's Cancel cancels). After a
       // click on a button, Space still plays.
       if ((e.key === "Enter" || e.key === " ") && keyboardFocus.current
@@ -683,9 +807,8 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
   // The menu belongs to one row: if the selection moves away by any route, it closes (and stops owning the keys).
   useEffect(() => {
     if (menu && selected !== menu.id) setMenu(null);
-  }, [menu, selected]);
-
-  const current = videos.find((v) => v.video_id === videoId) ?? null;
+    if (mistakeMenu && selected !== mistakeMenu.id) setMistakeMenu(null);
+  }, [menu, mistakeMenu, selected]);
 
   const banner = serverDown && (
     <div className="msg bad banner" role="alert">
@@ -700,16 +823,20 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
     </div>
   );
 
-  return (
-    <div className={`app${insert ? " inserting" : ""}`} ref={appRef}>
-      <Header user={user} videos={videos} videosError={videosError} current={current} view={view} unsaved={unsaved} saveState={saveState}
+  return (<>
+    <div className={`app${insert ? " inserting" : ""}`} ref={appRef} inert={overview}>
+      <Header user={user} demo={demo} videos={videos} videosError={videosError} current={current} view={view} unsaved={unsaved} saveState={saveState}
         pickerOpen={pickerOpen} onPicker={setPickerOpen} onOpen={openVideo} onSave={() => void save()}
-        onNextError={nextError} onSignOut={onSignOut} />
+        onNextError={nextError} onSignOut={() => void leave(onSignOut)} locked={locked} hasNext={following !== null}
+        onNext={() => void openNext()} runLine={update && (running || unseen) ? runText(update) : null}
+        onOverview={current?.task_key ? openOverview : null} />
       {ready && doc && view ? (
         <>
           <Outline doc={doc} view={view} selected={selected} chip={chip} onChip={setChip} onSelect={(id) => select(id)}
             onAdd={() => run("add")} onIdle={() => run("markIdle")} onReload={() => videoId && void doOpen(videoId)}
-            menuFor={menu?.id ?? null} onMenu={(id, anchor) => { select(id, false); setMenu({ id, anchor }); }} />
+            menuFor={menu?.id ?? null} onMenu={(id, anchor) => { select(id, false); setMenu({ id, anchor }); }}
+            skipped={skipped} onSeek={(f) => player.current?.seek(f)} locked={locked}
+            source={<DraftSource doc={doc} drafts={drafts} onChange={setDraftMenu} />} />
           <Stage ref={player} src={api.videoUrl(doc.video.video_id)} startFrame={startFrame} doc={doc} view={view} selected={shownSel} loop={loop}
             playhead={playhead} onPlayhead={onPlayhead} onSelect={(id) => select(id)} onFollow={(id) => select(id, false)}
             banner={banner} toast={toastEl}
@@ -725,13 +852,14 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
                 onDraft={(draft) => setInsert((i) => i && { ...i, draft, error: null })}
                 onText={(text) => setInsert((i) => i && { ...i, text })}
                 onAdd={addFromPanel} onCancel={closePanel}
-                onSeek={(f) => player.current?.seek(f)} onScrub={(f) => player.current?.scrub(f)} />
+                onSeek={(f) => player.current?.seek(f)} onScrub={(f) => player.current?.scrub(f)}
+                names={insert.ctx.level === "subtask" ? names : null} />
             )} />
           <Editor ref={editor} doc={doc} view={view} seg={shownSel} disabled={editsPaused} blocked={blocked}
             onStatus={(status) => run(status === "approved" ? "approve" : status === "rejected" ? "reject" : "markPending")}
             onSpanIdle={() => run("markSpanIdle")}
             onAdd={addBeside} onMerge={() => mergeNext(true)} onDelete={remove}
-            onToggleFailed={() => run("toggleFailed")}
+            onToggleFailed={() => run("toggleFailed")} onMistake={openMistakes} names={names} locked={locked}
             onText={(text) => sel && edit({ op: "set_text", id: sel.id, text }, `Edited the text of ${nameOf(sel)}`)}
             onComment={(text) => sel && edit({ op: "comment", id: sel.id, text }, `Commented on ${nameOf(sel)}`)}
             onSetStart={() => run("setStart")} onSetEnd={() => run("setEnd")} />
@@ -753,18 +881,28 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
         </>
       )}
       <div className="sr-only" aria-live="polite">{toast?.text}</div>
-      {leaveTarget && (
-        <LeavePrompt unsaved={unsaved}
-          onSave={async () => { const target = leaveTarget; if (await save()) void doOpen(target); else setLeaveTarget(null); }}
-          onDiscard={() => void doOpen(leaveTarget)} onCancel={() => setLeaveTarget(null)} />
+      {leaving && (
+        <LeavePrompt unsaved={unsaved + (queue.stopped ? 1 : 0)}
+          onSave={async () => { if (await save()) leaving.go(); setLeaving(null); }}
+          onDiscard={() => { setLeaving(null); leaving.go(); }} onCancel={() => setLeaving(null)} />
       )}
       {conflict && (
         <ConflictDialog conflict={conflict} unsaved={unsaved} onOverwrite={() => void save(true)}
           onReload={() => videoId && void doOpen(videoId)} onCancel={() => setConflict(null)} />
       )}
       {showKeys && <KeyListDialog onClose={() => setShowKeys(false)} />}
+      {draftMenu && doc && (
+        <RowMenu anchor={draftMenu} align="start" label="Draft to start from" onClose={() => setDraftMenu(null)}
+          items={drafts.map((d) => ({ label: draftName(d), disabled: d.file === doc.prediction_set?.file,
+            title: d.file === doc.prediction_set?.file ? "Open now" : undefined,
+            onSelect: () => void leave(() => void doOpen(doc.video.video_id, d.file)) }))} />
+      )}
       {gapMenu && (
         <RowMenu anchor={gapMenu.anchor} align="start" label="Empty timeline" items={gapMenu.items} onClose={() => setGapMenu(null)} />
+      )}
+      {mistakeMenu && sel && sel.id === mistakeMenu.id && (
+        <RowMenu anchor={mistakeMenu.anchor} align="start" label={`Label mistake of ${nameOf(sel)}`} items={mistakeItems(sel)}
+          onClose={() => { setMistakeMenu(null); mistakeMenu.back?.focus(); }} />
       )}
       {menu && sel && sel.id === menu.id && (
         <RowMenu anchor={menu.anchor} align={menu.align} label={`Actions for ${nameOf(sel)}`} items={menuItems(sel)}
@@ -774,6 +912,33 @@ export function Review({ user, onSignOut }: { user: string; onSignOut: () => voi
           }} />
       )}
     </div>
-  );
+    {overview && current?.task_key && (
+      <Overview demo={demo !== null} taskKey={current.task_key} run={update} onRun={setUpdate} onClose={closeOverview} hasNext={following !== null}
+        onNext={() => { setOverview(false); void openNext(); }} />
+    )}
+  </>);
 }
 
+function draftName(d: DraftVersion): string {
+  return d.label === "Dataset labels" ? `Dataset labels, written by ${d.by === "people" ? "people" : "a machine"}` : d.label;
+}
+
+/** The line at the top of the outline that says which labels the review starts, or started, from. */
+function DraftSource({ doc, drafts, onChange }: {
+  doc: ReviewFile; drafts: DraftVersion[]; onChange: (anchor: DOMRect) => void;
+}) {
+  if (!doc.prediction_set) return null;
+  const used = drafts.find((d) => d.file === doc.prediction_set!.file);
+  const saved = doc.revision > 0;
+  return (
+    <div className="draft-source meta">
+      {used?.by === "machine" && <Glyph name="model" title="Labelled by a machine" />}
+      <span>{saved ? "Started from" : "Draft"}: {used ? draftName(used) : doc.prediction_set.model}</span>
+      {!saved && drafts.length > 1 && <>
+        <span className="sep">·</span>
+        <button type="button" className="linkbtn" aria-haspopup="menu"
+          onClick={(e) => onChange(e.currentTarget.getBoundingClientRect())}>Change</button>
+      </>}
+    </div>
+  );
+}

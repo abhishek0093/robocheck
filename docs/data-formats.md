@@ -8,11 +8,15 @@ The files robocheck reads and writes. Frames are 0-based integers within the epi
 
 - **`downloads/<owner>/<name>/`.** A LeRobot v3 dataset as downloaded from the Hub. Its videos are read in place; LeRobot packs many episodes into one file.
 - **`episodes/<video_id>.json`.** One [episode record](#episode-record) per episode, written by `make import`. It says which frames of which video file are the episode.
-- **`predictions/<video_id>.<model>.json`.** Model output, never modified. A video opens as revision 0 built from its one prediction file.
+- **`imports/`.** Written by `make import-labels`: each drawn episode's labels as the dataset gives them (`<video_id>.dataset.json`, in the [label format](#label-format)), the labels that could not be shown (`<video_id>.dataset.skipped.json`: a list of `{text, start_s, end_s, reason, kept}`, where `reason` is `shorter than a frame` or `outside episode` and `kept` says whether a clipped part was kept), and the draw (`<owner>__<name>.sample.json`: dataset, revision, seed, size, layout, every episode walked with its result, and how many episodes have no labels).
+- **`audits/<owner>__<name>.md`.** The audit page `make audit` writes (markdown). Text taken from the dataset (task names, refusal reasons) is escaped so it stays inside its table cell.
+- **`audits/<owner>__<name>.labels.parquet`.** The [sidecar](#sidecar): the audited episodes' reviewed labels, written beside the audit page.
+- **`predictions/<video_id>.<source>.json`.** Labels to review, never modified: `dataset` for the dataset's own, or a model's name. An imported episode with no review opens on the model in use, else on one of these; the draft line above the outline switches between them. Any other episode must have at most one.
+- **`tasks/<key>.json`, `names/<key>.json`.** One imported task and the step names its models learn ([format](#task-and-names-files)).
 - **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
 - **`exports/<video_id>.jsonl`.** Training rows from `make export`.
 - **Taxonomy file (`<task>.json`).** The fixed list of cycle, episode and step names a model learns and predicts, with `aliases` for older free-text names; `train` and `report` take it with `--taxonomy FILE`.
-- **`models/`.** Trained models; `make train` writes `models/vjepa21-tcn.pt`. Local, not in git.
+- **`models/`.** Trained models ([layout](#model-files)); `make train` writes `models/vjepa21-tcn.pt`. Local, not in git.
 - **`features/`.** Cached video features from `make train` and `make prelabel`; local, not in git.
 
 ## Episode record
@@ -85,6 +89,76 @@ A taxonomy file is the fixed label list for one task. `make train` learns these 
 - `aliases`: older or free-text step names, mapped to a listed step. Case, spacing and a final full stop never matter.
 
 A reviewer's approved subtask teaches the model only if its text is a listed step or an alias, and not if its episode is rejected (unusable). A rejected subtask that nothing replaced teaches nothing (its frames are skipped, as for a pending one); a deleted one teaches that no step is there. `make train` prints the ones it skipped, such as a segment that merges two steps; split or rename it in the app, or add an alias.
+
+## Task and names files
+
+`<key>` is the dataset, task and camera made file-safe, with a short hash. `tasks/<key>.json`, written by the import:
+
+```json
+{"dataset": "owner/name", "task": "Restocking Fridge", "camera": "observation.images.head", "labels_by": "machine",
+ "revision": "<Hub commit>", "episodes": [{"video_id": "owner__name__ep001051__head", "episode_index": 1051, "test": false}]}
+```
+
+`labels_by` is `people` or `machine`: who wrote the dataset's labels. `test` marks every fourth episode in import order;
+it never changes afterwards.
+
+`names/<key>.json` maps each step name a model learns to the reviewed texts it stands for:
+`{"pick up food": ["pick up food", "grab the food"]}`. Model updates only add to it; edit it by hand to join two names.
+
+## Model files
+
+`models/<key>/<n>/` is one kept model, numbered from 1:
+
+- `model.pt`: the network, its step names and what it was trained for (dataset, task, camera). This is the file to share.
+- `run.json`: `trained_on` (episodes), `trained_at`, `compared_with` (the model in use before it) and `learned_from`
+  (each review's revision).
+- `test/<video_id>.json`, `drafts/<video_id>.model<n>.json`: its labels for test episodes and its drafts, in the
+  [label format](#label-format).
+
+`models/<key>/current` holds the number of the model in use, `models/run.json` the state of the last run, and
+`models/<key>/log.txt` its log.
+
+## Sidecar
+
+`make export` with `--task` writes a task's finished reviews as one parquet, `exports/<key>.labels.parquet`; `make audit`
+writes the audited episodes' beside its page. One row per
+reviewed subtask, in time order; idle spans and deleted dataset labels have no row (the audit page counts the deleted
+ones).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `episode_index` | int64 | the dataset's episode |
+| `start_frame`, `end_frame` | int64 | the episode's own 0-based `frame_index`, half-open: `[start_frame, end_frame)` |
+| `text` | string | the reviewed label |
+| `source` | string | `dataset`: the dataset's label, approved as it was; `human-reviewed`: changed or added by the reviewer |
+| `error_type` | list of string | what was wrong with the dataset label(s) the row stands for: `wrong_name`, `boundary`, `missed`, `out_of_order`, `granularity` (a split or merged piece, not counted as an error); empty when nothing was |
+
+The file's metadata names the dataset (`robocheck.dataset`), its Hub revision (`robocheck.revision`, `local` for a
+local copy) and the robocheck commit (`robocheck.commit`). Load it with:
+
+```python
+import pandas as pd
+labels = pd.read_parquet("owner__name.labels.parquet")
+labels[labels.episode_index == 12]
+```
+
+`apply-labels DATASET_DIR SIDECAR --out NEW` writes these labels into a new folder in the dataset's own layout. In
+each data file holding a listed episode, that episode's `language_persistent` subtask rows are replaced on every frame:
+a label kept as the dataset gave it keeps its timestamp, a changed one starts at `start_frame / fps`, and other rows
+(plan, memory) stay. The data file keeps its row groups; `meta/`, `videos/` and the other data files are symlinks to
+the original, never copies. It refuses, writing nothing, when:
+
+- the dataset keeps its labels anywhere but `language_persistent`, or keeps statistics of that column;
+- a listed episode is not in the downloaded data files, or has no subtask rows there;
+- an episode's labels leave a span the layout can't hold: each `language_persistent` subtask lasts until the next one
+  starts, so a gap between two labels, or after the last one, has no way to be written (a first label after frame 0
+  is fine).
+
+The folder is built as `.NEW.unfinished` and renamed only after it is read back: every link resolves, every other column
+and every other episode's labels equal the original, and each listed episode has its reviewed labels on every frame.
+LeRobot's own loader then checks it too when installed (cameras you did not download are left out and named).
+
+It does not check that the folder is the revision the labels were reviewed on.
 
 ## Report output
 

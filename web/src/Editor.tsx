@@ -2,13 +2,16 @@ import { forwardRef, Fragment, useEffect, useImperativeHandle, useRef, useState 
 import { nextSibling, PUSH_LEVELS, restoreHint, segmentName } from "./blocks";
 import { formatFrame } from "./frames";
 import { Glyph, STATUS_WORD } from "./Glyph";
+import { mistakeText } from "./mistakes";
+import { comboProps, NameList, useNameList } from "./NameList";
 import { ancestors } from "./nav";
 import { LEVEL_NAMES, type ReviewFile, type Segment, type View } from "./types";
 
 export interface EditorHandle {
-  focusText: () => void;
+  focusText: (openNames?: boolean) => void; // openNames: E opens the name list; focus the app moves there does not
   focusComment: () => void;
   commitText: () => void;
+  mistakeButton: () => HTMLButtonElement | null;
 }
 
 interface Props {
@@ -27,13 +30,20 @@ interface Props {
   onMerge: () => void;
   onDelete: () => void;
   onToggleFailed: () => void;
+  onMistake: () => void;
+  locked: boolean; // the dataset sets the episode's frames and task name (reviews.apply_edit refuses changes)
+  names: { here: string[]; task: [string, number][] }; // the name list's names (eng D24/D25)
 }
+
+const NO_NAMES: [string, number][] = [];
+const NO_HERE: string[] = [];
 
 const OUTCOME_WORD = { success: "Success", failed: "Failed attempt" } as const;
 
 export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const commentRef = useRef<HTMLInputElement>(null);
+  const mistakeRef = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState(p.seg?.text ?? "");
   const [comment, setComment] = useState("");
 
@@ -45,11 +55,31 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
     if (p.seg && draft !== p.seg.text) p.onText(draft);
   }
 
+  // A pick from the name list saves that name at once and leaves the box: one edit, one ⌘Z; the blur it causes must
+  // not first save the half-typed text (design D30). Picking the current name changes nothing.
+  const skipCommit = useRef(false);
+  function pickName(name: string) {
+    if (!p.seg) return;
+    setDraft(name);
+    if (name !== p.seg.text) p.onText(name);
+    skipCommit.current = true;
+    textRef.current?.blur();
+    skipCommit.current = false;
+  }
+  // Only a subtask's name gets the list; the episode's task name is locked by the dataset.
+  const naming = p.seg?.level === "subtask";
+  const names = useNameList({ here: naming ? p.names.here : NO_HERE, task: naming ? p.names.task : NO_NAMES,
+    text: draft, saved: p.seg?.text ?? "", onPick: pickName });
+
   // No dependency list: the handle is rebuilt every render, so commitText always sees the current draft.
   useImperativeHandle(ref, () => ({
-    focusText: () => textRef.current?.focus(),
+    focusText: (openNames = false) => { // only E or a click opens the name list (design D28)
+      textRef.current?.focus();
+      if (openNames) names.open();
+    },
     focusComment: () => commentRef.current?.focus(),
     commitText,
+    mistakeButton: () => mistakeRef.current,
   }));
 
   if (!p.seg) {
@@ -68,6 +98,8 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
   const structural = s.review.status !== "rejected" && PUSH_LEVELS.has(s.level);
   const next = structural ? nextSibling(p.doc, s) : null;
   const parent = s.parent_id ? p.doc.segments.find((x) => x.id === s.parent_id) : undefined;
+  const fixed = p.locked && s.level === "episode";
+  const fixedWhy = fixed ? "Set by the dataset" : undefined;
   const parentName = parent ? segmentName(p.view, parent) : "its episode";
   // One line per status in plain words (plan 2026-10-11 G).
   const meaning = s.idle ? "A pause, not a step: export skips it."
@@ -108,13 +140,22 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
         {s.provenance.confidence !== null && <> · confidence <span className="mono">{s.provenance.confidence.toFixed(2)}</span></>}
         {s.review.derived_from.length > 0 && <> · split from <span className="mono">{s.review.derived_from.join(", ")}</span></>}
       </div>
+      {s.level === "subtask" && (
+        // The label mistake line (design review DR10/DR11): ink-2, never amber, never a status glyph.
+        <div className="meta mistake">
+          Label mistake: {mistakeText(s, p.view.mistakes[s.id] ?? [])}
+          <span className="sep">·</span>
+          <button type="button" className="linkbtn" ref={mistakeRef} aria-haspopup="menu" onClick={p.onMistake}
+            disabled={p.disabled}>Change</button> <kbd>T</kbd>
+        </div>
+      )}
       <div className="frames">
         <label>Start</label>
         <div className="field"><span className="f">f</span>{formatFrame(s.start_frame)}</div>
-        <button className="btn" onClick={p.onSetStart} disabled={p.disabled}><kbd>[</kbd> to playhead</button>
+        <button className="btn" onClick={p.onSetStart} disabled={p.disabled || fixed} title={fixedWhy}><kbd>[</kbd> to playhead</button>
         <label>End</label>
         <div className="field"><span className="f">f</span>{formatFrame(s.end_frame)}</div>
-        <button className="btn" onClick={p.onSetEnd} disabled={p.disabled}><kbd>]</kbd> to playhead</button>
+        <button className="btn" onClick={p.onSetEnd} disabled={p.disabled || fixed} title={fixedWhy}><kbd>]</kbd> to playhead</button>
         <label>Length</label>
         <div className="meta"><span className="mono">{((s.end_frame - s.start_frame) / fps).toFixed(2)}</span> s</div>
         <span />
@@ -135,13 +176,17 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
       )}
       <div>
         <label className="sr-only" htmlFor="desc">{s.level === "episode" ? "Task name" : "Description"}</label>
-        <textarea id="desc" ref={textRef} rows={3} value={draft} disabled={p.disabled}
+        <textarea id="desc" ref={textRef} rows={3} value={draft} disabled={p.disabled || fixed} title={fixedWhy}
+          {...(naming ? comboProps(names, "desc-names") : {})}
           placeholder={s.level === "episode" ? "Task name" : "Name this step (E)"}
-          onChange={(e) => setDraft(e.target.value)} onBlur={commitText}
+          onChange={(e) => { setDraft(e.target.value); names.open(); }} onMouseDown={names.open}
+          onBlur={() => { names.close(); if (!skipCommit.current) commitText(); }}
           onKeyDown={(e) => {
+            if (names.onKeyDown(e)) return; // ↑/↓, Enter on a highlighted name, the first Esc (design D29, D31)
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitText(); e.currentTarget.blur(); }
             if (e.key === "Escape") { e.preventDefault(); setDraft(s.text); requestAnimationFrame(() => textRef.current?.blur()); }
           }} />
+        {naming && <NameList list={names} listId="desc-names" field={textRef} onPick={pickName} />}
         {original && original.text !== s.text && <div className="orig">Original: <s>{original.text}</s></div>}
       </div>
       {s.level === "episode" && total > 0 && (
@@ -161,7 +206,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(p, ref) {
         <Ghost label="Add below" name="Add a step below" off={!structural} why="Only live subtasks and other segments"
           onClick={() => p.onAdd("after")} disabled={p.disabled} />
         <Ghost label="Delete" keys="⌘⌫" name={s.level === "episode" ? "Delete the episode and its subtasks" : "Delete"}
-          off={s.review.deleted} why="Already deleted"
+          off={s.review.deleted || fixed} why={fixed ? "The dataset's episode can be rejected, not deleted" : "Already deleted"}
           onClick={p.onDelete} disabled={p.disabled} />
         <Ghost label="Merge next" keys="M" name="Merge with next" off={!next}
           why={structural ? `Last in ${parentName}` : "Only live subtasks and other segments"}

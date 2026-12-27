@@ -3,8 +3,21 @@
 This guide is for people reviewing videos in robocheck. It explains what each status means and how to do every
 task, step by step. Press `?` in the app for the key list at any time.
 
-It describes the current review screen, carried over from roboreview, and its examples come from that project's
-shirt-packing video. It changes when the LeRobot import lands.
+Reviewing a LeRobot dataset? Start with [A LeRobot episode](#a-lerobot-episode). Many examples below come from a
+shirt-packing video that also has cycles and several episodes, which LeRobot episodes don't.
+
+## A LeRobot episode
+
+- **The dataset fixes the episode**: its start, end and task name are locked. You edit the subtasks inside it.
+- **The draft line** above the outline says whose labels you started from: the dataset's, a model's or Claude's. Until
+  you make the first change you can switch to another draft there; afterwards your review keeps the one it started from.
+- **Next episode (⇧J)** saves and opens the next episode of the same task that is not finished.
+- **Overview** in the header opens the task's page: Update model, the scores, what was wrong in the dataset's labels and
+  how many fixes each draft needed. Your review stays open underneath, unsaved changes included; Esc goes back.
+- **Use the same words for the same step.** The model learns the names you approve, and "pick up food" and "grab the
+  food" are two steps to it. The name list (E) shows the ones already used.
+- **Leave no gaps** if the labels should go back into the dataset: LeRobot's format runs each step until the next one
+  starts, so an episode with an uncovered or idle stretch can't be written back.
 
 ## What you are doing
 
@@ -137,13 +150,13 @@ outcomes yet.
 
 ## Reviewing model predictions
 
-When a model labelled the video (`make prelabel`), every step starts as the model's guess, and most of your work is
+When a model labelled the episode, every step starts as the model's guess, and most of your work is
 checking it. In the episode list (the picker at the top), ✦ marks an episode a model drafted, until you have decided
 every step; then it shows ✓ Reviewed.
 
 - The editor shows each predicted segment's model and **confidence** (0 to 1, the model's average certainty over
   the span). A low number is a hint to watch that step more closely, not a verdict.
-- Step names come from the task's fixed list (its taxonomy file), so the text is usually right. What
+- Step names come from the names in earlier reviews (or a taxonomy file), so the text is usually right. What
   usually needs fixing is an edge, by about a second, and short steps the model folds into a neighbour (picking up
   the polybag or folding its opening absorbed into Insert). Split or add those (see below).
 - A model that rates attempts marks the ones it thinks failed: red strip, **Failed** tag, and "Failed attempt"
@@ -153,7 +166,29 @@ every step; then it shows ✓ Reviewed.
 - Approve what is right as it is: an untouched approval counts as "approved as predicted" when the model is scored.
 - `make report` scores the model's prediction against your review and counts what you changed (approved as
   predicted, edges moved, renamed, rerated, deleted, added). See [data formats](data-formats.md#report-output).
-- When you finish a video, `make train` learns from it and the next `make prelabel` gets better.
+- When you finish an episode, the next **Update model** on the Overview learns from it.
+
+## Checking a dataset's own labels
+
+`make import-labels` brings in the subtask labels a LeRobot dataset already has (often written by a vision-language
+model, a VLM) as the episode's prediction, "From dataset". You review them like any prediction; `make audit` then
+counts the VLM's mistakes from your review.
+
+- Fix each step the way the sections below describe: rename it, move its edges, split, merge, delete what never
+  happened, add what is missing. Approve what is right.
+- Every subtask has a **label mistake** line in the editor, worked out from your edits: a rename is a Wrong name, a
+  delete an Invented step, a step you add where none was a Missed step, an edge moved by more than 1 s a Boundary. "None" when you
+  approved it as it was; "Not decided yet" while it is pending. A split or a merge is counted apart, not as a
+  mistake.
+- When the edits don't say it, press T (or Change) and pick the mistake. **Out of order** is the one only you can
+  set: mark the one step that is out of place, not every step around it. "From your edits" goes back to what your
+  edits say. Each choice is one change, undone with ⌘Z.
+- Labels the import could not show (shorter than a frame, or outside the episode) are listed in the outline at their
+  time, in grey with a "left out" tag. They are not steps: click one to move the playhead there, and if that step
+  really happens, add it with `+`. "Hide left out (n)" above the outline hides them.
+- Finish every step of every drawn episode: the audit counts finished reviews only and lists any step still pending
+  or rejected with nothing in its place. Reject the episode itself only when it can't be reviewed at all; the audit
+  then leaves it out and says so.
 
 ## Fixing a span
 
@@ -199,6 +234,13 @@ Cycle 2 with `]` or its edge; Cycle 2's start moves along.
 
 Press E (or click the box), type, press Enter to keep it or Esc to cancel. Episode descriptions are the task name.
 A step with no description cannot be approved ("Describe it first (E)").
+
+On a subtask, E also opens the **name list**: this episode's step names, then those of the task's other episodes,
+most used first, with how often each is used. Type to filter it. ↓ and ↑ move through it, and Enter picks the
+highlighted name and saves it; with nothing highlighted, Enter keeps what you typed, which the list marks as a "New
+name". A click on a name picks it too. The first Esc closes the list and keeps your text; the second cancels. Pick a
+listed name when one fits, so the same step is spelled the same way everywhere. In the New subtask panel, a pick
+only fills the field; Enter then adds the step.
 
 A model's descriptions come from a fixed list of step names (the task's taxonomy file). When a step has the
 wrong name, change it to the right name from that list, word for word, and keep one step per segment. The model
@@ -329,7 +371,9 @@ Press C, type, Enter. Comments are kept with the segment and saved with the file
 
 - ⌘S saves the next revision of `reviews/<video_id>.json`. If someone else saved since you opened the video, you
   choose Overwrite or Reload; nothing is overwritten silently.
-- `make export` writes the approved subtasks under approved episodes to `exports/<video_id>.jsonl` and prints how
+- `make export ARGS="OWNER/NAME --task 'TASK NAME'"` writes a task's finished reviews as one file to put back into the
+  dataset ([usage](usage.md#write-the-reviewed-labels-back)).
+- `make export` alone writes the approved subtasks under approved episodes to `exports/<video_id>.jsonl` and prints how
   many approved subtasks it skipped and why (episode not approved, a rule error, idle).
 
 ## Keys
@@ -339,8 +383,10 @@ Press C, type, Enter. Comments are kept with the segment and saved with the file
 | Space | Play or pause; at the segment's end, replay it; outside it, select and play the step there |
 | J / K | Next / previous in the walk |
 | N | Next pending |
+| ⇧J | Save, and open the task's next unfinished episode |
 | A / R / U | Approve / reject / back to pending (A also restores) |
-| E / C | Edit description / add a comment |
+| E / C | Edit description (opens the name list on a subtask) / add a comment |
+| T | The selected subtask's label mistake |
 | `[` / `]` | Start / end to the playhead (pushes a touching neighbour) |
 | ← / → | One frame (Shift: ten) |
 | `+` | New step from the playhead: opens the New subtask panel |

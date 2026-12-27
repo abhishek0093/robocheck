@@ -7,6 +7,13 @@ from pathlib import Path
 from .models import EpisodeRecord
 
 
+def seek_args(start_frame: int, fps: float) -> list[str]:
+    """ffmpeg input arguments that start decoding at start_frame of a file: the seek lands half a frame early and
+    ffmpeg's exact input seek drops every frame before it, so the first decoded frame is start_frame itself; none at
+    frame 0. Every range robocheck reads from a packed file (model features, the frame sheet) uses this one rule."""
+    return ["-ss", f"{(start_frame - 0.5) / fps:.6f}"] if start_frame else []
+
+
 def check_timing(path: Path) -> tuple[float, int]:
     """Return (fps, num_frames) if frame i sits at i/fps, else raise ValueError with the reason.
 

@@ -44,7 +44,7 @@ def packed(tmp_path, clip):  # clip only gates on ffmpeg and the built web app
         port = s.getsockname()[1]
     live = LiveServer(create_app(tmp_path, accounts), port)
     live.start()
-    yield SimpleNamespace(url=live.url)
+    yield SimpleNamespace(url=live.url, root=tmp_path)
     live.stop()
 
 

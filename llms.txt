@@ -1,13 +1,15 @@
 # robocheck
 
-> robocheck is an open-source tool for checking the subtask labels in LeRobot robot-learning datasets. Many of these labels are written by a vision-language model and never checked. A person approves, rejects or fixes each subtask of an episode in a local web app, and the approved subtasks export as training rows. It began as roboreview, the same pipeline for egocentric factory video.
+> robocheck is an open-source tool for checking the subtask labels in LeRobot robot-learning datasets. Many of these labels are written by a vision-language model and never checked. A person approves, rejects or fixes each subtask of an episode in a local web app, and a model learns from the fixes to draft the next episodes. It began as roboreview, the same pipeline for egocentric factory video.
 
 Key facts:
 
-- Status: early. The review app, export and the model commands work on a local data folder; the LeRobot import that loads a dataset's episodes and subtask labels is being built.
+- Works with LeRobot v3 datasets that keep subtask labels in the language_persistent column: import a sample of one task from the Hugging Face Hub, review it, and write the reviewed labels back into the dataset's layout.
 - Labels: a LeRobot episode is one recording named by its task, and the dataset fixes its bounds; robocheck checks the subtasks inside it. Frames are 0-based within the episode, in half-open ranges [start_frame, end_frame).
 - Review app: plays the original video frame-accurately (no copies or transcodes), walks the subtasks by keyboard, and lets a reviewer approve, reject, re-time, rename, add, split, merge or delete them; the original label is kept next to every fix. It listens on 127.0.0.1 only.
-- Model: frozen V-JEPA 2.1 ViT-L video features, a one-stage MS-TCN temporal network and Viterbi decoding, trained on approved reviews (make train), labels more videos for review (make prelabel); make report scores a set of labels against the review and counts what the reviewer changed.
+- Model: frozen V-JEPA 2.1 ViT-L video features, a one-stage MS-TCN temporal network and Viterbi decoding, trained on finished reviews with the Update model button. Every fourth episode is kept for testing; a model that does worse is not used.
+- Overview page per task: what was wrong in the dataset's own labels, the fixes each draft needed, and every model's score.
+- Demo: one uvx command, synthetic episodes, no account or dataset.
 - Bring your own labels: any model can supply predictions as one JSON file per video.
 - Python 3.13, FastAPI, React. License Apache-2.0 (versions up to v0.2.0 were AGPL-3.0).
 
@@ -16,8 +18,8 @@ Source code: https://github.com/abhishek0093/robocheck
 ## Docs
 
 - [README](https://raw.githubusercontent.com/abhishek0093/robocheck/main/README.md): what robocheck does, status, labels, quick start and FAQ
-- [Usage](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/usage.md): install, the data folder, review, export, the model commands, development
-- [Data formats](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/data-formats.md): prediction files, reviews files, export rows, taxonomy files, report output
+- [Usage](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/usage.md): install, the data folder, import, review, the learning loop, write-back, development
+- [Data formats](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/data-formats.md): episode records, labels, reviews, tasks, step names, models, exports
 - [Reviewer guide](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/reviewer-guide.md): every review task step by step, and every key
 - [AGENTS.md](https://raw.githubusercontent.com/abhishek0093/robocheck/main/AGENTS.md): code layout, commands and conventions for coding agents
 
