@@ -64,7 +64,7 @@ We reviewed one task from each of two datasets. This is what was wrong in the la
 | A step that never happened | 19 | 4 |
 | A missing step | 14 | 0 |
 
-A label can have more than one mistake. One person did the reviews, starting from drafts and not from a blank page. For FineART we also shortened names such as "right black cap" to "black cap"; those are not counted as mistakes. For HIW-500 we used only recordings whose converted length matches the original within 0.25 s.
+A label can have more than one mistake. One person did the reviews, starting from drafts (for HIW-500 mostly written by Claude, for FineART the dataset's labels) and not from a blank page. For FineART we also shortened names such as "right black cap" to "black cap"; those are not counted as mistakes. For HIW-500 we used only recordings whose converted length matches the original within 0.25 s.
 
 The models trained on these reviews are early. They learned from 17 and 12 episodes and do not yet match the datasets' own labels, so use their drafts as a starting point for review. **Update model** trains again as you review more, and the Overview shows whether it helped.
 
