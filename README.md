@@ -5,6 +5,24 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](requirements.txt)
 
+![A captioned recording of robocheck: a step labelled "place food to fridge" is played, renamed to "place cup to fridge" because the robot holds a cup, given the right start and end, approved and saved; then the Overview page is shown](docs/media/demo.gif)
+
+*Fixing a real label in [HIW-500](https://huggingface.co/datasets/BitRobot/HIW-500-LeRobot) by BitRobot ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); the footage is shown inside the app with captions added.*
+
+## Features
+
+- **Review from the keyboard.** Play, approve, rename, re-time, split, merge, undo: each key is shown on its button, and `?` lists them all. The mouse works too.
+- **Fits your data.** Any LeRobot v3 dataset with subtask labels, labels from your own model, and your own step names.
+- **Learns from your fixes.** Train a model from the app, see whether it beats the last one, and let it draft the next episodes.
+- **Sums up the labels.** One page shows what was wrong in them, which names were corrected most, and how each model scores.
+- **Nothing is lost.** The original label stays next to every fix, edits can be undone, steps can carry comments, and your dataset is never changed.
+- **Runs on your computer.** Your videos and reviews are never uploaded.
+- **Help.** A [reviewer guide](docs/reviewer-guide.md) with every key, and [issues](https://github.com/abhishek0093/robocheck/issues) for questions.
+
+| Review | Overview |
+|---|---|
+| ![The review page: the list of steps, the robot's video, the timeline, and the selected step with its original label](docs/media/review.png) | ![The Overview page: counts of wrong names, wrong timing, missed and invented steps, and the most-corrected names](docs/media/overview.png) |
+
 ## Try the demo
 
 Three short synthetic episodes with 4 label mistakes to find and fix. It needs [uv](https://docs.astral.sh/uv/) and nothing else: no account, no dataset, no GPU. It shows the review app; it does not train a model.

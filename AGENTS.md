@@ -24,6 +24,7 @@ Labels: a LeRobot dataset holds **episodes**, one recording each, named by its t
 - `web/src/`: the review app (React 19, TypeScript, Vite). Unit tests are `*.test.ts` (Vitest).
 - `tests/`: pytest. `tests/e2e/`: Playwright browser tests on a synthetic ffmpeg clip.
 - `scripts/frame_sheet.py`: still frames and short clips from the original files (`video.seek_args`), for the spot check and the audit's gallery.
+- `scripts/readme_media.py`: records the README's captioned GIF and screenshots (`docs/media/`) from the running app, over a copy of the local reviews.
 - `benchmarks/armnet/run.py`: the Armnet subtask benchmark (drafts to review from our held-out predictions or Terra's, cross-validated training, Macrodata's grader).
 - `.github/workflows/ci.yml`: `make test` and `make test-e2e` on every push and pull request.
 - The data folder (the repo root, or `--root DIR`), local and not in git:
