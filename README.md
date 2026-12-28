@@ -83,7 +83,7 @@ robocheck is an early release.
 | Labels in them | 163 | 104 |
 | An edge off by more than 1 s | 117 | 11 |
 | Wrong name | 21 | 2 |
-| A step that never happened | 19 | 4 |
+| An extra label: no such step, or one step labelled twice | 19 | 4 |
 | A missing step | 14 | 0 |
 
 A label can have more than one mistake. One person did the reviews, starting from drafts (for HIW-500 mostly written by Claude, for FineART the dataset's labels) and not from a blank page. For FineART we also shortened names such as "right black cap" to "black cap"; those are not counted as mistakes. For HIW-500 we used only recordings whose converted length matches the original within 0.25 s.
