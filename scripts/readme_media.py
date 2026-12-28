@@ -126,6 +126,9 @@ def record(url: str, shots: Path, frames: Path) -> list[tuple[Path, float]]:
             app.locator(".picker").click()
         app.locator(".video-item", has_text="4404").click()
         app.locator(".stage-msg").wait_for(state="detached")
+        # HIW-500 does not say who wrote its labels, and the app's default wording is "a machine": leave that wording out.
+        app.locator("body").evaluate('''b => b.insertAdjacentHTML("beforeend",
+            "<style>.draft-source, .overview table.narrow + p.meta { display: none }</style>")''')
         page.wait_for_timeout(1000)
         cast = page.context.new_cdp_session(page)
 

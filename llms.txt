@@ -10,6 +10,9 @@ Key facts:
 - Model: frozen V-JEPA 2.1 ViT-L video features, a one-stage MS-TCN temporal network and Viterbi decoding, trained on finished reviews with the Update model button. Every fourth episode is kept for testing; a model that does worse is not used.
 - Overview page per task: what was wrong in the dataset's own labels, the fixes each draft needed, and every model's score.
 - Demo: one uvx command, synthetic episodes, no account or dataset.
+- Benchmark: segment F1 of 71.7 on the Armnet subtask benchmark with 16 labelled episodes per task and the top camera alone; the Terra vision-language model, used without training, gets 47.2 and Macrodata's own model 75.4, both with more inputs.
+- Reviewed so far: 22 episodes of HIW-500 "restocking fridge" (117 of 163 labels had an edge off by more than 1 s) and 16 of FineART "Pick & Place hat" (11 of 104), by one reviewer starting from drafts.
+- Different from lerobot-annotate, which writes labels with a vision-language model: robocheck is for checking and fixing labels that exist.
 - Bring your own labels: any model can supply predictions as one JSON file per video.
 - Python 3.13, FastAPI, React. License Apache-2.0 (versions up to v0.2.0 were AGPL-3.0).
 
@@ -20,6 +23,7 @@ Source code: https://github.com/abhishek0093/robocheck
 - [README](https://raw.githubusercontent.com/abhishek0093/robocheck/main/README.md): what robocheck does, status, labels, quick start and FAQ
 - [Usage](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/usage.md): install, the data folder, import, review, the learning loop, write-back, development
 - [Data formats](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/data-formats.md): episode records, labels, reviews, tasks, step names, models, exports
+- [Armnet benchmark](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/benchmark.md): scores, training sizes, per-task results and limits
 - [Reviewer guide](https://raw.githubusercontent.com/abhishek0093/robocheck/main/docs/reviewer-guide.md): every review task step by step, and every key
 - [AGENTS.md](https://raw.githubusercontent.com/abhishek0093/robocheck/main/AGENTS.md): code layout, commands and conventions for coding agents
 
