@@ -8,6 +8,8 @@ authors:
 repository-code: "https://github.com/abhishek0093/robocheck"
 url: "https://github.com/abhishek0093/robocheck"
 license: Apache-2.0
+version: 0.3.0
+date-released: 2026-12-27
 abstract: >-
   robocheck is an open-source tool for checking the subtask labels in LeRobot
   robot-learning datasets, many of which are written by a vision-language model

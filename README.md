@@ -78,7 +78,7 @@ robocheck is an early release.
 
 | | [HIW-500](https://huggingface.co/datasets/BitRobot/HIW-500-LeRobot), "restocking fridge" | [FineART](https://huggingface.co/datasets/lerobot/FineART), "Pick & Place hat" |
 |---|---|---|
-| Labels written by | a machine | people |
+| Labels written by | not stated | people |
 | Episodes reviewed | 22 | 16 |
 | Labels in them | 163 | 104 |
 | An edge off by more than 1 s | 117 | 11 |
@@ -108,6 +108,15 @@ A LeRobot dataset holds episodes: one recording each, named by its task (for exa
 robocheck began as a copy of [roboreview](https://github.com/abhishek0093/roboreview) and keeps its full history. roboreview labels and reviews steps in egocentric factory video (Egocentric-10K) and stays the home of that demo, its released model and its held-out results.
 
 ## FAQ
+
+**How do I check the subtask labels of a LeRobot dataset?**
+Import one task with `make import-labels`, run `make review`, and step through each episode: play a step, then approve it or fix its name, start and end. The Overview page counts what was wrong, and `make apply-labels` writes the corrected labels to a new copy of the dataset. The [quick start](#use-it-on-your-dataset) has the commands.
+
+**How is robocheck different from `lerobot-annotate`?**
+[`lerobot-annotate`](https://huggingface.co/docs/lerobot/annotation_pipeline) writes labels: a vision-language model watches each episode and adds subtasks to the dataset. robocheck is for the step after: a person checks those labels against the video and fixes them. Both use the `language_persistent` column.
+
+**How is it different from annotating in FiftyOne?**
+The community [Annotate-LeRobot plugin](https://docs.voxel51.com/plugins/plugins_ecosystem/fo_annotate_lerobot.html) adds subtask segments by hand inside FiftyOne. robocheck is its own local app, starts from the labels a dataset already has, keeps the original next to every fix, and trains a model on your fixes to draft more episodes.
 
 **What is robocheck?**
 An open-source tool that lets a person check, fix and export the subtask labels of robot-learning episodes in a local web app.
