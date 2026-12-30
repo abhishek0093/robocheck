@@ -1,0 +1,2 @@
+# make install-label: only for make label with --server, an OpenAI-compatible server. Claude needs nothing extra.
+openai>=3.76,<4

@@ -5,7 +5,7 @@ ENV := conda run --no-capture-output -n $(CONDA_ENV)
 -include .env
 export
 
-.PHONY: install install-ml test test-e2e review import import-labels audit apply-labels frames export update use-model demo demo-wheel train prelabel report
+.PHONY: install install-ml install-label test test-e2e review import import-labels audit apply-labels frames export update from-videos label use-model demo demo-wheel train prelabel report
 
 install:
 	$(ENV) python -m pip install -r requirements.txt
@@ -13,6 +13,9 @@ install:
 
 install-ml:
 	$(ENV) python -m pip install -r requirements-ml.txt
+
+install-label:
+	$(ENV) python -m pip install -r requirements-label.txt
 
 test:
 	$(ENV) python -m pytest -q -m "not e2e"
@@ -45,6 +48,12 @@ export:
 
 update:
 	$(ENV) python -m robocheck.cli update $(ARGS)
+
+from-videos:
+	$(ENV) python -m robocheck.cli from-videos $(ARGS)
+
+label:
+	$(ENV) python -m robocheck.cli label $(ARGS)
 
 use-model:
 	$(ENV) python -m robocheck.cli use-model $(ARGS)

@@ -378,3 +378,7 @@ textarea {
 .ov-page thead .n { font-family: var(--sans); }
 .ov-page td b { font-weight: 500; }
 .runline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.ov-page label { font-weight: 500; }
+.ov-page .ov-key .ov-actions { margin: 4px 0 8px; }
+.ov-key input { width: 420px; height: 32px; border: 1px solid var(--chrome-edge); border-radius: 4px; background: var(--chrome-field); padding: 0 8px; font: 400 14px/20px var(--mono); color: var(--ink-1); }
+.ov-page a { color: var(--accent); }

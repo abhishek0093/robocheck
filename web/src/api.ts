@@ -1,4 +1,4 @@
-import type { Applied, Edit, Opened, OverviewData, ReviewFile, RunState, Snapshot, VideoItem } from "./types";
+import type { Applied, Edit, LabelPage, Opened, OverviewData, ReviewFile, RunState, Snapshot, VideoItem } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, public detail: unknown) {
@@ -52,5 +52,10 @@ export const api = {
   startRun: (key: string) => request<RunState | null>("POST", "/api/run", { key }),
   stopRun: (key: string) => request<RunState | null>("POST", "/api/run/stop", { key }),
   useModel: (key: string, number: number) => request<RunState | null>("POST", `/api/tasks/${encodeURIComponent(key)}/use`, { number }),
+  labelPage: (key: string) => request<LabelPage>("GET", `/api/tasks/${encodeURIComponent(key)}/label`),
+  saveGuide: (key: string, text: string) => request<LabelPage>("PUT", `/api/tasks/${encodeURIComponent(key)}/guide`, { text }),
+  startLabel: (key: string, episodes: number[]) => request<RunState | null>("POST", `/api/tasks/${encodeURIComponent(key)}/label`, { episodes }),
+  saveClaudeKey: (apiKey: string) => request<null>("PUT", "/api/claude-key", { api_key: apiKey }),
+  removeClaudeKey: () => request<null>("DELETE", "/api/claude-key"),
   videoUrl: (id: string) => `/api/videos/${encodeURIComponent(id)}/video`,
 };

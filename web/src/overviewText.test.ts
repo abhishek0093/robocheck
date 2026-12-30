@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { costText, endText, runText, verdictText } from "./overviewText";
-import type { OverviewData, RunState } from "./types";
+import { costText, endText, runText, sendText, verdictText } from "./overviewText";
+import type { LabelPage, OverviewData, RunState } from "./types";
 
 const page = (o: object) => ({ min_test: 4, current: 2, verdict: null,
   cost: { download_gb: 0, minutes: 0, drafts: 0, draft_minutes: 0, missing: [], install: "make install-ml" }, ...o }) as unknown as OverviewData;
@@ -42,5 +42,23 @@ describe("runText and endText", () => {
     expect(endText(run({ status: "stopped" }), null)).toBe("Stopped. Videos already read are kept.");
     expect(endText(run({ status: "failed", stage: "Training", error: "out of memory" }), 2))
       .toBe("Training failed: out of memory. Model 2 is in use. The log is models/k/log.txt.");
+  });
+});
+
+describe("labelling with Claude", () => {
+  const labelling = (r: object) => run({ kind: "label", stage: "Drafting labels", detail: "2 of 4", ...r });
+  it("follows a run to its end", () => {
+    expect(runText(labelling({}))).toBe("Drafting labels with Claude · 2 of 4");
+    expect(runText(labelling({ status: "done", drafted: 1, failed: 0 }))).toBe("1 draft by Claude ready");
+    expect(runText(labelling({ status: "done", drafted: 3, failed: 1 }))).toBe("3 drafts by Claude ready, 1 failed");
+    expect(runText(labelling({ status: "failed" }))).toBe("Labelling with Claude stopped");
+    expect(endText(labelling({ status: "stopped" }), 2)).toBe("Labelling with Claude stopped. Drafts written so far are kept.");
+    expect(endText(labelling({ status: "failed", error: "no credit" }), 2)).toBe("Labelling with Claude stopped: no credit. Drafts written so far are kept.");
+  });
+  it("says what is sent, where and for how much", () => {
+    const page = { episodes: [0, 2], minutes: 1.25, cost: 0.123 } as LabelPage;
+    expect(sendText(page)).toContain("still frames of 2 episodes (ep 0, 2; 1.3 minutes of video) and this guide to Anthropic, billed to your API key.");
+    expect(sendText(page)).toContain("about $0.12");
+    expect(sendText({ ...page, episodes: Array(9).fill(1), cost: null })).not.toMatch(/ep 1|\$/);
   });
 });

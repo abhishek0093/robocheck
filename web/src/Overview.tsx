@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Glyph } from "./Glyph";
+import { LabelWithClaude } from "./LabelWithClaude";
 import { costText, endText, runText, verdictText } from "./overviewText";
 import type { OverviewData, RunState } from "./types";
 
@@ -94,6 +95,8 @@ export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, demo }
             <p key={u.episode} className="msg err"><Glyph name="error" />
               <span>ep {u.episode}{u.test ? " (a test episode, missing from the scores)" : ""}: {u.problem}.</span></p>
           ))}
+
+          {!demo && <LabelWithClaude taskKey={taskKey} stage={stage} running={running} onRun={onRun} />}
 
           <h2>Model scores</h2>
           {verdictText(data) && <p>{verdictText(data)}</p>}

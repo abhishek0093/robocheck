@@ -5,6 +5,7 @@ sends its working document with each edit, and Python applies the rules (eng D2)
 next revision of reviews/<video_id>.json, refusing if someone saved since the page opened it (eng D3).
 """
 import json
+import subprocess
 import threading
 from collections import Counter
 from pathlib import Path
@@ -15,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import learn, library, lerobot, overview, reviews, tasks
+from . import label, learn, library, lerobot, llm, overview, reviews, tasks
 from .accounts import SESSION_SECONDS, Accounts
 from .models import EpisodeRecord, ReviewFile, live
 
@@ -52,6 +53,18 @@ class RunRequest(BaseModel):
 
 class UseRequest(BaseModel):
     number: int
+
+
+class KeyRequest(BaseModel):
+    api_key: str
+
+
+class GuideRequest(BaseModel):
+    text: str
+
+
+class LabelRequest(BaseModel):
+    episodes: list[int]  # those the page named beside the button, so nothing else is sent
 
 
 class Unavailable(Exception):
@@ -367,6 +380,56 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
             learn.use(root, key, body.number)
             learn.start(root, key, drafts_only=True)
         return run_or_refuse(switch)
+
+    def not_in_the_demo() -> None:
+        """The demo has no sign-in, so it never touches the computer's saved key."""
+        if demo:
+            raise HTTPException(409, {"message": "The demo does not label with Claude"})
+
+    @app.put("/api/claude-key", status_code=204)
+    def save_claude_key(body: KeyRequest, user: str = Depends(current_user)):
+        """Keep an Anthropic API key outside the data folder. No answer of this server ever holds it."""
+        not_in_the_demo()
+        try:
+            llm.save_claude_key(body.api_key)
+        except llm.CantAsk as err:
+            raise HTTPException(409, {"message": str(err)}) from None
+
+    @app.delete("/api/claude-key", status_code=204)
+    def remove_claude_key(user: str = Depends(current_user)):
+        not_in_the_demo()
+        llm.save_key(llm.Model().address, None)
+
+    def label_page(key: str) -> dict:
+        try:
+            return label.page(root, tasks.load(root, key))
+        except (ValueError, OSError, subprocess.CalledProcessError) as err:
+            raise HTTPException(409, {"message": str(err)}) from err
+
+    @app.get("/api/tasks/{key}/label")
+    def get_label(key: str, user: str = Depends(current_user)):
+        not_in_the_demo()
+        imported(key)
+        return label_page(key)
+
+    @app.put("/api/tasks/{key}/guide")
+    def save_guide(key: str, body: GuideRequest, user: str = Depends(current_user)):
+        """Keep the guide as typed, finished or not; the answer says what it still lacks."""
+        not_in_the_demo()
+        imported(key)
+        tasks.write_atomic(label.guide_path(root, key), body.text)
+        return label_page(key)
+
+    @app.post("/api/tasks/{key}/label")
+    def start_label(key: str, body: LabelRequest, user: str = Depends(current_user)):
+        """Send the named episodes' still frames and the guide to Claude: the page's button, pressed beside what it
+        sends and costs."""
+        not_in_the_demo()
+        imported(key)
+        known_episodes = {e.episode_index for e in tasks.load(root, key).episodes}
+        if not body.episodes or set(body.episodes) - known_episodes:
+            raise HTTPException(422, "Name episodes of this task")
+        return run_or_refuse(lambda: label.start(root, key, body.episodes))
 
     if (web_dir / "index.html").exists():
         app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")

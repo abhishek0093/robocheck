@@ -30,6 +30,18 @@ def test_data_folders_stay_out_of_git():
     """The data folder defaults to the repo root, so reviewers' labels must never be one git add away from publishing."""
     paths = ["predictions/v.m.json", "predictions/.v.m.json.tmp", "reviews/v.json", "reviews/aside/v.json",
              "episodes/v.json", "downloads/owner/dataset/meta/info.json", "videos/v.mp4", "features/v.npy",
-             "models/m.pt", "exports/v.jsonl"]
+             "models/m.pt", "exports/v.jsonl", "guides/k.md", "labelling/k/1/v.json"]
     done = subprocess.run(["git", "check-ignore", "--no-index", *paths], cwd=ROOT, capture_output=True, text=True)
     assert sorted(done.stdout.split()) == sorted(paths)
+
+
+def test_no_local_paths_or_keys_in_files_git_would_take():
+    """Tracked files, and new ones not ignored, are one push away from public. A failure names the file and line, never
+    the text, so a pasted key is not printed."""
+    private = re.compile(rb"/Users/\w|/home/\w|C:\\Users\\\w|\bsk-[A-Za-z0-9_-]{20}|\bhf_[A-Za-z0-9]{20}|\bgh[pousr]_[A-Za-z0-9]{20}")
+    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT,
+                            capture_output=True, text=True, check=True).stdout.split("\0")
+    files = [ROOT / name for name in listed if name and (ROOT / name).is_file()]
+    found = [f"{f.relative_to(ROOT)}:{i}" for f in files for i, line in enumerate(f.read_bytes().split(b"\n"), 1)
+             if private.search(line)]
+    assert files and not found, f"a local path or a key in {', '.join(found)}"

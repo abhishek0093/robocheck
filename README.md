@@ -16,7 +16,8 @@
 - **Learns from your fixes.** Train a model from the app, see whether it beats the last one, and let it draft the next episodes.
 - **Sums up the labels.** One page shows what was wrong in them, which names were corrected most, and how each model scores.
 - **Nothing is lost.** The original label stays next to every fix, edits can be undone, steps can carry comments, and your dataset is never changed.
-- **Runs on your computer.** Your videos and reviews are never uploaded.
+- **Runs on your computer.** Nothing is uploaded unless you choose to draft labels with Claude: then still frames
+  of the episodes you pick go to Anthropic, with your own API key.
 - **Help.** A [reviewer guide](docs/reviewer-guide.md) with every key, and [issues](https://github.com/abhishek0093/robocheck/issues) for questions.
 
 | Review | Overview |

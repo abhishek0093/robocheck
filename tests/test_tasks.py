@@ -71,6 +71,17 @@ def test_which_draft_opens_first(tmp_path, labels_by, episode, expected):
     assert [d.by for d in found if d.label == "Dataset labels"] == [labels_by]
 
 
+def test_ai_drafts_come_after_the_models_newest_first_and_test_episodes_have_them_too(tmp_path):
+    task = tasks.add(tmp_path, "owner/set", "Fold the towel", CAMERA, {i: vid(i) for i in range(4)})
+    for episode in (0, 3):
+        write(tmp_path / "predictions" / f"{vid(episode)}.claude.json", labels(vid(episode)))
+        write(tasks.draft_path(tmp_path, task.key, 1, vid(episode)), labels(vid(episode)))
+        for n in (2, 10):
+            write(tasks.ai_path(tmp_path, task.key, n, vid(episode)), labels(vid(episode)))
+    assert [d.label for d in tasks.drafts(tmp_path, vid(0), task)] == ["Model 1", "AI draft 10", "AI draft 2", "Claude"]
+    assert [d.label for d in tasks.drafts(tmp_path, vid(3), task)] == ["AI draft 10", "AI draft 2", "Claude"]
+
+
 def test_a_draft_of_another_episode_is_refused_by_name(tmp_path):
     write(tmp_path / "predictions" / f"{vid(0)}.m.json", labels(vid(1)))
     draft = tasks.drafts(tmp_path, vid(0), None)[0]

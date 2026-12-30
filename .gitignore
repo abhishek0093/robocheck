@@ -32,6 +32,9 @@ features/
 # one file per imported task: its episodes and test episodes; and the step names its models learn
 /tasks/
 /names/
+# label from scratch: each task's labelling guide and the AI model's drafts
+/guides/
+/labelling/
 # audit pages: published by hand after the licence check
 /audits/
 self_notes.txt

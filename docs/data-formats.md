@@ -145,11 +145,13 @@ labels[labels.episode_index == 12]
 `apply-labels DATASET_DIR SIDECAR --out NEW` writes these labels into a new folder in the dataset's own layout. In
 each data file holding a listed episode, that episode's `language_persistent` subtask rows are replaced on every frame:
 a label kept as the dataset gave it keeps its timestamp, a changed one starts at `start_frame / fps`, and other rows
-(plan, memory) stay. The data file keeps its row groups; `meta/`, `videos/` and the other data files are symlinks to
+(plan, memory) stay. An episode with no subtask rows gets them. A dataset with no `language_persistent` column gets one:
+then every data file is rewritten (empty lists for the episodes not listed) and `meta/info.json` names the column. The
+data file keeps its row groups; `meta/`, `videos/` and the other data files are symlinks to
 the original, never copies. It refuses, writing nothing, when:
 
 - the dataset keeps its labels anywhere but `language_persistent`, or keeps statistics of that column;
-- a listed episode is not in the downloaded data files, or has no subtask rows there;
+- a listed episode is not in the downloaded data files;
 - an episode's labels leave a span the layout can't hold: each `language_persistent` subtask lasts until the next one
   starts, so a gap between two labels, or after the last one, has no way to be written (a first label after frame 0
   is fine).

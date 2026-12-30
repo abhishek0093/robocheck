@@ -63,6 +63,18 @@ The rules:
 `make use-model ARGS="model.pt"` adds a model file someone shared (their `models/<key>/<n>/model.pt`). It is read as
 plain data, never as code, and refused unless it fits a task you imported.
 
+## Draft labels with Claude
+
+For episodes with no labels, or none you trust, Claude can write the first draft from a guide in your words. It needs an Anthropic API key with credit; make one in the [Claude Console](https://platform.claude.com/settings/keys). A claude.ai subscription is not a key.
+
+1. Import the episodes (`make import`, or `make from-videos` for a folder of .mp4 files), start `make review`, open one and press Overview.
+2. Under "Draft labels with Claude", paste the key. robocheck checks it with Anthropic and keeps it in `~/.config/robocheck/keys.json`, readable by you only and outside the data folder. Everyone with an account on your copy of robocheck can use it; Remove deletes it.
+3. Write the guide: what the videos show, each step as a `### name` line with when it starts and ends, special cases, how exact to be.
+4. Press "Try it on 4 episodes". The line under the button says which episodes, how much video and about what the pictures cost. Nothing is sent before the press; then still frames of those episodes (2 a second) and the guide go to Anthropic.
+5. Review the drafts ("AI draft 1"), improve the guide, then draft the rest.
+
+Claude only writes drafts: it never changes a saved review. `make label` does the same from the terminal.
+
 ## The data folder
 
 The commands read and write one data folder: the repo root, or any folder passed with `--root DIR`. Fill it from a

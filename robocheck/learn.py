@@ -89,17 +89,22 @@ def start(root: Path, key: str, drafts_only: bool = False) -> None:
     """Start a run in its own process and return. It inherits the lock taken here, so two presses can't both start."""
     if missing := missing_packages():
         raise Refused(f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not installed; run {INSTALL}")
+    spawn(root, key, "robocheck.learn", log_path(root, key), ["drafts"] * drafts_only)
+
+
+def spawn(root: Path, key: str, module: str, log: Path, extra: list[str], **about) -> None:
+    """Run a module's command line, (root, key, lock's file number, *extra), as the one run. about goes in its state."""
     lock = take_lock(root)
     if lock is None:
         raise Refused("A run is already on")
     with lock:
-        log = log_path(root, key)
         log.parent.mkdir(parents=True, exist_ok=True)
         # Written before the process starts, so it never overwrites what the run says; the run fills in its pid.
-        write_state(root, status="running", key=key, stage="Starting", detail="", pid=None, log=relative(root, log))
+        write_state(root, status="running", key=key, stage="Starting", detail="", pid=None, log=relative(root, log),
+                    **about)
         with open(log, "w") as out:
             subprocess.Popen(
-                [sys.executable, "-m", "robocheck.learn", str(root), key, str(lock.fileno()), *(["drafts"] * drafts_only)],
+                [sys.executable, "-m", module, str(root), key, str(lock.fileno()), *extra],
                 stdin=subprocess.DEVNULL, stdout=out, stderr=out, pass_fds=[lock.fileno()], start_new_session=True,
                 cwd=Path(__file__).resolve().parents[1])
 

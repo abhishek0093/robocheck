@@ -108,6 +108,16 @@ export interface RunState {
   error?: string;
   number?: number;
   verdict?: string | null; // null: the run only wrote drafts
+  kind?: "label"; // drafting labels with Claude (robocheck/label.py), not a model update
+  drafted?: number; failed?: number;
+}
+
+/** Labelling a task with Claude (robocheck/label.py, page). */
+export interface LabelPage {
+  key_saved: boolean; model: string;
+  guide: string; guide_problem: string | null; // what the guide still lacks
+  episodes: number[]; minutes: number; cost: number | null; // what the next run would send; the pictures' price
+  last: { number: number; drafted: number; cost: number | null; failed: [number, string][] } | null;
 }
 
 /** One task's Overview, worked out by robocheck/overview.py. */
