@@ -382,3 +382,6 @@ textarea {
 .ov-page .ov-key .ov-actions { margin: 4px 0 8px; }
 .ov-key input { width: 420px; height: 32px; border: 1px solid var(--chrome-edge); border-radius: 4px; background: var(--chrome-field); padding: 0 8px; font: 400 14px/20px var(--mono); color: var(--ink-1); }
 .ov-page a { color: var(--accent); }
+.ov-run { max-height: 360px; overflow-y: auto; margin-bottom: 8px; }
+.ov-run table { margin: 0; }
+.msg a { color: inherit; }

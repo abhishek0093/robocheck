@@ -128,6 +128,9 @@ def _refused(err, model: Model) -> CantAsk:
     kind, status = type(err).__name__, getattr(err, "status_code", None)
     if status in (401, 403):
         return CantAsk(f"{model.address} refused the API key; check it, or make a new one")
+    if "credit balance is too low" in str(err):
+        return CantAsk("Your Anthropic account has no API credit. Buy some at https://platform.claude.com/settings/billing, "
+                       "then try again")
     if status == 404:
         return CantAsk(f"{model.address} has no model called {model.name}")
     if status == 429:

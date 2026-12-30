@@ -15,7 +15,7 @@ GUIDE = "# Guide\n\n## What the videos show\nA robot.\n\n## Steps\n\n### pick fo
 @pytest.fixture
 def claude(loop, tmp_path_factory, monkeypatch):  # noqa: F811
     monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
-    asked, sent, go = [], threading.Event(), threading.Event()
+    asked, sent, go, broke = [], threading.Event(), threading.Event(), []
 
     def check(key):
         if key != "good-key":
@@ -26,6 +26,8 @@ def claude(loop, tmp_path_factory, monkeypatch):  # noqa: F811
         asked.append(parts)
         sent.set()
         assert go.wait(20)
+        if broke:
+            raise llm.CantAsk(broke[0])
         return llm.Answer({"steps": [{"name": "pick food", "start": 0}]}, model.name, 1000, 100)
 
     def spawn(root, key, module, log, extra, **about):  # as learn.spawn, but a thread
@@ -40,12 +42,12 @@ def claude(loop, tmp_path_factory, monkeypatch):  # noqa: F811
     monkeypatch.setattr(llm, "save_claude_key", check)
     monkeypatch.setattr(llm, "ask", ask)
     monkeypatch.setattr(learn, "spawn", spawn)
-    yield asked, sent, go
+    yield asked, sent, go, broke
     go.set()
 
 
 def test_paste_a_key_write_the_guide_and_draft(page: Page, loop, claude):  # noqa: F811
-    asked, sent, go = claude
+    asked, sent, go, _ = claude
     open_overview(page, loop)
     field = page.get_by_label("Anthropic API key")
     expect(field).to_have_attribute("type", "password")
@@ -71,7 +73,13 @@ def test_paste_a_key_write_the_guide_and_draft(page: Page, loop, claude):  # noq
     start.click()  # straight from the box: one press is enough, and the run follows what was typed last
     expect(page.locator("#ov-why")).to_contain_text("Drafting labels with Claude · 1 of 4")
     assert sent.wait(10) and "More." in asked[0][0]
+    now = page.get_by_role("region", name="Draft labels with Claude")
+    expect(now.get_by_role("status")).to_contain_text("Claude is drafting: 0 of 4 done")
+    expect(now.get_by_role("row", name="ep 0")).to_contain_text("Claude is working on it")
+    expect(now.get_by_role("row", name="ep 4")).to_contain_text("Waiting")
+    expect(now.get_by_role("button", name="Stop")).to_be_enabled()
     go.set()
+    expect(now.get_by_role("row", name="ep 4")).to_contain_text("1 step drafted", timeout=10_000)
     expect(page.get_by_text("Last run: 4 drafted, about $0.02.")).to_be_visible(timeout=10_000)
     expect(page.get_by_role("button", name="Draft the other 6 episodes")).to_be_enabled()
     page.keyboard.press("Escape")
@@ -89,3 +97,18 @@ def test_a_guide_left_open_is_kept_and_a_key_can_be_removed(page: Page, loop, cl
     page.get_by_role("button", name="Remove").click()
     expect(page.get_by_label("Anthropic API key")).to_be_visible()
     assert llm.saved_keys() == {} and label.guide_path(loop.root, loop.key).read_text() == "Half a guide"
+
+
+def test_a_run_that_can_not_go_on_says_why_beside_the_button(page: Page, loop, claude):  # noqa: F811
+    _, _, go, broke = claude
+    llm.save_key(llm.ANTHROPIC, "good-key")
+    tasks.write_atomic(label.guide_path(loop.root, loop.key), GUIDE)
+    broke.append("Your Anthropic account has no API credit. Buy some at https://platform.claude.com/settings/billing, then try again")
+    go.set()
+    open_overview(page, loop)
+    page.get_by_role("button", name="Try it on 4 episodes").click()
+    alert = page.get_by_role("region", name="Draft labels with Claude").get_by_role("alert")
+    expect(alert).to_contain_text("Stopped before any draft was made. Your Anthropic account has no API credit.", timeout=10_000)
+    expect(alert.get_by_role("link")).to_have_attribute("href", "https://platform.claude.com/settings/billing")
+    expect(page.get_by_role("button", name="Try it on 4 episodes")).to_be_enabled()  # still the first try
+    expect(page.get_by_text("AI draft")).to_have_count(0)

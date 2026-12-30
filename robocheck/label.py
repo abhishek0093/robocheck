@@ -13,6 +13,7 @@ import math
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -201,7 +202,7 @@ def _run(root, task, episodes, guide, model, say, at) -> dict:
     folder = tasks.ai_path(root, task.key, number, "x").parent
     tasks.write_atomic(folder / "guide.md", guide.text)
     about = {"number": number, "model": model.name, "server": model.address, "asked": [e.episode_index for e in episodes],
-             "drafted": {}, "failed": {}, "stopped": None}
+             "started": time.time(), "drafted": {}, "failed": {}, "stopped": None}
     save = lambda: tasks.write_atomic(folder / "run.json", json.dumps(about, indent=1))  # noqa: E731
     save()
     for i, e in enumerate(episodes, 1):
@@ -221,7 +222,7 @@ def _run(root, task, episodes, guide, model, say, at) -> dict:
         else:
             pred: PredictionFile = lerobot.episode_prediction(e.video_id, record, subtasks, answers[-1].model, f"ai{number}")
             tasks.write_atomic(tasks.ai_path(root, task.key, number, e.video_id), pred.model_dump_json(indent=1))
-            about["drafted"][e.video_id] = {"model": answers[-1].model, "tries": len(answers),
+            about["drafted"][e.video_id] = {"model": answers[-1].model, "steps": len(subtasks), "tries": len(answers),
                                             "tokens_in": sum(a.tokens_in for a in answers),
                                             "tokens_out": sum(a.tokens_out for a in answers)}
             say(f"  episode {e.episode_index}: {len(subtasks)} steps")
@@ -247,16 +248,24 @@ def page(root: Path, task: tasks.TaskFile) -> dict:
         problem = None
     except ValueError as err:
         problem = str(err)
-    episodes = choose(root, task, None, rest=bool(runs))
+    pilot = not any((root / tasks.LABELLING / task.key).glob("*/*.ai*.json"))  # until a run has drafted something
+    episodes = choose(root, task, None, rest=not pilot)
     records = [r for e in episodes if (r := library.read_record(root, e.video_id))]
     last = None
     if runs:
         about = json.loads((tasks.ai_path(root, task.key, runs[-1], "x").parent / "run.json").read_text())
-        index = {e.video_id: e.episode_index for e in task.episodes}
-        last = {"number": runs[-1], "drafted": len(about["drafted"]), "cost": spent(about),
-                "failed": [[index[v], why] for v, why in about["failed"].items()]}
+        video = {e.episode_index: e.video_id for e in task.episodes}
+
+        def how(episode: int) -> dict:
+            if done := about["drafted"].get(video[episode]):
+                return {"episode": episode, "state": "drafted", "steps": done["steps"]}
+            if why := about["failed"].get(video[episode]):
+                return {"episode": episode, "state": "failed", "why": why}
+            return {"episode": episode, "state": "left"}
+        last = {"number": runs[-1], "drafted": len(about["drafted"]), "cost": spent(about), "stopped": about["stopped"],
+                "started": about.get("started"), "episodes": [how(e) for e in about["asked"]]}
     return {"key_saved": model.address in llm.saved_keys(), "model": model.name, "guide": text,
-            "guide_problem": problem, "episodes": [e.episode_index for e in episodes],
+            "guide_problem": problem, "pilot": pilot, "episodes": [e.episode_index for e in episodes],
             "minutes": sum(r.num_frames / r.fps for r in records) / 60,
             "cost": llm.cost(model.name, picture_tokens(root, records), 0), "last": last}
 

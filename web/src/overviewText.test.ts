@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { costText, endText, runText, sendText, verdictText } from "./overviewText";
-import type { LabelPage, OverviewData, RunState } from "./types";
+import { costText, endText, episodeText, progressText, runText, sendText, stoppedText, verdictText } from "./overviewText";
+import type { LabelPage, LabelRun, OverviewData, RunState } from "./types";
 
 const page = (o: object) => ({ min_test: 4, current: 2, verdict: null,
   cost: { download_gb: 0, minutes: 0, drafts: 0, draft_minutes: 0, missing: [], install: "make install-ml" }, ...o }) as unknown as OverviewData;
@@ -52,8 +52,20 @@ describe("labelling with Claude", () => {
     expect(runText(labelling({ status: "done", drafted: 1, failed: 0 }))).toBe("1 draft by Claude ready");
     expect(runText(labelling({ status: "done", drafted: 3, failed: 1 }))).toBe("3 drafts by Claude ready, 1 failed");
     expect(runText(labelling({ status: "failed" }))).toBe("Labelling with Claude stopped");
-    expect(endText(labelling({ status: "stopped" }), 2)).toBe("Labelling with Claude stopped. Drafts written so far are kept.");
-    expect(endText(labelling({ status: "failed", error: "no credit" }), 2)).toBe("Labelling with Claude stopped: no credit. Drafts written so far are kept.");
+    expect(endText(labelling({ status: "failed", error: "no credit" }), 2)).toBeNull(); // said in Claude's own section
+  });
+  it("says how far a run is, or why it ended early", () => {
+    const left = { episode: 2, state: "left" as const };
+    const r: LabelRun = { number: 1, drafted: 1, cost: null, started: 100, stopped: null,
+      episodes: [{ episode: 0, state: "drafted", steps: 7 }, { episode: 1, state: "failed", why: "declined" }, left] };
+    expect(progressText(r, 175)).toContain("2 of 3 done, 1 min 15 s so far.");
+    expect(progressText({ ...r, started: null }, 175)).toContain("0 s so far");
+    expect(stoppedText(r, null)).toBe("Stopped after 1 draft, which is kept.");
+    expect(stoppedText({ ...r, drafted: 0, stopped: "No credit" }, null)).toBe("Stopped before any draft was made. No credit.");
+    expect(stoppedText(r, "It broke.")).toBe("Stopped after 1 draft, which is kept. It broke.");
+    expect(stoppedText({ ...r, episodes: r.episodes.slice(0, 2) }, null)).toBeNull();
+    expect(r.episodes.map((e) => episodeText(e, true, e === left))).toEqual(["7 steps drafted", "Failed: declined", "Claude is working on it"]);
+    expect([episodeText(left, true, false), episodeText(left, false, true)]).toEqual(["Waiting", "Not drafted"]);
   });
   it("says what is sent, where and for how much", () => {
     const page = { episodes: [0, 2], minutes: 1.25, cost: 0.123 } as LabelPage;

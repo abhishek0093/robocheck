@@ -212,8 +212,21 @@ def test_the_page_tells_how_the_last_run_went(root, key, client, ai):
     state = client.get("/api/run").json()
     assert (state["status"], state["kind"], state["drafted"], state["failed"]) == ("done", "label", 3, 1)
     page = client.get(f"/api/tasks/{key}/label").json()
-    assert page["last"] == {"number": 1, "drafted": 3, "cost": pytest.approx(3 * 0.006), "failed": [[0, "Claude declined"]]}
-    assert page["episodes"] == [0, 3, 5]  # now all that is left, test episodes too
+    last = page["last"]
+    assert (last["number"], last["drafted"], last["cost"], last["stopped"]) == (1, 3, pytest.approx(3 * 0.006), None) and last["started"] > 0
+    assert last["episodes"] == [{"episode": 0, "state": "failed", "why": "Claude declined"}] + [
+        {"episode": i, "state": "drafted", "steps": 2} for i in (1, 2, 4)]
+    assert page["episodes"] == [0, 3, 5] and not page["pilot"]  # now all that is left, test episodes too
+
+
+def test_a_run_that_drafted_nothing_is_not_a_first_try(root, key, client, ai):
+    ai.replies = [llm.CantAsk("no credit")]
+    task = tasks.load(root, key)
+    with pytest.raises(llm.CantAsk):
+        label.run(root, task, label.choose(root, task, None, False), label.read_guide(root, key), llm.Model())
+    page = client.get(f"/api/tasks/{key}/label").json()
+    assert page["pilot"] and page["episodes"] == [0, 1, 2, 4] and page["last"]["stopped"] == "no credit"
+    assert [e["state"] for e in page["last"]["episodes"]] == ["left"] * 4
 
 
 def test_a_run_from_the_app_is_a_process_that_says_how_it_ended(root, key, client):
@@ -278,7 +291,7 @@ def test_a_bad_answer_is_asked_for_once_more_with_the_reason(root, key, ai, monk
     assert command(monkeypatch, root, "--episodes", "2", "--yes") == 0
     assert "'wave' is not one of the listed step names" in ai.asked[1][-1] and ai.asked[1][:-1] == ai.asked[0]
     run = json.loads((root / "labelling" / key / "1" / "run.json").read_text())
-    assert run["drafted"]["e2"] == {"model": "claude-opus-5-6", "tries": 2, "tokens_in": 2000, "tokens_out": 200}
+    assert run["drafted"]["e2"] == {"model": "claude-opus-5-6", "steps": 2, "tries": 2, "tokens_in": 2000, "tokens_out": 200}
 
 
 def test_an_episode_without_a_usable_answer_is_reported_never_filled_in(root, key, ai, monkeypatch, capsys):

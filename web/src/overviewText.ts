@@ -1,4 +1,4 @@
-import type { LabelPage, OverviewData, RunState } from "./types";
+import type { LabelPage, LabelRun, OverviewData, RunState } from "./types";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -38,8 +38,7 @@ export function runText(run: RunState): string {
 
 /** The Overview's sentence under the button for a run that ended badly; null for the others. */
 export function endText(run: RunState | null, current: number | null): string | null {
-  if (!run || (run.status !== "failed" && run.status !== "stopped")) return null;
-  if (run.kind === "label") return `Labelling with Claude stopped${run.error && run.status === "failed" ? `: ${run.error}` : ""}. Drafts written so far are kept.`;
+  if (!run || run.kind === "label" || (run.status !== "failed" && run.status !== "stopped")) return null;
   const kept = current ? ` Model ${current} is in use.` : "";
   if (run.status === "stopped") return `Stopped.${kept} Videos already read are kept.`;
   return `${run.stage || "The run"} failed: ${run.error}.${kept} The log is ${run.log}.`;
@@ -51,4 +50,26 @@ export function sendText(p: LabelPage): string {
   const cost = p.cost === null ? "" : ` The pictures cost about $${p.cost.toFixed(2)} at list price; Claude's thinking and answers add to that.`;
   return `Sends still frames of ${plural(p.episodes.length, "episode")} (${shown}${p.minutes.toFixed(1)} minutes of video) and this guide to Anthropic, `
     + `billed to your API key.${cost}`;
+}
+
+/** How far a labelling run is; now in seconds since 1970. */
+export function progressText(r: LabelRun, now: number): string {
+  const done = r.episodes.filter((e) => e.state !== "left").length, s = r.started ? Math.max(0, Math.round(now - r.started)) : 0;
+  const time = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `Claude is drafting: ${done} of ${r.episodes.length} done, ${time} so far. You can go on reviewing, or close the app.`;
+}
+
+/** Why a labelling run that is over did not get to every episode; null when it did. */
+export function stoppedText(r: LabelRun, error: string | null): string | null {
+  if (!r.episodes.some((e) => e.state === "left")) return null;
+  const kept = r.drafted ? `Stopped after ${plural(r.drafted, "draft")}, which ${r.drafted === 1 ? "is" : "are"} kept.` : "Stopped before any draft was made.";
+  const why = error ?? r.stopped;
+  return why ? `${kept} ${why}${/[.!]$/.test(why) ? "" : "."}` : kept;
+}
+
+/** One episode of a labelling run. on: the run is going, and this is the first one left. */
+export function episodeText(e: LabelRun["episodes"][number], running: boolean, on: boolean): string {
+  if (e.state === "drafted") return `${plural(e.steps ?? 0, "step")} drafted`;
+  if (e.state === "failed") return `Failed: ${e.why}`;
+  return !running ? "Not drafted" : on ? "Claude is working on it" : "Waiting";
 }

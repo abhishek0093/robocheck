@@ -71,7 +71,7 @@ export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, demo }
             {data.left_out > 0 && <> · <span className="num">{data.left_out}</span> left out (rejected, or with no approved step)</>}
           </p>
           <div className="ov-actions">
-            {demo ? null : running
+            {demo ? null : running && !(mine?.kind === "label") // Claude's has its own Stop, below
               ? <button className="btn" disabled={busy} onClick={() => void act(() => api.stopRun(run.key))}>Stop</button>
               : <button className="btn primary" disabled={off} aria-describedby="ov-why" onClick={() => void act(() => api.startRun(taskKey))}>
                   {data.cost.download_gb ? "Download and train" : "Update model"}</button>}
@@ -96,7 +96,7 @@ export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, demo }
               <span>ep {u.episode}{u.test ? " (a test episode, missing from the scores)" : ""}: {u.problem}.</span></p>
           ))}
 
-          {!demo && <LabelWithClaude taskKey={taskKey} stage={stage} running={running} onRun={onRun} />}
+          {!demo && <LabelWithClaude taskKey={taskKey} run={run} onRun={onRun} />}
 
           <h2>Model scores</h2>
           {verdictText(data) && <p>{verdictText(data)}</p>}

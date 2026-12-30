@@ -116,8 +116,15 @@ export interface RunState {
 export interface LabelPage {
   key_saved: boolean; model: string;
   guide: string; guide_problem: string | null; // what the guide still lacks
+  pilot: boolean; // nothing is drafted yet: the next run is the first try
   episodes: number[]; minutes: number; cost: number | null; // what the next run would send; the pictures' price
-  last: { number: number; drafted: number; cost: number | null; failed: [number, string][] } | null;
+  last: LabelRun | null; // while one is on: that one
+}
+
+export interface LabelRun {
+  number: number; drafted: number; cost: number | null; started: number | null; // seconds since 1970
+  stopped: string | null; // why it could not go on
+  episodes: { episode: number; state: "drafted" | "failed" | "left"; steps?: number; why?: string }[]; // in the order they are drafted
 }
 
 /** One task's Overview, worked out by robocheck/overview.py. */

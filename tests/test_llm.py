@@ -111,6 +111,8 @@ def test_another_server_gets_the_same_and_never_a_key_saved_for_another_address(
     *[(w, (status, "application/json", '{"error": {"type": "x", "message": "why it failed"}}'), llm.CantAsk, says)
       for w in (0, 1) for status, says in ((401, "refused the API key"), (404, "has no model called"), (429, "is limiting"),
                                            (400, "error 400: .*why it failed"))],
+    (0, (400, "application/json", '{"error": {"type": "invalid_request_error", "message": "Your credit balance is too low to access the Anthropic API."}}'),
+     llm.CantAsk, "^Your Anthropic account has no API credit. Buy some at https://platform.claude.com/settings/billing, then "),
 ])
 def test_an_answer_or_error_that_is_no_use_says_so(server, which, reply, kind, says):
     llm.save_key(server.address, SECRET)
