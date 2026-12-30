@@ -7,16 +7,17 @@ only Anthropic's own address for Claude, never what the SDKs find in the environ
 requirements-label.txt.
 """
 import base64
+import importlib
 import importlib.util
 import json
 import os
+import sys
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
 CLAUDE = "claude-opus-5-6"
 ANTHROPIC = "https://api.anthropic.com"
-INSTALL = {"anthropic": "make install", "openai": "make install-label"}
 MAX_TOKENS = 64_000  # thinking and the answer together
 PRICES = {"claude-opus-5-6": (4.0, 20.0), "claude-sonnet-5-6": (2.0, 10.0)}  # US$ per million tokens in, out (Dec 2026)
 
@@ -100,8 +101,9 @@ def save_claude_key(key: str) -> None:
 # ---------------------------------------------------------------- asking
 
 def _need(package: str) -> None:
-    if importlib.util.find_spec(package) is None:
-        raise CantAsk(f"{package} is not installed; run {INSTALL[package]}")
+    importlib.invalidate_caches()  # it may have been installed since the app started
+    if importlib.util.find_spec(package) is None:  # named in full: make install may use another environment than the app's
+        raise CantAsk(f"{package} is missing from the Python robocheck runs on; run {sys.executable} -m pip install {package}")
 
 
 def ask(model: Model, system: str, parts: list[str | bytes], schema: dict) -> Answer:

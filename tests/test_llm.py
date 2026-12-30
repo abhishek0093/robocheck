@@ -1,7 +1,9 @@
 """One question to an AI model, over HTTP to a stand-in server on this computer: what is sent, how each kind of answer
 and failure reads, and that a key goes only to the server it was saved for."""
 import json
+import re
 import stat
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -129,7 +131,7 @@ def test_no_key_no_network_or_no_package_is_said_plainly(server, monkeypatch):
     with pytest.raises(llm.CantAsk, match="no connection to http://127.0.0.1:9"):
         llm.ask(llm.Model("qwen", "http://127.0.0.1:9"), "", ["guide"], SCHEMA)
     monkeypatch.setattr(llm.importlib.util, "find_spec", lambda name: None)
-    with pytest.raises(llm.CantAsk, match="anthropic is not installed; run make install"):
+    with pytest.raises(llm.CantAsk, match=re.escape(f"anthropic is missing from the Python robocheck runs on; run {sys.executable} -m pip install anthropic")):
         llm.ask(llm.Model(), "", ["guide"], SCHEMA)
 
 
