@@ -96,3 +96,9 @@ export function handoffText(episodes: number[]): string {
   return `Makes a folder on this computer with still frames of ${plural(episodes.length, "episode")} (ep ${episodes.join(", ")}) and this guide. `
     + "Claude Code sends them to Anthropic when you run it there, and it counts towards your plan's limits.";
 }
+
+/** Why drafting can't start: the button is off, and this stands under it. */
+export function notYetText(guideProblem: string | null, running: boolean): string | null {
+  if (guideProblem) return `Not ready yet. ${guideProblem}.`;
+  return running ? "Not ready yet. Another run is on; this can start when it ends." : null;
+}

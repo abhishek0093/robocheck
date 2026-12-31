@@ -82,7 +82,8 @@ def parse_guide(text: str, name: str) -> Guide:
     if "what the videos show" not in sections:
         raise ValueError(f'{name}: write what the videos show, under "## What the videos show"')
     if not steps:
-        raise ValueError(f'{name}: list the steps under "## Steps", each as a line like "### pick up mug"')
+        raise ValueError(f'{name}: list the steps under "## Steps", each as a line like "### pick up mug"; '
+                         "Claude does not choose the names itself")
     if unnamed := [s for s in steps if s in ("", "first step name", "second step name")]:
         raise ValueError(f"{name}: give every step its name ({len(unnamed)} still to do)")
     if twice := sorted({s for s in steps if steps.count(s) > 1}):

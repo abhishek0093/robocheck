@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costText, endText, episodeText, handoffText, nextStep, progressText, runText, sendText, stoppedText, verdictText } from "./overviewText";
+import { costText, endText, episodeText, handoffText, nextStep, notYetText, progressText, runText, sendText, stoppedText, verdictText } from "./overviewText";
 import type { LabelPage, LabelRun, OverviewData, RunState } from "./types";
 
 const page = (o: object) => ({ min_test: 4, current: 2, verdict: null,
@@ -95,6 +95,11 @@ describe("the whole loop", () => {
     const v = verdict({ verdict: "few", won: 0, of: 1, new: "Model 1", old: "AI drafts", in_use: false });
     expect(verdictText(page({ verdict: v }))).toContain("press Use this model");
     expect(verdictText(page({ verdict: { ...v, in_use: true } }))).not.toContain("press");
+  });
+  it("says why drafting can't start", () => {
+    expect(notYetText("The guide: list the steps", true)).toBe("Not ready yet. The guide: list the steps.");
+    expect(notYetText(null, true)).toContain("Another run is on");
+    expect(notYetText(null, false)).toBeNull();
   });
   it("says who sends what with Claude Code", () => {
     expect(handoffText([0, 1])).toContain("still frames of 2 episodes (ep 0, 1)");

@@ -63,10 +63,16 @@ def test_paste_a_key_write_the_guide_and_draft(page: Page, loop, claude):  # noq
 
     start = page.get_by_role("button", name="Try it on 4 episodes")
     expect(start).to_be_disabled()  # the guide is still empty
+    why = page.locator("#claude-why")
+    expect(why).to_contain_text("Not ready yet. The guide: write what the videos show")
     guide = page.get_by_label("Labelling guide")
+    guide.fill("## What the videos show\nAn arm.\n\n## Steps\nPick the best ones yourself.\n")
+    expect(why).to_contain_text('list the steps under "## Steps", each as a line like "### pick up mug"')  # while still in the box
+    expect(start).to_be_disabled()
     guide.fill(GUIDE)
     page.get_by_role("heading", level=1).click()
     expect(start).to_be_enabled()
+    expect(why).to_have_count(0)
     expect(page.locator("#claude-sends")).to_contain_text("Sends still frames of 4 episodes (ep 0, 1, 2, 4;")
     guide.fill(GUIDE + "\nMore.\n")
     assert asked == []

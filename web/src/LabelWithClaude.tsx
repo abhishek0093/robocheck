@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { Glyph } from "./Glyph";
-import { episodeText, handoffText, progressText, sendText, stoppedText } from "./overviewText";
+import { episodeText, handoffText, notYetText, progressText, sendText, stoppedText } from "./overviewText";
 import type { LabelPage, RunState } from "./types";
 
 type Way = "api" | "code";
@@ -45,6 +45,11 @@ export function LabelWithClaude({ taskKey, run, onRun, onDrafts, first }: {
   }, [taskKey]);
   useEffect(() => () => { void keep().catch(() => {}); }, [keep]);
 
+  useEffect(() => { // and shortly after typing stops, so what the guide still lacks is up to date
+    const timer = window.setTimeout(() => void keep().catch((err: Error) => setError(err.message)), 800);
+    return () => clearTimeout(timer);
+  }, [guide, keep]);
+
   // Claude Code answers from outside the app: look every few seconds while a folder waits for it.
   const waiting = page?.handoff != null, number = page?.last?.number ?? 0;
   useEffect(() => {
@@ -83,7 +88,9 @@ export function LabelWithClaude({ taskKey, run, onRun, onDrafts, first }: {
   const starting = drafting && mine.stage === "Starting"; // last is still the run before it
   const stopped = last && !drafting && stoppedText(last, mine?.status === "failed" ? mine.error ?? null : null);
   const on = last?.episodes.find((e) => e.state === "left");
+  const why = drafting || n === 0 ? null : notYetText(page.guide_problem, running); // why the button is off
   const notYet = busy || running || page.guide_problem !== null;
+  const noButtons = way === "api" && (!page.key_saved || changing);
   const count = (k: number) => `${k} ${k === 1 ? "episode" : "episodes"}`;
   const send = (episodes: number[]) => act(async () => {
     await keep();
@@ -92,12 +99,13 @@ export function LabelWithClaude({ taskKey, run, onRun, onDrafts, first }: {
   });
   const buttons = <>
     <div className="ov-actions">
-      <button className={`btn${first ? " primary" : ""}`} disabled={notYet || n === 0} aria-describedby="claude-sends" onClick={() => void send(next)}>
+      <button className={`btn${first ? " primary" : ""}`} disabled={notYet || n === 0} aria-describedby="claude-why claude-sends" onClick={() => void send(next)}>
         {way === "code" ? (busy ? "Making the pictures" : `Prepare ${count(n)}`) : page.pilot ? `Try it on ${count(n)}` : n === 1 ? "Draft the last episode" : `Draft the other ${count(n)}`}</button>
       {page.again.length > 0 && <button className="btn" disabled={notYet} onClick={() => void send(page.again)}
         title={`ep ${page.again.join(", ")}`}>Try the changed guide on {count(page.again.length)}</button>}
       {drafting && <button className="btn" disabled={busy} onClick={() => void act(async () => onRun(await api.stopRun(taskKey)))}>Stop</button>}
     </div>
+    {why && <p className="msg err" id="claude-why"><Glyph name="error" /><span>{why}</span></p>}
     <p className="meta" id="claude-sends" hidden={drafting}>{n === 0 ? "Every episode has a review or a draft by Claude."
       : way === "code" ? handoffText(next) : sendText(page)}</p>
   </>;
@@ -110,7 +118,7 @@ export function LabelWithClaude({ taskKey, run, onRun, onDrafts, first }: {
         Claude uses only the step names you list. Saved as you go.</p>
       <textarea id="claude-guide" rows={10} value={guide ?? ""} aria-describedby="claude-guide-note" onChange={(e) => setGuide(e.target.value)}
         onBlur={() => void keep().catch((err: Error) => setError(err.message)) /* not act: it would disable the button being clicked */} />
-      {page.guide_problem && <p className="meta">{page.guide_problem}.</p>}
+      {noButtons && page.guide_problem && <p className="meta">{page.guide_problem}.</p>}
 
       <fieldset className="ov-choice" disabled={busy || drafting}>
         <legend>How to send it</legend>
@@ -120,7 +128,7 @@ export function LabelWithClaude({ taskKey, run, onRun, onDrafts, first }: {
           <span><b>With Claude Code</b><span className="meta">For a Pro or Max plan, with no API key. You paste one line into your terminal, and your own Claude Code writes the drafts.</span></span></label>
       </fieldset>
 
-      {way === "api" && (!page.key_saved || changing ? <form className="ov-key" onSubmit={saveKey}>
+      {way === "api" && (noButtons ? <form className="ov-key" onSubmit={saveKey}>
         <label htmlFor="claude-key">Anthropic API key</label>
         <div className="ov-actions">
           <input id="claude-key" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)}
