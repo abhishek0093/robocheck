@@ -42,7 +42,7 @@ LeRobot dataset  ->  from your guide  ->  every step          ->  from your fixe
 Three short synthetic episodes with 4 label mistakes to find and fix. It needs [uv](https://docs.astral.sh/uv/) and nothing else: no account, no dataset, no GPU. It shows the review app; it does not train a model.
 
 ```bash
-uvx --python 3.13 --from https://github.com/abhishek0093/robocheck/releases/download/v0.3.0/robocheck-0.3.0-py3-none-any.whl robocheck-demo
+uvx --python 3.13 --from https://github.com/abhishek0093/robocheck/releases/download/v0.4.0/robocheck-0.4.0-py3-none-any.whl robocheck-demo
 ```
 
 ## What it does

@@ -8,8 +8,8 @@ authors:
 repository-code: "https://github.com/abhishek0093/robocheck"
 url: "https://github.com/abhishek0093/robocheck"
 license: Apache-2.0
-version: 0.3.0
-date-released: 2026-12-27
+version: 0.4.0
+date-released: 2026-12-31
 abstract: >-
   robocheck is an open-source tool that takes robot recordings from raw video to
   checked subtask labels in the LeRobot format. A vision-language model drafts
