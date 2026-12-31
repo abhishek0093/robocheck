@@ -30,6 +30,11 @@ what is there and adds nothing yet.
 | A folder of .mp4 files, one per episode | Becomes a LeRobot v3 dataset of links in `downloads/`. You say what the robot does, in a few words. All files need one size and frame rate; a file that does not fit is named, and then nothing is added |
 | A LeRobot v3 folder | Linked into `downloads/local/` if it lies elsewhere. Pick the camera and the task |
 | A Hugging Face name, such as `lerobot/aloha_mobile_shrimp` | Downloads only the files of the episodes you ask for (20 to start with, one camera); the size and your free space are shown before |
+| A collection on Hugging Face, such as `lerobot/community_dataset_v3` | A repo that holds many datasets in its folders. New task lists them and you choose one, or type it whole: `lerobot/community_dataset_v3/kaiserbuffle/hanoi`. Here it is called `community_dataset_v3/kaiserbuffle__hanoi` |
+
+A dataset needs its `meta/info.json`: it says at which frames each episode starts and ends. Loose .mp4 files need none; give their folder.
+Big datasets spread a task's episodes over many large files: one episode of `lerobot/droid_1.0.1` can mean 500 MB, so lower the number of episodes there. When a
+dataset has more than 200 tasks, the list shows the most common ones and **Find a task** searches them all. Episodes with no task name are left out.
 
 Browsers play H.264, VP9 and AV1 in .mp4. Phone videos are often something else; ffmpeg makes copies that work, in a new folder:
 
@@ -44,8 +49,8 @@ dataset you asked to accept terms for, or a private one, needs `hf auth login` f
 ### Write the labelled dataset
 
 **Write labelled dataset** on the Overview makes `exports/<owner>__<name>-labelled/`, a new folder in the dataset's own layout,
-from the finished reviews of all its tasks. It fetches data files (the numbers, not the videos) of a Hub dataset you do not have yet, since
-LeRobot needs them all. `robocheck-labels.json` in it lists the reviewed episodes and those left out, with the reason: LeRobot's
+from the finished reviews of all its tasks. It fetches the metadata and data files (the numbers, not the videos) of a Hub dataset you do not have yet, since
+LeRobot needs them all; for a very big dataset that is a lot (about 14 GB for DROID). `robocheck-labels.json` in it lists the reviewed episodes and those left out, with the reason: LeRobot's
 format has no gaps, so an episode with a stretch without a step can't be written. Episodes you have not reviewed keep the labels they came with, or none.
 
 The folder links to the original videos. Before you move or upload it, make a full copy: `cp -RL exports/NAME-labelled NEW_FOLDER`.

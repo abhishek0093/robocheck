@@ -146,8 +146,8 @@ def test_a_wrong_folder_and_a_bad_video_are_said_beside_the_box_and_typing_is_ke
 
 def test_a_download_shows_its_size_first_then_how_far_it_is_and_the_header_leads_back(page: Page, server, monkeypatch):
     seen = {"kind": "dataset", "hub": True, "source": "o/cups", "name": "o/cups", "labelled": False, "cameras": ["top", "side"], "camera": "top",
-            "tasks": [("Stack", 85), ("Fold", 3)], "task": "Stack", "left": 85, "imported": 0, "count": 20, "need_mb": 522, "free_mb": 204_000}
-    monkeypatch.setattr(add_data, "look", lambda root, source, camera=None, task=None, count=None: {
+            "episodes": 88, "tasks": [("Stack", 85), ("Fold", 3)], "task_count": 2, "task": "Stack", "left": 85, "imported": 0, "count": 20, "need_mb": 522, "free_mb": 204_000}
+    monkeypatch.setattr(add_data, "look", lambda root, source, camera=None, task=None, count=None, find="": {
         **seen, "camera": camera or "top", "count": count or 20, "need_mb": 26 * (count or 20) + 2})
     runs = []
 
@@ -173,3 +173,34 @@ def test_a_download_shows_its_size_first_then_how_far_it_is_and_the_header_leads
     expect(line).to_have_text("Adding data failed", timeout=8_000)
     line.click()
     expect(page.get_by_role("alert")).to_contain_text("No answer from Hugging Face")
+
+
+def test_a_dataset_is_picked_from_a_collection_and_a_task_is_searched_among_many(page: Page, server, monkeypatch):
+    asked = []
+
+    def look(root, source, camera=None, task=None, count=None, find=""):
+        asked.append((source, find))
+        if source == "o/many":
+            return {"kind": "collection", "source": source, "datasets": ["o/many/ann/cups", "o/many/bob/hats"]}
+        if find == "zebra":
+            raise add_data.Problem('No task has "zebra" in its name')
+        tasks = [("Put the mug down", 7)] if find else [("Stack", 85), ("Fold", 3)]
+        return {"kind": "dataset", "hub": True, "source": source, "name": "many/ann__cups", "labelled": False, "cameras": ["top"], "camera": "top",
+                "episodes": 9000, "tasks": tasks, "task_count": 4000, "task": tasks[0][0], "left": tasks[0][1], "imported": 0, "count": 5,
+                "need_mb": 30, "free_mb": 204_000}
+    monkeypatch.setattr(add_data, "look", look)
+    sign_in(page, server)
+    new_task(page, "Label from scratch", "o/many")
+    expect(page.get_by_text("o/many is a collection of 2 datasets. Choose one.")).to_be_visible()
+    page.get_by_label("Dataset", exact=True).fill("o/many/ann/cups")
+    page.get_by_role("button", name="Open").click()
+    expect(page.get_by_label("Folder on this computer")).to_have_value("o/many/ann/cups")
+    expect(page.get_by_text("4,000 tasks; the list has the ones with most episodes.")).to_be_visible()
+    page.get_by_label("Find a task").fill("zebra")
+    page.get_by_label("Find a task").press("Enter")
+    expect(page.get_by_role("alert")).to_have_text('No task has "zebra" in its name')
+    page.get_by_label("Find a task").fill("mug")
+    page.get_by_label("Find a task").press("Enter")
+    expect(page.get_by_label("Task", exact=True)).to_have_value("Put the mug down")
+    expect(page.get_by_role("button", name="Download 30 MB and add 5 episodes")).to_be_enabled()
+    assert asked[-1] == ("o/many/ann/cups", "mug")

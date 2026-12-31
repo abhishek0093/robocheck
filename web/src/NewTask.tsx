@@ -23,6 +23,7 @@ export function NewTask({ form, onForm, run, onRun, onClose, onLand }: {
 }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [inside, setInside] = useState(""), [find, setFind] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
   const mine = run?.kind === "add" ? run : null;
   const running = run?.status === "running", adding = running && mine !== null;
@@ -52,14 +53,14 @@ export function NewTask({ form, onForm, run, onRun, onClose, onLand }: {
     }
     setBusy(false);
   };
-  const look = (more: { camera?: string; task?: string; count?: number } = {}) => act(async () => {
+  const look = (more: { source?: string; camera?: string; task?: string; count?: number; find?: string } = {}) => act(async () => {
     const seen = await api.look({ source, ...more });
-    onForm({ ...form, found: seen, name: seen.kind === "videos" ? seen.name : form.name });
+    onForm({ ...form, source: more.source ?? source, found: seen, name: seen.kind === "videos" ? seen.name : form.name });
   });
   const check = (e: FormEvent) => { e.preventDefault(); void look(); };
   const add = (e: FormEvent) => {
     e.preventDefault();
-    if (!found || !how) return;
+    if (!found || !how || found.kind === "collection") return;
     void act(async () => onRun(await api.addData(found.kind === "videos"
       ? { how, source, name: form.name, task: form.task }
       : { how, source, name: found.name, task: found.task, camera: found.camera, count: found.count, labels_by: form.by })));
@@ -104,7 +105,20 @@ export function NewTask({ form, onForm, run, onRun, onClose, onLand }: {
         </form>}
         {error && <p className="msg bad ov-lines" id="new-error" role="alert"><Glyph name="rejected" /><span>{error}</span></p>}
 
-        {found && how && <form onSubmit={add}>
+        {found?.kind === "collection" && how && <form onSubmit={(e) => { e.preventDefault(); void look({ source: inside.trim() }); }}>
+          <h2>What is there</h2>
+          <p>{foundText(found)}</p>
+          <label htmlFor="new-inside">Dataset</label>
+          <div className="ov-actions ov-field">
+            <input id="new-inside" type="text" list="new-datasets" required autoComplete="off" spellCheck={false} value={inside} disabled={locked}
+              placeholder={found.datasets[0]} onChange={(e) => setInside(e.target.value)} />
+            <button className="btn primary" type="submit" disabled={locked}>Open</button>
+          </div>
+          <datalist id="new-datasets">{found.datasets.map((d) => <option key={d} value={d} />)}</datalist>
+          <p className="meta">Type part of a name to see those that match.</p>
+        </form>}
+
+        {found && found.kind !== "collection" && how && <form onSubmit={add}>
           <h2>What is there</h2>
           <p>{foundText(found)}</p>
           {wrongWay ? <>
@@ -125,7 +139,13 @@ export function NewTask({ form, onForm, run, onRun, onClose, onLand }: {
                   <label htmlFor="new-camera">Camera</label>
                   <select id="new-camera" value={found.camera} disabled={locked} onChange={(e) => void look({ camera: e.target.value, task: found.task })}>
                     {found.cameras.map((c) => <option key={c}>{c}</option>)}</select></>}
-                {found.tasks.length > 1 && <>
+                {found.task_count > found.tasks.length && <>
+                  <label htmlFor="new-find">Find a task</label>
+                  <input id="new-find" type="text" value={find} disabled={locked} aria-describedby="new-find-note" placeholder="Type a word, then press Enter"
+                    onChange={(e) => setFind(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void look({ camera: found.camera, find }); } }} />
+                  <span /><span className="meta" id="new-find-note">{found.task_count.toLocaleString("en")} tasks; the list has the ones with most episodes.</span></>}
+                {(found.tasks.length > 1 || found.task_count > 1) && <>
                   <label htmlFor="new-which">Task</label>
                   <select id="new-which" value={found.task} disabled={locked} onChange={(e) => void look({ camera: found.camera, task: e.target.value })}>
                     {found.tasks.map(([t, n]) => <option key={t} value={t}>{t} ({n})</option>)}</select></>}

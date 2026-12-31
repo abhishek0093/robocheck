@@ -7,7 +7,7 @@ import pytest
 
 from robocheck import add_data, from_videos, learn, lerobot, library, reviews, tasks, write_data
 from robocheck.models import PredictedSegment
-from test_add_data import CAMERA, dataset, hub, root, videos  # noqa: F401
+from test_add_data import CAMERA, add_from, dataset, hub, many, root, videos  # noqa: F401
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -59,6 +59,18 @@ def test_the_other_data_files_of_a_hub_dataset_are_fetched_first(root, hub, data
     hub.got.clear()
     write_data.write(root, tasks.key("owner/cups", "Stack the cups", CAMERA))
     assert "data/chunk-000/file-000.parquet" in hub.got and not any(r.startswith("videos/") for r in hub.got)
+    out = root / "exports/owner__cups-labelled"  # LeRobot reads these too
+    assert (out / "meta/tasks.parquet").exists() and list((out / "meta/episodes").rglob("*.parquet"))
+    hub.got.clear()
+    write_data.write(root, tasks.key("owner/cups", "Stack the cups", CAMERA))
+    assert hub.got == []
+
+
+def test_a_dataset_of_a_collection_is_written_whole(root, many):  # noqa: F811
+    _, found = add_from(root, "owner/many/ann/cups", 1)
+    review(root, next(iter(found)), [0, 8])
+    done = write_data.write(root, tasks.key("many/ann__cups", "Stack the cups", CAMERA))
+    assert done["out"] == "exports/many__ann__cups-labelled" and (root / done["out"] / "meta/tasks.parquet").exists()
 
 
 def test_a_dataset_folder_without_all_its_data_is_refused(root, dataset):  # noqa: F811

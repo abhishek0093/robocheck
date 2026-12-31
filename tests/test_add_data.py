@@ -194,7 +194,7 @@ def hub(dataset, monkeypatch):
     """A stand-in for the Hub that serves the dataset's files and leaves huggingface_hub's note of the commit."""
     import huggingface_hub
 
-    got, asked = [], []
+    got, asked, read = [], [], []
     rels = [str(p.relative_to(dataset)) for p in sorted(dataset.rglob("*")) if p.is_file()]
 
     class Api:
@@ -202,8 +202,10 @@ def hub(dataset, monkeypatch):
             asked.append(revision)
             return SimpleNamespace(sha="c0ffee", siblings=[SimpleNamespace(rfilename=r, size=(dataset / r).stat().st_size) for r in rels])
 
-        def list_repo_files(self, name, repo_type, revision):
-            return rels
+    class Files:
+        def open(self, path, **how):
+            read.append(path)
+            return open(dataset / path.removeprefix("datasets/owner/cups@c0ffee/"), "rb")
 
     def download(name, rel, repo_type, revision, local_dir):
         got.append(rel)
@@ -214,14 +216,15 @@ def hub(dataset, monkeypatch):
         note.write_text(f"{revision}\netag\n0\n")
         return str(local_dir / rel)
     monkeypatch.setattr(huggingface_hub, "HfApi", Api)
+    monkeypatch.setattr(huggingface_hub, "HfFileSystem", Files)
     monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
-    return SimpleNamespace(got=got, asked=asked, rels=rels)
+    return SimpleNamespace(got=got, asked=asked, rels=rels, read=read)
 
 
 def test_a_hub_dataset_is_looked_at_by_its_metadata_and_only_needed_files_come(root, hub):
     seen = add_data.look(root, "owner/cups", count=2)
     assert (seen["hub"], seen["count"], seen["left"], seen["labelled"]) == (True, 2, 3, False) and seen["free_mb"] > 0
-    assert all(r.startswith("meta/") for r in hub.got)
+    assert hub.got == ["meta/info.json"] and len(hub.read) == 1  # of the episodes' rows only the columns needed
     folder, _, fetch, sizes = add_data.hub_metadata(root, "owner/cups")
     said = []
     found, _ = add_data.add_dataset(root, folder, CAMERA, "Stack the cups", 2, fetch, sizes, lambda *a: said.append(a))
@@ -231,6 +234,85 @@ def test_a_hub_dataset_is_looked_at_by_its_metadata_and_only_needed_files_come(r
     assert hub.asked[0] == "main"
     add_data.look(root, "owner/cups")
     assert hub.asked[-1] == "c0ffee"  # what is here stays on its commit
+
+
+def test_episode_statistics_are_never_read(root, hub, dataset):
+    import pyarrow as pa
+
+    rows = next((dataset / "meta/episodes").rglob("*.parquet"))
+    table = pq.read_table(rows)
+    pq.write_table(table.append_column("stats/action/max", pa.array([[1.0] * 7] * len(table))), rows)
+    assert "stats/action/max" not in lerobot.episode_rows(dataset)[0]
+    add_data.look(root, "owner/cups")
+    kept = pq.read_schema(root / "downloads/owner/cups" / lerobot.KEPT_ROWS).names
+    assert "tasks" in kept and "stats/action/max" not in kept
+    assert lerobot.episode_rows(root / "downloads/owner/cups") == lerobot.episode_rows(dataset)
+
+
+def test_a_long_task_list_is_cut_and_searched_and_nameless_tasks_are_left_out(root, dataset, monkeypatch):
+    row = lerobot.episode_rows(dataset)[0]
+    names = ["", "", "", "Fold", "Fold", "Stack cups", "Stack plates", "Wipe"]
+    monkeypatch.setattr(lerobot, "episode_rows", lambda folder: [{**row, "tasks": [t], "episode_index": i} for i, t in enumerate(names)])
+    monkeypatch.setattr(add_data, "SHOWN", 2)
+    seen = add_data.look(root, str(dataset))
+    assert (seen["tasks"], seen["task"], seen["task_count"], seen["episodes"]) == ([("Fold", 2), ("Stack cups", 1)], "Fold", 4, 5)
+    seen = add_data.look(root, str(dataset), find=" STACK ")
+    assert (seen["tasks"], seen["task"]) == ([("Stack cups", 1), ("Stack plates", 1)], "Stack cups")
+    seen = add_data.look(root, str(dataset), task="Wipe")
+    assert (seen["tasks"][0], seen["task"]) == (("Wipe", 1), "Wipe")  # the chosen one is always listed
+    with pytest.raises(add_data.Problem, match='No task has "zebra"'):
+        add_data.look(root, str(dataset), find="zebra")
+
+
+@pytest.fixture
+def many(dataset, hub, monkeypatch):
+    """The same stand-in, as a collection: the dataset lies in ann/cups/ of owner/many, beside another one."""
+    import huggingface_hub
+
+    class Api:
+        def dataset_info(self, name, revision=None, files_metadata=False):
+            assert name == "owner/many"
+            return SimpleNamespace(sha="c0ffee", siblings=[SimpleNamespace(rfilename=f"ann/cups/{r}", size=(dataset / r).stat().st_size)
+                                                           for r in hub.rels] + [SimpleNamespace(rfilename=r, size=1) for r in ("README.md", "bob/hats/meta/info.json")])
+
+    class Files:
+        def open(self, path, **how):
+            return open(dataset / path.removeprefix("datasets/owner/many@c0ffee/ann/cups/"), "rb")
+
+    def download(name, rel, repo_type, revision, local_dir):
+        hub.got.append(rel)
+        note = local_dir / ".cache" / "huggingface" / "download" / f"{rel}.metadata"
+        for p in (note, local_dir / rel):
+            p.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(f"{revision}\netag\n0\n")
+        shutil.copy(dataset / rel.removeprefix("ann/cups/"), local_dir / rel)
+    monkeypatch.setattr(huggingface_hub, "HfApi", Api)
+    monkeypatch.setattr(huggingface_hub, "HfFileSystem", Files)
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    return hub
+
+
+def add_from(root, source, count):
+    seen = add_data.look(root, source, count=count)
+    folder, _, fetch, sizes = add_data.hub_metadata(root, seen["source"])
+    return seen, add_data.add_dataset(root, folder, seen["camera"], seen["task"], count, fetch, sizes)[0]
+
+
+def test_a_collection_lists_its_datasets_and_one_of_them_is_added(root, many):
+    seen = add_data.look(root, "owner/many")
+    assert seen == {"kind": "collection", "source": "owner/many", "datasets": ["owner/many/ann/cups", "owner/many/bob/hats"]}
+    assert many.got == [] and not (root / "downloads").exists()
+    with pytest.raises(learn.Refused, match="Choose one"):
+        add_data.start(root, "scratch", "owner/many", "owner/many", "Stack the cups", CAMERA, 1)
+    seen, found = add_from(root, "owner/many/ann/cups", 2)
+    assert (seen["name"], seen["left"], len(found)) == ("many/ann__cups", 3, 2)
+    for record in found.values():
+        assert record.dataset == "many/ann__cups" and (root / record.file).exists()
+    for again in ("owner/many/ann/cups", "many/ann__cups"):  # by either name, the rest can still come
+        assert (add_data.look(root, again)["left"], add_data.look(root, again)["hub"]) == (1, True)
+    assert add_data.look(root, "owner/many")["kind"] == "collection"
+    with pytest.raises(add_data.Problem, match="owner/many/ann is not a LeRobot dataset"):
+        add_data.look(root, "owner/many/ann")
 
 
 def test_a_download_never_goes_into_the_users_own_folder(root, dataset, hub):

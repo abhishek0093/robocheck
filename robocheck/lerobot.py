@@ -30,13 +30,24 @@ def video_id(dataset: str, episode_index: int, camera: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "-", raw)
 
 
+KEPT_ROWS = Path(".cache/robocheck/episodes.parquet")  # in a Hub dataset's folder: its rows, read without the statistics
+
+
+def row_columns(names: list[str]) -> list[str]:
+    """The columns of meta/episodes robocheck uses: all but each episode's statistics, which are most of a big dataset's
+    700 MB."""
+    return [c for c in names if not c.startswith("stats/")]
+
+
 def episode_rows(dataset_dir: Path) -> list[dict]:
     import pyarrow.parquet as pq
 
+    if (dataset_dir / KEPT_ROWS).exists():
+        return pq.read_table(dataset_dir / KEPT_ROWS).to_pylist()
     files = sorted((dataset_dir / "meta" / "episodes").glob("chunk-*/file-*.parquet"))
     if not files:
         raise ValueError(f"no meta/episodes/chunk-*/file-*.parquet in {dataset_dir}; is it a LeRobot v3 dataset?")
-    return [row for f in files for row in pq.read_table(f).to_pylist()]
+    return [row for f in files for row in pq.read_table(f, columns=row_columns(pq.read_schema(f).names)).to_pylist()]
 
 
 def checked_dataset(root: Path, dataset_dir: Path, info: dict, camera: str) -> tuple[Path, str]:

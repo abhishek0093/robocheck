@@ -57,7 +57,7 @@ export const api = {
   startLabel: (key: string, episodes: number[]) => request<RunState | null>("POST", `/api/tasks/${encodeURIComponent(key)}/label`, { episodes }),
   prepareHandoff: (key: string, episodes: number[]) => request<LabelPage>("POST", `/api/tasks/${encodeURIComponent(key)}/handoff`, { episodes }),
   writeDataset: (key: string) => request<RunState | null>("POST", "/api/write", { key }),
-  look: (what: { source: string; camera?: string; task?: string; count?: number }) => request<Found>("POST", "/api/new/look", what),
+  look: (what: { source: string; camera?: string; task?: string; count?: number; find?: string }) => request<Found>("POST", "/api/new/look", what),
   addData: (what: { how: string; source: string; name: string; task: string; camera?: string; count?: number; labels_by?: LabelsBy }) =>
     request<RunState | null>("POST", "/api/new/add", what),
   saveClaudeKey: (apiKey: string) => request<null>("PUT", "/api/claude-key", { api_key: apiKey }),

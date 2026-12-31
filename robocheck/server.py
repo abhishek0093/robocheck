@@ -61,6 +61,7 @@ class LookRequest(BaseModel):
     camera: str | None = None
     task: str | None = None
     count: int | None = None
+    find: str = ""
 
 
 class AddRequest(LookRequest):
@@ -406,7 +407,7 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
         """What is at a folder or a Hugging Face name; adds nothing."""
         not_in_the_demo("The demo does not add data")
         try:
-            return add_data.look(root, body.source, body.camera, body.task, body.count)
+            return add_data.look(root, body.source, body.camera, body.task, body.count, body.find)
         except (ValueError, OSError) as err:
             raise HTTPException(409, {"message": str(err)}) from err
 

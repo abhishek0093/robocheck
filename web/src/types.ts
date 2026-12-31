@@ -119,8 +119,9 @@ export type LabelsBy = "people" | "machine";
 /** What Check found at a folder or a Hugging Face name (robocheck/add_data.py, look). */
 export type Found =
   | { kind: "videos"; source: string; videos: number; width: number; height: number; name: string }
+  | { kind: "collection"; source: string; datasets: string[] } // a repo that holds many datasets
   | { kind: "dataset"; hub: boolean; source: string; name: string; labelled: boolean; cameras: string[]; camera: string;
-      tasks: [string, number][]; task: string; left: number; imported: number; count: number; need_mb: number; free_mb: number | null };
+      episodes: number; tasks: [string, number][]; task_count: number; /* tasks: at most 200 of them */ task: string; left: number; imported: number; count: number; need_mb: number; free_mb: number | null };
 
 /** Labelling a task with Claude (robocheck/label.py, page). */
 export interface LabelPage {

@@ -8,6 +8,7 @@ robocheck-labels.json in the folder says which episodes have reviewed labels and
 import json
 import os
 import shlex
+import shutil
 import signal
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from typing import Callable
 from . import add_data, learn, lerobot, library, overview, tasks
 
 NOTE = "robocheck-labels.json"
+TASKS = "meta/tasks.parquet"
 
 
 def folder_of(root: Path, task: tasks.TaskFile) -> Path:
@@ -33,18 +35,25 @@ def free_folder(root: Path, dataset: str) -> Path:
 
 
 def fetch_data(root: Path, name: str, folder: Path, say: Callable[[str, str], None]) -> None:
-    """Every data file the dataset lists, or a Problem."""
+    """Every data file the dataset lists, and of a Hub dataset all its metadata, or a Problem."""
     info = add_data.read_info(folder)
-    wanted = {add_data.data_file(info, r) for r in lerobot.episode_rows(folder)}
-    missing = sorted(rel for rel in wanted if not (folder / rel).exists())
-    if not missing:
-        return
-    if folder.is_symlink() or not add_data.from_hub(folder):
+    missing = sorted({rel for r in lerobot.episode_rows(folder) if not (folder / (rel := add_data.data_file(info, r))).exists()})
+    source = add_data.source_of(root, name)
+    hub = source != name or (add_data.from_hub(folder) and not folder.is_symlink())
+    if not hub and missing:
         raise add_data.Problem(f"{len(missing)} data files of {name} are not in its folder, such as {missing[0]}. "
                                "Without them the new dataset would not load")
+    if not hub or (not missing and (folder / TASKS).exists()):
+        return
     with add_data.hub_errors(name):
-        _, _, fetch, sizes = add_data.hub_metadata(root, name)
-        with add_data.watched(folder, sum(sizes.get(rel, 0) for rel in missing), lambda d: say("Downloading", d)):
+        _, _, fetch, sizes = add_data.hub_metadata(root, source)
+        meta = [rel for rel in sizes if rel.startswith("meta/") and not (folder / rel).exists()]
+        missing += sorted(meta, key=lambda rel: rel == TASKS)  # last: once it is there, all of them are
+        need, free = sum(sizes.get(rel, 0) for rel in missing), shutil.disk_usage(root).free
+        if need >= free:
+            raise add_data.Problem(f"Not enough space: LeRobot needs all of the dataset's numbers, {need / add_data.MB:.0f} MB, "
+                                   f"and {free / add_data.MB:.0f} MB are free")
+        with add_data.watched(fetch.base, need, lambda d: say("Downloading", d)):
             for rel in missing:
                 fetch(rel)
 
