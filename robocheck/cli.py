@@ -21,7 +21,7 @@
 
 Those that read the data folder take --root DIR to use another one. import-labels, export and update take --task NAME for
 one task of a dataset. train and report take --taxonomy FILE, a label list written by hand. update, use-model, train and
-prelabel need the ML dependencies (make install-ml), label needs make install-label; report needs only numpy.
+prelabel need the ML dependencies (make install-ml), label --server needs make install-label; report needs only numpy.
 """
 import argparse
 import getpass

@@ -14,6 +14,8 @@ The files robocheck reads and writes. Frames are 0-based integers within the epi
 - **`predictions/<video_id>.<source>.json`.** Labels to review, never modified: `dataset` for the dataset's own, or a model's name. An imported episode with no review opens on the model in use, else on one of these; the draft line above the outline switches between them. Any other episode must have at most one.
 - **`tasks/<key>.json`, `names/<key>.json`.** One imported task and the step names its models learn ([format](#task-and-names-files)).
 - **`reviews/<video_id>.json`.** The canonical reviewed labels: the latest saved revision. A damaged file blocks the video, with the reason, instead of falling back to predictions.
+- **`exports/<owner>__<name>-labelled/`.** Written by Write labelled dataset: a LeRobot v3 folder with the reviewed labels, its videos as links, and `robocheck-labels.json`: the reviewed episodes, and those left out with the reason.
+- **`labelling/<key>/`.** Claude's drafts: a numbered folder per run with the guide it followed, and `handoff-<time>/` for Claude Code: the sheets of still frames, `episodes.json`, `guide.md`, `INSTRUCTIONS.md`, and `answers/ep<number>.json` as `{"steps": [{"name", "start"}]}` (seconds) or `{"cannot": "why"}`.
 - **`exports/<video_id>.jsonl`.** Training rows from `make export`.
 - **Taxonomy file (`<task>.json`).** The fixed list of cycle, episode and step names a model learns and predicts, with `aliases` for older free-text names; `train` and `report` take it with `--taxonomy FILE`.
 - **`models/`.** Trained models ([layout](#model-files)); `make train` writes `models/vjepa21-tcn.pt`. Local, not in git.

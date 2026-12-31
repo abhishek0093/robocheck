@@ -1,10 +1,12 @@
 # robocheck
 
-> robocheck is an open-source tool for checking the subtask labels in LeRobot robot-learning datasets. Many of these labels are written by a vision-language model and never checked. A person approves, rejects or fixes each subtask of an episode in a local web app, and a model learns from the fixes to draft the next episodes. It began as roboreview, the same pipeline for egocentric factory video.
+> robocheck is an open-source tool that takes robot recordings from raw video to checked subtask labels. Add a folder of videos or a LeRobot dataset, have Claude draft the steps from a guide you write, check and fix every step in a local web app, train a small model on the fixes that drafts the next episodes, and write a labelled LeRobot v3 dataset. It also checks the labels a dataset already has. It began as roboreview, the same pipeline for egocentric factory video.
 
 Key facts:
 
-- Works with LeRobot v3 datasets that keep subtask labels in the language_persistent column: import a sample of one task from the Hugging Face Hub, review it, and write the reviewed labels back into the dataset's layout.
+- Data in: a folder of .mp4 files (one per episode), a LeRobot v3 dataset on disk, or one on the Hugging Face Hub, added with New task in the app. Videos are linked, not copied. Existing labels are read from the language_persistent column.
+- Drafts: Claude follows the user's labelling guide on still frames, through the user's own Anthropic API key, or through the user's own Claude Code on a Pro or Max plan. How good the drafts are has not been measured yet.
+- Data out: a new folder in the dataset's own LeRobot v3 layout with the reviewed labels; the original is never changed.
 - Labels: a LeRobot episode is one recording named by its task, and the dataset fixes its bounds; robocheck checks the subtasks inside it. Frames are 0-based within the episode, in half-open ranges [start_frame, end_frame).
 - Review app: plays the original video frame-accurately (no copies or transcodes), walks the subtasks by keyboard, and lets a reviewer approve, reject, re-time, rename, add, split, merge or delete them; the original label is kept next to every fix. It listens on 127.0.0.1 only.
 - Model: frozen V-JEPA 2.1 ViT-L video features, a one-stage MS-TCN temporal network and Viterbi decoding, trained on finished reviews with the Update model button. Every fourth episode is kept for testing; a model that does worse is not used.
@@ -12,7 +14,7 @@ Key facts:
 - Demo: one uvx command, synthetic episodes, no account or dataset.
 - Benchmark: segment F1 of 71.7 on the Armnet subtask benchmark with 16 labelled episodes per task and the top camera alone; the Terra vision-language model, used without training, gets 47.2 and Macrodata's own model 75.4, both with more inputs.
 - Reviewed so far: 22 episodes of HIW-500 "restocking fridge" (117 of 163 labels had an edge off by more than 1 s) and 16 of FineART "Pick & Place hat" (11 of 104), by one reviewer starting from drafts.
-- Different from lerobot-annotate, which writes labels with a vision-language model: robocheck is for checking and fixing labels that exist.
+- Different from lerobot-annotate, which writes labels with a vision-language model: robocheck also drafts, but a person checks and fixes every label and a model learns from the fixes.
 - Bring your own labels: any model can supply predictions as one JSON file per video.
 - Python 3.13, FastAPI, React. License Apache-2.0 (versions up to v0.2.0 were AGPL-3.0).
 

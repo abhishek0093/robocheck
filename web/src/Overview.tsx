@@ -8,8 +8,7 @@ import type { OverviewData, RunState } from "./types";
 const one = (n: number | null) => (n === null ? "–" : n.toFixed(1));
 
 const DEMO_NEXT = `git clone https://github.com/abhishek0093/robocheck.git && cd robocheck   # then docs/usage.md, Install
-make import-labels ARGS="OWNER/NAME --camera observation.images.top --task 'TASK NAME'"
-make review`;
+make review                                                                    # then press New task`;
 
 /** The loop's page for one dataset and task: update the model, see how it does, and what was wrong in the labels it
  *  started from. It covers the review, which stays loaded underneath. */
@@ -81,7 +80,7 @@ export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, onDraf
             <button className={btn("review")} disabled={!hasNext} onClick={onNext}>Review next episode</button>
           </div>
           {demo && <>
-            <p>This demo does not train a model. With your own dataset, robocheck learns from your fixes here and drafts the labels of the next episodes:</p>
+            <p>This demo covers the review only. With your own videos or dataset, Claude can draft the labels from your guide, a model learns from your fixes here and drafts the next episodes, and you write a labelled dataset:</p>
             <pre className="mono">{DEMO_NEXT}</pre>
           </>}
           {data.unreadable.map((u) => (

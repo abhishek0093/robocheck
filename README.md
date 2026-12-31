@@ -1,6 +1,13 @@
-# robocheck: review and fix subtask labels in LeRobot robot datasets
+# robocheck: label robot videos with AI, fix the labels, train on the fixes
 
-**robocheck is an open-source tool for checking the subtask labels in LeRobot robot-learning datasets.** Subtask labels say which step of the task each stretch of an episode shows, and robot policies now train on them. Many datasets get these labels from a vision-language model that nobody checks. robocheck shows each episode with its labels in a local web app, where a person approves, rejects or fixes every subtask, and a model learns from those fixes to draft the next episodes.
+**robocheck is an open-source tool that takes robot recordings from raw video to checked subtask labels.** Subtask labels say which step of the task each stretch of an episode shows, and robot policies now train on them. You add a folder of videos or a [LeRobot](https://github.com/huggingface/lerobot) dataset, Claude drafts the steps from a guide you write, you check and fix every step in a local web app, and a small model on V-JEPA 2.1 features learns from your fixes to draft the next episodes. The result is a LeRobot v3 dataset with your labels. If your dataset already has labels, start at checking them: many were written by a model that nobody checked.
+
+```
+raw videos or a      Claude drafts        you check and fix       a model learns         labelled
+LeRobot dataset  ->  from your guide  ->  every step          ->  from your fixes    ->  LeRobot dataset
+                                               ^                        |
+                                               +---- drafts the next ---+
+```
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](requirements.txt)
@@ -12,12 +19,14 @@
 ## Features
 
 - **Review from the keyboard.** Play, approve, rename, re-time, split, merge, undo: each key is shown on its button, and `?` lists them all. The mouse works too.
-- **Fits your data.** Any LeRobot v3 dataset with subtask labels, labels from your own model, and your own step names.
+- **Starts from raw data.** A folder of .mp4 files, a LeRobot v3 dataset on your disk, or one on the Hugging Face Hub: press **New task** and paste its path or name. Videos are linked, never copied.
+- **Drafts with Claude.** Write what the steps are and when they start. Send it with your own API key, or have your own Claude Code do it on a Pro or Max plan.
+- **Or checks labels you have.** From a dataset, or from your own model, with your own step names.
 - **Learns from your fixes.** Train a model from the app, see whether it beats the last one, and let it draft the next episodes.
+- **Writes a dataset.** One button puts your labels in a new LeRobot v3 folder, checked against the original.
 - **Sums up the labels.** One page shows what was wrong in them, which names were corrected most, and how each model scores.
 - **Nothing is lost.** The original label stays next to every fix, edits can be undone, steps can carry comments, and your dataset is never changed.
-- **Runs on your computer.** Nothing is uploaded unless you choose to draft labels with Claude: then still frames
-  of the episodes you pick go to Anthropic, with your own API key.
+- **Runs on your computer.** Videos and reviews stay there. Only when you ask Claude for drafts do still frames of the episodes you pick, and your guide, go to Anthropic.
 - **Help.** A [reviewer guide](docs/reviewer-guide.md) with every key, and [issues](https://github.com/abhishek0093/robocheck/issues) for questions.
 
 | Review | Overview |
@@ -36,26 +45,34 @@ uvx --python 3.13 --from https://github.com/abhishek0093/robocheck/releases/down
 
 | Step | What happens |
 |---|---|
-| Import | `make import-labels` downloads a sample of one task's episodes from the Hugging Face Hub with the subtask labels the dataset has. Video is read in place, never copied or transcoded |
+| Add | **New task** takes a folder of videos, a LeRobot v3 dataset, or a Hugging Face name, says what it found, and adds the episodes. A Hub dataset starts with 20 episodes of one camera, with the download size shown first |
+| Draft | Claude looks at two still frames a second and follows your guide. An answer that breaks the guide's rules is refused, never filled in |
 | Review | A local web app: walk the steps by keyboard; approve, reject, re-time, rename, add, split, merge or delete them. The original label stays next to every fix |
 | Learn | The **Update model** button trains a small model on your finished reviews (frozen V-JEPA 2.1 features, a temporal network, Viterbi decoding), scores it on episodes kept for testing, and drafts the episodes you have not reviewed. A model that is clearly worse than the last is not used |
 | Overview | One page per task: what was wrong in the labels the dataset came with, how many fixes each draft needed, and the score of every model |
-| Write back | `make export` and `make apply-labels` put the reviewed labels into a new folder in the dataset's own layout, checked against the original and with LeRobot's own loader when it is installed |
+| Write | **Write labelled dataset** puts the reviewed labels into a new folder in the dataset's own layout, checked against the original and with LeRobot's own loader when it is installed |
 
-## Use it on your dataset
+Drafting with Claude is new, and we have not measured yet how good its drafts are. Treat them as a first draft: check every step.
 
-It works with LeRobot v3 datasets that keep subtask labels in the `language_persistent` column.
+## Use it on your data
 
 ```bash
 git clone https://github.com/abhishek0093/robocheck.git && cd robocheck
 conda create -n robocheck -c conda-forge python=3.13 nodejs ffmpeg   # once
 make install            # Python dependencies and the web app
 cp .env.example .env    # then set REVIEW_USERNAME and REVIEW_PASSWORD (letters and digits)
-make import-labels ARGS="OWNER/NAME --camera observation.images.top --task 'TASK NAME'"   # 16 episodes
-make review             # the review app on http://127.0.0.1:8000
+make review             # the app on http://127.0.0.1:8000
 ```
 
-A wrong camera or task name is answered with the dataset's own list. How to review, key by key: [reviewer guide](docs/reviewer-guide.md).
+Then, in the app:
+
+1. Press **New task** and choose **Label from scratch** or **Check labels I already have**.
+2. Paste a folder's path, such as `/data/kitchen-videos`, or a dataset's name, such as `lerobot/aloha_mobile_shrimp`, and press **Check**.
+3. From scratch: write the labelling guide and try it on 4 episodes. [How to have Claude draft](docs/usage.md#draft-labels-with-claude), with an API key or with Claude Code.
+4. Review the episodes ([reviewer guide](docs/reviewer-guide.md)), improve the guide, and draft the rest.
+5. On the **Overview**, train a model on your reviews and write the labelled dataset.
+
+Every step can be done from the terminal too: [usage](docs/usage.md).
 
 ### Train your first model
 
@@ -93,7 +110,8 @@ A label can have more than one mistake. One person did the reviews, starting fro
 
 ## Next steps
 
-- Connect to Hugging Face from the app: pick a dataset and see its episodes and labels there, without the import command.
+- Ask Claude for a change in plain words from the review ("split every pick into reach and grasp"), and keep what it learns in the guide.
+- Measure how good Claude's drafts are on tasks people have labelled.
 - Stream video straight from the Hub, so that reviewing needs no download first.
 - A key that replays the selected subtask from its beginning at any moment (today Space does so once the subtask has played to its end).
 - More reviewed episodes and tasks for the shared models.
@@ -111,22 +129,28 @@ robocheck began as a copy of [roboreview](https://github.com/abhishek0093/robore
 ## FAQ
 
 **How do I check the subtask labels of a LeRobot dataset?**
-Import one task with `make import-labels`, run `make review`, and step through each episode: play a step, then approve it or fix its name, start and end. The Overview page counts what was wrong, and `make apply-labels` writes the corrected labels to a new copy of the dataset. The [quick start](#use-it-on-your-dataset) has the commands.
+Run `make review`, press New task, choose "Check labels I already have", and step through each episode: play a step, then approve it or fix its name, start and end. The Overview page counts what was wrong and writes the corrected labels to a new dataset folder. The [quick start](#use-it-on-your-data) has the commands.
+
+**How do I label raw robot videos that have no labels?**
+Put one .mp4 per episode in a folder, press New task and choose "Label from scratch". Write a short guide that lists the steps, have Claude draft 4 episodes, and correct them in the app. Improve the guide with what you learned, then draft the rest.
+
+**Do I need an Anthropic API key?**
+No. Use one if you have API credit: robocheck then asks Claude for you. With a Pro or Max plan, robocheck prepares a folder instead and you run your own Claude Code in it; robocheck never sees that sign-in. You can also label by hand, or bring labels from your own model.
 
 **How is robocheck different from `lerobot-annotate`?**
-[`lerobot-annotate`](https://huggingface.co/docs/lerobot/annotation_pipeline) writes labels: a vision-language model watches each episode and adds subtasks to the dataset. robocheck is for the step after: a person checks those labels against the video and fixes them. Both use the `language_persistent` column.
+[`lerobot-annotate`](https://huggingface.co/docs/lerobot/annotation_pipeline) writes labels: a vision-language model watches each episode and adds subtasks to the dataset. robocheck can draft labels too, from a guide you write, but its point is the step after: a person checks every label against the video and fixes it, and a model learns from the fixes. Both use the `language_persistent` column.
 
 **How is it different from annotating in FiftyOne?**
-The community [Annotate-LeRobot plugin](https://docs.voxel51.com/plugins/plugins_ecosystem/fo_annotate_lerobot.html) adds subtask segments by hand inside FiftyOne. robocheck is its own local app, starts from the labels a dataset already has, keeps the original next to every fix, and trains a model on your fixes to draft more episodes.
+The community [Annotate-LeRobot plugin](https://docs.voxel51.com/plugins/plugins_ecosystem/fo_annotate_lerobot.html) adds subtask segments by hand inside FiftyOne. robocheck is its own local app, starts from a draft or from the labels a dataset already has, keeps the original next to every fix, and trains a model on your fixes to draft more episodes.
 
 **What is robocheck?**
-An open-source tool that lets a person check, fix and export the subtask labels of robot-learning episodes in a local web app.
+An open-source tool for labelling robot-learning episodes with subtasks: an AI model drafts them, a person checks and fixes them in a local web app, a small model learns from the fixes, and the result is a LeRobot dataset.
 
 **What is a subtask label?**
 A span of an episode with a description of the step it shows, such as "grasp the cup" from frame 120 to frame 210. Policies and reward models that learn task progress use these labels as training input.
 
 **Does robocheck change my dataset?**
-No. It reads the dataset's files in place, and reviews are separate JSON files. `make apply-labels` writes the reviewed labels into a new folder; videos there are links to your download.
+No. It reads the dataset's files in place, and reviews are separate JSON files. The labelled dataset is a new folder; videos there are links to yours, so make a full copy (`cp -RL`) before you move or upload it.
 
 **How good is the model?**
 On the Armnet benchmark, with 16 labelled episodes per task and the top camera alone, it scores 71.7 segment F1, against 75.4 for Macrodata's model and 47.2 for the Terra vision-language model, which both read more cameras and signals ([benchmark](docs/benchmark.md)). On your data, the Overview tells you.

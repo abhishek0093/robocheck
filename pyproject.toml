@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 [project]
 name = "robocheck"
 version = "0.3.0"
-description = "Review and fix subtask labels in LeRobot robot datasets: the review demo"
+description = "Label robot videos with AI, fix the labels, train on the fixes: the review demo"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 readme = "README.md"
