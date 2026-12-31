@@ -145,7 +145,7 @@ def take(root: Path, folder: Path) -> dict:
             except (llm.BadAnswer, ValueError) as err:
                 problems.append(f"{name}: {err}")
         if problems:
-            raise ValueError(f"{len(problems)} problems; nothing was taken:\n" + "\n".join(f"  {p}" for p in problems))
+            raise ValueError(f"{len(problems)} problem{'s' * (len(problems) != 1)}; nothing was taken:\n" + "\n".join(f"  {p}" for p in problems))
         number = max(tasks.ai_runs(root, key), default=0) + 1
         out = root / tasks.LABELLING / key / str(number)
         work = out.with_name(f"{number}.unfinished")

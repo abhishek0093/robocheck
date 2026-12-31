@@ -108,9 +108,19 @@ export interface RunState {
   error?: string;
   number?: number;
   verdict?: string | null; // null: the run only wrote drafts
-  kind?: "label"; // drafting labels with Claude (robocheck/label.py), not a model update
+  kind?: "label" | "add" | "write"; // drafting labels, adding data or writing the dataset; none: a model update
   drafted?: number; failed?: number;
+  how?: "check" | "scratch"; added?: number; refused?: string[]; first?: string; // add: how many came, which could not, the first one's video id
+  out?: string; episodes?: number; left_out?: string[]; copy?: string; // write: the new folder and what is in it
 }
+
+export type LabelsBy = "people" | "machine";
+
+/** What Check found at a folder or a Hugging Face name (robocheck/add_data.py, look). */
+export type Found =
+  | { kind: "videos"; source: string; videos: number; width: number; height: number; name: string }
+  | { kind: "dataset"; hub: boolean; source: string; name: string; labelled: boolean; cameras: string[]; camera: string;
+      tasks: [string, number][]; task: string; left: number; imported: number; count: number; need_mb: number; free_mb: number | null };
 
 /** Labelling a task with Claude (robocheck/label.py, page). */
 export interface LabelPage {
@@ -118,7 +128,10 @@ export interface LabelPage {
   guide: string; guide_problem: string | null; // what the guide still lacks
   pilot: boolean; // nothing is drafted yet: the next run is the first try
   episodes: number[]; minutes: number; cost: number | null; // what the next run would send; the pictures' price
+  again: number[]; // the guide changed since the last run: episodes to try it on
   last: LabelRun | null; // while one is on: that one
+  batch: number; // the most episodes Claude Code gets at a time
+  handoff: { episodes: number[]; answered: number; line: string } | null; // prepared for the user's own Claude Code
 }
 
 export interface LabelRun {
@@ -129,10 +142,13 @@ export interface LabelRun {
 
 /** One task's Overview, worked out by robocheck/overview.py. */
 export interface OverviewData {
-  dataset: string; task: string; labels_by: "people" | "machine";
+  dataset: string; task: string; labels_by: LabelsBy;
   episodes: number; reviewed: number; new: number; left_out: number;
   test: number[]; min_test: number; // the reviewed test episodes
   newest: number | null; current: number | null; // model numbers
+  finished: number; // reviews that count
+  labelled: boolean; // the dataset came with step labels
+  to_review: number; // AI drafts with no saved review
   blocked: string | null; // why Update model can't be pressed
   verdict: { verdict: "better" | "worse" | "close" | "few"; won: number; of: number; new: string; old: string; in_use: boolean } | null;
   unreadable: { episode: number; test: boolean; problem: string }[];

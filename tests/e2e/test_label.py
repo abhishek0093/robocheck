@@ -51,7 +51,7 @@ def test_paste_a_key_write_the_guide_and_draft(page: Page, loop, claude):  # noq
     open_overview(page, loop)
     field = page.get_by_label("Anthropic API key")
     expect(field).to_have_attribute("type", "password")
-    expect(page.get_by_label("Labelling guide")).to_have_count(0)
+    expect(page.get_by_label("Labelling guide")).to_be_visible()  # it can be written before there is a key
     field.fill("bad-key")
     page.get_by_role("button", name="Save key").click()
     expect(page.get_by_role("alert")).to_contain_text("refused the API key")

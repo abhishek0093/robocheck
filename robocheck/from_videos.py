@@ -64,7 +64,7 @@ def make_dataset(folder: Path, task: str, out: Path) -> int:
         problems += [f"{v.name}: {s[1]}x{s[2]} at {s[0]:g} fps, but most are {usual[1]}x{usual[2]} at {usual[0]:g} fps; "
                      "one dataset needs one size and rate" for v, s in shapes.items() if s[:3] != usual]
     if problems:
-        raise ValueError(f"{len(problems)} problems; nothing written:\n" + "\n".join(f"  {p}" for p in problems))
+        raise ValueError(f"{len(problems)} problem{'s' * (len(problems) != 1)}; nothing written:\n" + "\n".join(f"  {p}" for p in problems))
     fps, width, height = kinds[0]
     fps = int(fps) if fps == int(fps) else fps
 

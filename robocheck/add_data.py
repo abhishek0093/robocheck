@@ -320,7 +320,7 @@ def add_videos(root: Path, folder: Path, name: str, task: str) -> dict[str, Epis
     try:
         from_videos.make_dataset(folder, " ".join(task.split()), out)
     except ValueError as err:
-        raise Problem(f"{err}\n{CONVERT}" if "problems; nothing written" in str(err) else str(err)) from err
+        raise Problem(f"{err}\n{CONVERT}" if "; nothing written" in str(err) else str(err)) from err
     try:
         found, problems, _ = lerobot.records(root, out, from_videos.CAMERA)
         if problems:

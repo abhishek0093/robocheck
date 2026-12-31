@@ -6,9 +6,11 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function verdictText(o: OverviewData): string | null {
   const v = o.verdict;
   if (!v) return null;
-  const old = v.old === "Dataset labels" ? "the dataset's labels" : v.old;
-  if (v.verdict === "few") return `${o.min_test} test episodes are needed to judge ${v.new}, ${v.of} so far.`;
-  if (v.verdict === "close") return `Too close to call: ${v.new} and ${old} score about the same on the ${v.of} test episodes.`;
+  const old = v.old === "Dataset labels" ? "the dataset's labels" : v.old === "AI drafts" ? "the AI drafts" : v.old;
+  // A first model does not push the drafts made from the guide aside by itself.
+  const waits = v.old === "AI drafts" && !v.in_use ? ` The AI drafts still open first; press Use this model to have ${v.new} draft instead.` : "";
+  if (v.verdict === "few") return `${o.min_test} test episodes are needed to judge ${v.new}, ${v.of} so far.${waits}`;
+  if (v.verdict === "close") return `Too close to call: ${v.new} and ${old} score about the same on the ${v.of} test episodes.${waits}`;
   if (v.verdict === "better") return `${v.new} matches your labels better than ${old} on ${v.won} of ${v.of} test episodes.`;
   const kept = v.in_use ? "" : o.current ? ` Model ${o.current} stays in use.` : " It is not used for drafts.";
   return `${v.new} did worse than ${old} on ${v.won} of ${v.of} test episodes.${kept}`;
@@ -30,6 +32,14 @@ export function runText(run: RunState): string {
     if (run.status !== "done") return "Labelling with Claude stopped";
     return `${plural(run.drafted ?? 0, "draft")} by Claude ready${run.failed ? `, ${run.failed} failed` : ""}`;
   }
+  if (run.kind === "add") {
+    if (run.status === "running") return ["Adding data", run.stage.toLowerCase(), run.detail].filter(Boolean).join(" · ");
+    return run.status === "done" ? `${plural(run.added ?? 0, "episode")} added` : run.status === "failed" ? "Adding data failed" : "Adding data stopped";
+  }
+  if (run.kind === "write") {
+    if (run.status === "running") return ["Writing the labelled dataset", run.detail].filter(Boolean).join(" · ");
+    return run.status === "done" ? "The labelled dataset is written" : run.status === "failed" ? "Writing the dataset failed" : "Writing the dataset stopped";
+  }
   if (run.status === "running") return [`Updating model · ${run.stage.toLowerCase()}`, run.detail].filter(Boolean).join(" ");
   if (run.status === "failed") return "Model update failed";
   if (run.status === "stopped") return "Model update stopped";
@@ -38,7 +48,7 @@ export function runText(run: RunState): string {
 
 /** The Overview's sentence under the button for a run that ended badly; null for the others. */
 export function endText(run: RunState | null, current: number | null): string | null {
-  if (!run || run.kind === "label" || (run.status !== "failed" && run.status !== "stopped")) return null;
+  if (!run || run.kind || (run.status !== "failed" && run.status !== "stopped")) return null;
   const kept = current ? ` Model ${current} is in use.` : "";
   if (run.status === "stopped") return `Stopped.${kept} Videos already read are kept.`;
   return `${run.stage || "The run"} failed: ${run.error}.${kept} The log is ${run.log}.`;
@@ -72,4 +82,17 @@ export function episodeText(e: LabelRun["episodes"][number], running: boolean, o
   if (e.state === "drafted") return `${plural(e.steps ?? 0, "step")} drafted`;
   if (e.state === "failed") return `Failed: ${e.why}`;
   return !running ? "Not drafted" : on ? "Claude is working on it" : "Waiting";
+}
+
+/** The step the page offers as its one primary button. */
+export function nextStep(o: OverviewData, hasNext: boolean): "draft" | "review" | "train" | "write" {
+  if (!o.labelled && o.to_review === 0 && o.finished === 0) return "draft";
+  if (o.blocked === null && o.cost.missing.length === 0) return "train";
+  return hasNext || o.finished === 0 ? "review" : "write";
+}
+
+/** What Claude Code gets, said before its folder is made. */
+export function handoffText(episodes: number[]): string {
+  return `Makes a folder on this computer with still frames of ${plural(episodes.length, "episode")} (ep ${episodes.join(", ")}) and this guide. `
+    + "Claude Code sends them to Anthropic when you run it there, and it counts towards your plan's limits.";
 }

@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { Glyph } from "./Glyph";
-import { episodeText, progressText, sendText, stoppedText } from "./overviewText";
+import { episodeText, handoffText, progressText, sendText, stoppedText } from "./overviewText";
 import type { LabelPage, RunState } from "./types";
 
-/** The Overview's section for drafting labels with Claude: paste an API key, write the guide, send. */
-export function LabelWithClaude({ taskKey, run, onRun }: {
-  taskKey: string; run: RunState | null; onRun: (run: RunState | null) => void;
+type Way = "api" | "code";
+
+/** The Overview's section for drafting labels with Claude: write the guide, then send it with an API key, or have your own
+ *  Claude Code do it. first: this is the task's next step, so its button is the page's primary one. */
+export function LabelWithClaude({ taskKey, run, onRun, onDrafts, first }: {
+  taskKey: string; run: RunState | null; onRun: (run: RunState | null) => void; onDrafts: () => void; first: boolean;
 }) {
+  const [chosen, setWay] = useState<Way | null>(null);
   const [page, setPage] = useState<LabelPage | null>(null);
   const [guide, setGuide] = useState<string | null>(null); // as typed
   const [key, setKey] = useState("");
@@ -41,6 +45,17 @@ export function LabelWithClaude({ taskKey, run, onRun }: {
   }, [taskKey]);
   useEffect(() => () => { void keep().catch(() => {}); }, [keep]);
 
+  // Claude Code answers from outside the app: look every few seconds while a folder waits for it.
+  const waiting = page?.handoff != null, number = page?.last?.number ?? 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => void api.labelPage(taskKey).then((p) => {
+      setPage(p);
+      if ((p.last?.number ?? 0) !== number) onDrafts();
+    }).catch(() => {}), 3000);
+    return () => clearInterval(timer);
+  }, [waiting, number, taskKey, onDrafts]);
+
   const act = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
@@ -62,17 +77,50 @@ export function LabelWithClaude({ taskKey, run, onRun }: {
   };
 
   if (!page) return error && <p className="msg bad" role="alert"><Glyph name="rejected" />{error}</p>;
-  const n = page.episodes.length, last = page.last;
+  const last = page.last, handoff = page.handoff;
+  const way = chosen ?? (handoff && !page.key_saved ? "code" : "api");
+  const next = way === "code" ? page.episodes.slice(0, page.batch) : page.episodes, n = next.length;
   const starting = drafting && mine.stage === "Starting"; // last is still the run before it
   const stopped = last && !drafting && stoppedText(last, mine?.status === "failed" ? mine.error ?? null : null);
   const on = last?.episodes.find((e) => e.state === "left");
+  const notYet = busy || running || page.guide_problem !== null;
+  const count = (k: number) => `${k} ${k === 1 ? "episode" : "episodes"}`;
+  const send = (episodes: number[]) => act(async () => {
+    await keep();
+    if (way === "api") onRun(await api.startLabel(taskKey, episodes));
+    else setPage(await api.prepareHandoff(taskKey, episodes));
+  });
+  const buttons = <>
+    <div className="ov-actions">
+      <button className={`btn${first ? " primary" : ""}`} disabled={notYet || n === 0} aria-describedby="claude-sends" onClick={() => void send(next)}>
+        {way === "code" ? (busy ? "Making the pictures" : `Prepare ${count(n)}`) : page.pilot ? `Try it on ${count(n)}` : n === 1 ? "Draft the last episode" : `Draft the other ${count(n)}`}</button>
+      {page.again.length > 0 && <button className="btn" disabled={notYet} onClick={() => void send(page.again)}
+        title={`ep ${page.again.join(", ")}`}>Try the changed guide on {count(page.again.length)}</button>}
+      {drafting && <button className="btn" disabled={busy} onClick={() => void act(async () => onRun(await api.stopRun(taskKey)))}>Stop</button>}
+    </div>
+    <p className="meta" id="claude-sends" hidden={drafting}>{n === 0 ? "Every episode has a review or a draft by Claude."
+      : way === "code" ? handoffText(next) : sendText(page)}</p>
+  </>;
   return (
     <section aria-labelledby="claude-title">
       <h2 id="claude-title">Draft labels with Claude</h2>
       {error && <p className="msg bad" role="alert"><Glyph name="rejected" />{error}</p>}
-      {!page.key_saved || changing ? <form className="ov-key" onSubmit={saveKey}>
-        {!page.key_saved && <p>Claude can draft the steps of episodes you have not reviewed, following a guide you write. Paste your
-          Anthropic API key to turn this on.</p>}
+      <label htmlFor="claude-guide">Labelling guide</label>
+      <p className="meta" id="claude-guide-note">Say what the videos show, each step with when it starts and ends, special cases, and how exact to be.
+        Claude uses only the step names you list. Saved as you go.</p>
+      <textarea id="claude-guide" rows={10} value={guide ?? ""} aria-describedby="claude-guide-note" onChange={(e) => setGuide(e.target.value)}
+        onBlur={() => void keep().catch((err: Error) => setError(err.message)) /* not act: it would disable the button being clicked */} />
+      {page.guide_problem && <p className="meta">{page.guide_problem}.</p>}
+
+      <fieldset className="ov-choice" disabled={busy || drafting}>
+        <legend>How to send it</legend>
+        <label><input type="radio" name="way" checked={way === "api"} onChange={() => { setError(null); setWay("api"); }} />
+          <span><b>With an API key</b><span className="meta">robocheck asks Claude and shows the drafts here. Anthropic bills the key's account.</span></span></label>
+        <label><input type="radio" name="way" checked={way === "code"} onChange={() => { setError(null); setWay("code"); }} />
+          <span><b>With Claude Code</b><span className="meta">For a Pro or Max plan, with no API key. You paste one line into your terminal, and your own Claude Code writes the drafts.</span></span></label>
+      </fieldset>
+
+      {way === "api" && (!page.key_saved || changing ? <form className="ov-key" onSubmit={saveKey}>
         <label htmlFor="claude-key">Anthropic API key</label>
         <div className="ov-actions">
           <input id="claude-key" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)}
@@ -89,20 +137,21 @@ export function LabelWithClaude({ taskKey, run, onRun }: {
             await api.removeClaudeKey();
             setPage(await api.labelPage(taskKey));
           })}>Remove</button></p>
-        <label htmlFor="claude-guide">Labelling guide</label>
-        <p className="meta" id="claude-guide-note">Say what the videos show, each step with when it starts and ends, special cases, and how exact to be.
-          Claude uses only the step names you list. Saved as you go.</p>
-        <textarea id="claude-guide" rows={10} value={guide ?? ""} aria-describedby="claude-guide-note" onChange={(e) => setGuide(e.target.value)}
-          onBlur={() => void keep().catch((err: Error) => setError(err.message)) /* not act: it would disable the button being clicked */} />
-        {page.guide_problem && <p className="meta">{page.guide_problem}.</p>}
-        <div className="ov-actions">
-          <button className="btn" disabled={busy || running || n === 0 || page.guide_problem !== null} aria-describedby="claude-sends"
-            onClick={() => void act(async () => { await keep(); onRun(await api.startLabel(taskKey, page.episodes)); })}>
-            {!page.pilot ? `Draft the other ${n} ${n === 1 ? "episode" : "episodes"}` : `Try it on ${n} ${n === 1 ? "episode" : "episodes"}`}</button>
-          {drafting && <button className="btn" disabled={busy} onClick={() => void act(async () => onRun(await api.stopRun(taskKey)))}>Stop</button>}
-        </div>
-        <p className="meta" id="claude-sends" hidden={drafting}>{n === 0 ? "Every episode has a review or a draft by Claude." : sendText(page)}</p>
+        {buttons}
+      </>)}
+      {way === "code" && <>
+        {handoff && <div className="ov-paste">
+          <p>{count(handoff.episodes.length)} ready (ep {handoff.episodes.join(", ")}). Paste this into a terminal where <a
+            href="https://code.claude.com/docs" target="_blank" rel="noreferrer">Claude Code</a> is installed and signed in:</p>
+          <pre className="mono">{handoff.line}</pre>
+          <div className="ov-actions"><button className="btn" onClick={() => void navigator.clipboard.writeText(handoff.line)}>Copy</button></div>
+          <p className="meta">Claude Code asks before it writes files and before it hands the answers back; keep those questions on. The drafts
+            appear here when it is done.</p>
+          <p role="status">{handoff.answered} of {handoff.episodes.length} answered so far.</p>
+        </div>}
+        {buttons}
       </>}
+
       {starting ? <p role="status">Starting…</p> : last && <>
         {drafting && <p role="status">{progressText(last, Date.now() / 1000)}</p>}
         {stopped && <p className="msg bad" role="alert"><Glyph name="rejected" /><span>{linked(stopped)}</span></p>}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costText, endText, episodeText, progressText, runText, sendText, stoppedText, verdictText } from "./overviewText";
+import { costText, endText, episodeText, handoffText, nextStep, progressText, runText, sendText, stoppedText, verdictText } from "./overviewText";
 import type { LabelPage, LabelRun, OverviewData, RunState } from "./types";
 
 const page = (o: object) => ({ min_test: 4, current: 2, verdict: null,
@@ -72,5 +72,31 @@ describe("labelling with Claude", () => {
     expect(sendText(page)).toContain("still frames of 2 episodes (ep 0, 2; 1.3 minutes of video) and this guide to Anthropic, billed to your API key.");
     expect(sendText(page)).toContain("about $0.12");
     expect(sendText({ ...page, episodes: Array(9).fill(1), cost: null })).not.toMatch(/ep 1|\$/);
+  });
+});
+
+describe("the whole loop", () => {
+  const o = (x: object) => page({ labelled: false, to_review: 0, finished: 0, blocked: "Review 4 more", ...x });
+  it("offers one next step at a time", () => {
+    expect(nextStep(o({}), true)).toBe("draft");
+    expect(nextStep(o({ labelled: true }), true)).toBe("review");
+    expect(nextStep(o({ to_review: 4 }), true)).toBe("review");
+    expect(nextStep(o({ finished: 4, blocked: null }), true)).toBe("train");
+    expect(nextStep(o({ finished: 4, blocked: "No new reviews since Model 1" }), true)).toBe("review");
+    expect(nextStep(o({ finished: 9, blocked: "No new reviews since Model 1" }), false)).toBe("write");
+  });
+  it("says how adding and writing go, never as a model update", () => {
+    expect(runText(run({ kind: "add", stage: "Downloading", detail: "5 of 20 MB" }))).toBe("Adding data · downloading · 5 of 20 MB");
+    expect(runText(run({ kind: "add", status: "done", added: 1 }))).toBe("1 episode added");
+    expect(runText(run({ kind: "write", status: "failed" }))).toBe("Writing the dataset failed");
+    expect(endText(run({ kind: "add", status: "failed", error: "x" }), null)).toBeNull();
+  });
+  it("says that a first model waits behind the AI drafts", () => {
+    const v = verdict({ verdict: "few", won: 0, of: 1, new: "Model 1", old: "AI drafts", in_use: false });
+    expect(verdictText(page({ verdict: v }))).toContain("press Use this model");
+    expect(verdictText(page({ verdict: { ...v, in_use: true } }))).not.toContain("press");
+  });
+  it("says who sends what with Claude Code", () => {
+    expect(handoffText([0, 1])).toContain("still frames of 2 episodes (ep 0, 1)");
   });
 });
