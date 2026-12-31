@@ -51,15 +51,17 @@ export function LabelWithClaude({ taskKey, run, onRun, onDrafts, first }: {
   }, [guide, keep]);
 
   // Claude Code answers from outside the app: look every few seconds while a folder waits for it.
+  const tell = useRef(onDrafts);
+  tell.current = onDrafts; // not in the list below: a new one at every redraw would start the wait again each time
   const waiting = page?.handoff != null, number = page?.last?.number ?? 0;
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setInterval(() => void api.labelPage(taskKey).then((p) => {
       setPage(p);
-      if ((p.last?.number ?? 0) !== number) onDrafts();
+      if ((p.last?.number ?? 0) !== number) tell.current();
     }).catch(() => {}), 3000);
     return () => clearInterval(timer);
-  }, [waiting, number, taskKey, onDrafts]);
+  }, [waiting, number, taskKey]);
 
   const act = async (action: () => Promise<void>) => {
     setBusy(true);
