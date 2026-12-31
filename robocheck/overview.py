@@ -13,6 +13,7 @@ from .models import PredictionFile, ReviewFile, live
 MIN_REVIEWED = 4  # finished episodes before the first model
 MIN_TEST = 4  # finished test episodes before a model is called better or worse
 MARGIN = 1.0  # points of segment F1 that count as no difference on one episode, and on average
+AI_DRAFTS = "AI drafts"  # the score table's name for the drafts made from the labelling guide
 SAME_STEP = 0.1  # two steps overlapping by less than this (IoU) are not the same step
 OVERLAP = 0.5  # segment F1@50
 KINDS = {"wrong_name": "Wrong name", "boundary": f"Wrong timing (an edge off by over {reviews.BOUNDARY_S:g} s)",
@@ -243,15 +244,17 @@ def overview(root: Path, key: str) -> dict:
             by_draft[draft_name(v, doc.prediction_set.file)].append(fixes(doc))
 
     rows = [{"name": "Dataset labels", "number": None, "scores": scores(test, lambda v: given_labels(root, v), resolve)},
-            {"name": "Claude", "number": None, "scores": scores(test, lambda v: claude_labels(root, v), resolve)}]
+            {"name": "Claude", "number": None, "scores": scores(test, lambda v: claude_labels(root, v), resolve)},
+            {"name": AI_DRAFTS, "number": None, "scores": scores(test, lambda v: ai_labels(root, key, v), resolve)}]
     rows += [{"name": f"Model {n}", "number": n, "scores": scores(test, lambda v, n=n: test_labels(root, key, n, v), resolve),
               "trained_on": run_file(root, key, n)["trained_on"]} for n in numbers]
     rows = [r for r in rows if r["scores"] or r["number"]]
     outcome = None
     if numbers:
         newest = run_file(root, key, numbers[-1])
+        first = "Dataset labels" if any(r["name"] == "Dataset labels" for r in rows) else AI_DRAFTS  # what a first model is up against
         before = next((r for r in rows if r["number"] == newest["compared_with"]
-                       and r["name"] != "Claude"), None)
+                       and (r["number"] is not None or r["name"] == first)), None)
         if before:
             word, won, of = verdict(rows[-1]["scores"], before["scores"])
             outcome = {"verdict": word, "won": won, "of": of, "new": rows[-1]["name"], "old": before["name"],
@@ -271,6 +274,8 @@ def overview(root: Path, key: str) -> dict:
         reason = f"Review {2 - len(train)} more episode{'s' * (len(train) == 0)} that {'are' if len(train) == 0 else 'is'} not for testing"
     elif numbers and run_file(root, key, numbers[-1])["learned_from"] == learned_from(usable, listed_now):
         reason = f"No new reviews since Model {numbers[-1]}"
+    given_any = any((root / "imports" / f"{e.video_id}.{tasks.DATASET}.json").exists() for e in task.episodes)
+    drafted = {e.video_id for e in task.episodes if ai_labels(root, key, e.video_id)}
     seen = run_file(root, key, numbers[-1])["learned_from"]["reviews"] if numbers else {}
     uses = Counter(resolve(t) for d in usable.values() for _, _, t in steps_of(d))
     return {
@@ -278,7 +283,8 @@ def overview(root: Path, key: str) -> dict:
         "episodes": len(task.episodes), "reviewed": len(done), "new": sum(seen.get(v) != d.revision for v, d in usable.items()),
         "left_out": len(done) - len(usable), "test": sorted(index[v] for v in test), "min_test": MIN_TEST,
         "newest": numbers[-1] if numbers else None, "current": current, "blocked": reason, "verdict": outcome,
-        "unreadable": unreadable,
+        "unreadable": unreadable, "finished": len(usable),
+        "labelled": given_any, "to_review": len(drafted - set(docs)),  # AI drafts with no saved review
         "errors": {"episodes": labelled, "kinds": [[label, kinds[k]] for k, label in KINDS.items()]
                    + [["Out of order", kinds["out_of_order"]]] * bool(kinds["out_of_order"])},
         "renamed": [[a, b, n] for (a, b), n in renamed.most_common(10)],
@@ -286,6 +292,12 @@ def overview(root: Path, key: str) -> dict:
         "scores": rows, "names": [[name, uses[name], texts] for name, texts in listed_now.items()],
         "names_file": f"{names.NAMES}/{key}.json" if listed else None,
     }
+
+
+def ai_labels(root: Path, key: str, video_id: str) -> PredictionFile | None:
+    """The episode's newest draft made from the labelling guide."""
+    path = next((p for n in reversed(tasks.ai_runs(root, key)) if (p := tasks.ai_path(root, key, n, video_id)).exists()), None)
+    return PredictionFile.model_validate_json(path.read_text()) if path else None
 
 
 def claude_labels(root: Path, video_id: str) -> PredictionFile | None:
@@ -297,4 +309,6 @@ def draft_name(video_id: str, file: str) -> str:
     source = file.removeprefix(f"{video_id}.").removesuffix(".json")
     if source.startswith("model") and source[5:].isdecimal():
         return f"Model {source[5:]}"
+    if source.startswith("ai") and source[2:].isdecimal():
+        return f"AI draft {source[2:]}"
     return {tasks.DATASET: "Dataset labels", tasks.CLAUDE: "Claude"}.get(source, source)

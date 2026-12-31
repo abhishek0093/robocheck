@@ -5,9 +5,11 @@ sends its working document with each edit, and Python applies the rules (eng D2)
 next revision of reviews/<video_id>.json, refusing if someone saved since the page opened it (eng D3).
 """
 import json
+import subprocess
 import threading
 from collections import Counter
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -15,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import learn, library, lerobot, overview, reviews, tasks
+from . import add_data, handoff, label, learn, library, lerobot, llm, overview, reviews, tasks, write_data
 from .accounts import SESSION_SECONDS, Accounts
 from .models import EpisodeRecord, ReviewFile, live
 
@@ -52,6 +54,32 @@ class RunRequest(BaseModel):
 
 class UseRequest(BaseModel):
     number: int
+
+
+class LookRequest(BaseModel):
+    source: str
+    camera: str | None = None
+    task: str | None = None
+    count: int | None = None
+    find: str = ""
+
+
+class AddRequest(LookRequest):
+    how: Literal["check", "scratch"]
+    name: str = ""
+    labels_by: tasks.LabelsBy | None = None
+
+
+class KeyRequest(BaseModel):
+    api_key: str
+
+
+class GuideRequest(BaseModel):
+    text: str
+
+
+class LabelRequest(BaseModel):
+    episodes: list[int]  # those the page named beside the button, so nothing else is sent
 
 
 class Unavailable(Exception):
@@ -367,6 +395,93 @@ def create_app(root: Path = library.ROOT, accounts: Accounts | None = None, web_
             learn.use(root, key, body.number)
             learn.start(root, key, drafts_only=True)
         return run_or_refuse(switch)
+
+    def not_in_the_demo(what: str = "The demo does not label with Claude") -> None:
+        """The demo has no sign-in, so it never touches the computer's saved key or its folders."""
+        if demo:
+            raise HTTPException(409, {"message": what})
+
+    # These take a JSON body, which a page of another site can't send here, though a sign-in cookie would go with it.
+    @app.post("/api/new/look")
+    def look_at_data(body: LookRequest, user: str = Depends(current_user)):
+        """What is at a folder or a Hugging Face name; adds nothing."""
+        not_in_the_demo("The demo does not add data")
+        try:
+            return add_data.look(root, body.source, body.camera, body.task, body.count, body.find)
+        except (ValueError, OSError) as err:
+            raise HTTPException(409, {"message": str(err)}) from err
+
+    @app.post("/api/new/add")
+    def add_new_data(body: AddRequest, user: str = Depends(current_user)):
+        """Add its episodes, in a run of its own; a Hugging Face dataset's files are downloaded."""
+        not_in_the_demo("The demo does not add data")
+        return run_or_refuse(lambda: add_data.start(root, body.how, body.source, body.name, body.task or "", body.camera,
+                                                    body.count, body.labels_by))
+
+    @app.post("/api/write")
+    def write_dataset(body: RunRequest, user: str = Depends(current_user)):
+        """The dataset's finished reviews in a new folder in its own layout, in a run of its own."""
+        not_in_the_demo("The demo does not write datasets")
+        imported(body.key)
+        return run_or_refuse(lambda: write_data.start(root, body.key))
+
+    @app.put("/api/claude-key", status_code=204)
+    def save_claude_key(body: KeyRequest, user: str = Depends(current_user)):
+        """Keep an Anthropic API key outside the data folder. No answer of this server ever holds it."""
+        not_in_the_demo()
+        try:
+            llm.save_claude_key(body.api_key)
+        except llm.CantAsk as err:
+            raise HTTPException(409, {"message": str(err)}) from None
+
+    @app.delete("/api/claude-key", status_code=204)
+    def remove_claude_key(user: str = Depends(current_user)):
+        not_in_the_demo()
+        llm.save_key(llm.Model().address, None)
+
+    def label_page(key: str) -> dict:
+        try:
+            return label.page(root, tasks.load(root, key))
+        except (ValueError, OSError, subprocess.CalledProcessError) as err:
+            raise HTTPException(409, {"message": str(err)}) from err
+
+    @app.get("/api/tasks/{key}/label")
+    def get_label(key: str, user: str = Depends(current_user)):
+        not_in_the_demo()
+        imported(key)
+        return label_page(key)
+
+    @app.put("/api/tasks/{key}/guide")
+    def save_guide(key: str, body: GuideRequest, user: str = Depends(current_user)):
+        """Keep the guide as typed, finished or not; the answer says what it still lacks."""
+        not_in_the_demo()
+        imported(key)
+        tasks.write_atomic(label.guide_path(root, key), body.text)
+        return label_page(key)
+
+    @app.post("/api/tasks/{key}/label")
+    def start_label(key: str, body: LabelRequest, user: str = Depends(current_user)):
+        """Send the named episodes' still frames and the guide to Claude: the page's button, pressed beside what it
+        sends and costs."""
+        not_in_the_demo()
+        imported(key)
+        known_episodes = {e.episode_index for e in tasks.load(root, key).episodes}
+        if not body.episodes or set(body.episodes) - known_episodes:
+            raise HTTPException(422, "Name episodes of this task")
+        return run_or_refuse(lambda: label.start(root, key, body.episodes))
+
+    @app.post("/api/tasks/{key}/handoff")
+    def prepare_handoff(key: str, body: LabelRequest, user: str = Depends(current_user)):
+        """Write the folder the user's own Claude Code labels from. Sends nothing."""
+        not_in_the_demo()
+        imported(key)
+        if not body.episodes or set(body.episodes) - {e.episode_index for e in tasks.load(root, key).episodes}:
+            raise HTTPException(422, "Name episodes of this task")
+        try:
+            handoff.prepare(root, key, body.episodes)
+        except (learn.Refused, OSError, subprocess.CalledProcessError) as err:
+            raise HTTPException(409, {"message": str(err)}) from err
+        return label_page(key)
 
     if (web_dir / "index.html").exists():
         app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")

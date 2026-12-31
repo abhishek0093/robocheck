@@ -11,25 +11,30 @@
     python -m robocheck.cli export [VIDEO_ID ...]  write approved subtasks to exports/<video_id>.jsonl
     python -m robocheck.cli update OWNER/NAME --task NAME  learn from a task's finished reviews (Update model)
     python -m robocheck.cli use-model FILE         add a shared model for an imported task and draft with it
+    python -m robocheck.cli from-videos DIR OWNER/NAME --task NAME  set a folder of videos up as an unlabelled dataset
+    python -m robocheck.cli label OWNER/NAME --task NAME  draft labels with an AI model that follows your guide
+    python -m robocheck.cli take-answers DIR       make the labels your own Claude Code wrote AI drafts
+    python -m robocheck.cli save-key [--server URL] save an AI service's key, outside the repo
     python -m robocheck.cli train                  learn the prelabeling model from approved reviews
     python -m robocheck.cli prelabel [VIDEO_ID ...] write model predictions for videos with no review yet
     python -m robocheck.cli report [VIDEO_ID ...]  score each review's prediction and count the reviewer's changes
 
 Those that read the data folder take --root DIR to use another one. import-labels, export and update take --task NAME for
 one task of a dataset. train and report take --taxonomy FILE, a label list written by hand. update, use-model, train and
-prelabel need the ML dependencies (make install-ml); report needs only numpy.
+prelabel need the ML dependencies (make install-ml), label --server needs make install-label; report needs only numpy.
 """
 import argparse
 import getpass
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
 from fnmatch import fnmatch
 from pathlib import Path
 
-from . import library, reviews, video
+from . import library, llm, reviews, video
 from .library import ROOT
 from .models import PredictionFile, Taxonomy, live
 from .tasks import write_atomic
@@ -92,8 +97,9 @@ def cmd_frames(args) -> int:
 
 
 def cmd_import(args) -> int:
-    """Write episodes/<video_id>.json for each downloaded episode of a LeRobot v3 dataset, after checking its file."""
-    from . import lerobot
+    """Write episodes/<video_id>.json for each downloaded episode of a LeRobot v3 dataset, after checking its file, and
+    add it to its task, so it has an Overview."""
+    from . import lerobot, tasks
 
     try:
         found, problems, missing = lerobot.records(args.root, args.dataset, args.camera,
@@ -107,35 +113,20 @@ def cmd_import(args) -> int:
         tmp = path.with_name(f".{path.name}.tmp")
         tmp.write_text(record.model_dump_json(indent=1, exclude_none=True))
         tmp.replace(path)
+    by_task: dict[tuple, dict[int, str]] = {}
+    for video_id, r in found.items():
+        by_task.setdefault((r.dataset, r.task, r.camera), {})[r.episode_index] = video_id
+    for (dataset, task, camera), episodes in by_task.items():
+        tasks.add(args.root, dataset, task, camera, episodes)
     print(f"{len(found)} episodes -> {library.EPISODES}/" + (f"; {missing} not downloaded, left out" if missing else ""))
     for problem in problems:
         print(f"  FAILED, {problem}")
     return 1 if problems else 0
 
 
-def import_episode(root: Path, vid: str, record, starts: list, revision: str) -> tuple[int, bool]:
-    """Set one labelled episode up for review. Returns how many labels could not be shown, and whether a saved review
-    kept its predictions/ file as it was."""
-    from . import lerobot
-
-    subtasks, notes = lerobot.spans_from_starts(starts, record.fps, record.num_frames)
-    pred = lerobot.episode_prediction(vid, record, subtasks, lerobot.SOURCE, revision).model_dump_json(indent=1)
-    write_atomic(root / library.EPISODES / f"{vid}.json", record.model_dump_json(indent=1, exclude_none=True))
-    write_atomic(root / "imports" / f"{vid}.{lerobot.SOURCE}.json", pred)
-    skipped = root / "imports" / f"{vid}.{lerobot.SOURCE}.skipped.json"
-    if notes:
-        write_atomic(skipped, json.dumps(notes, indent=1))
-    elif skipped.exists():
-        skipped.unlink()
-    reviewed = (root / "reviews" / f"{vid}.json").exists()
-    if not reviewed:  # never replace the file a saved review was made from
-        write_atomic(root / "predictions" / f"{vid}.{lerobot.SOURCE}.json", pred)
-    return sum(not n["kept"] for n in notes), reviewed
-
-
 def import_task(args, dataset_dir: Path, info: dict, fetch, revision: str) -> int:
     """import-labels --task: episodes of one task, added to its task file (tasks.py)."""
-    from . import lerobot, tasks
+    from . import add_data, lerobot, tasks
 
     dataset = lerobot.checked_dataset(args.root, dataset_dir, info, args.camera)[1]
     before = tasks.load(args.root, tasks.key(dataset, args.task, args.camera))
@@ -146,7 +137,7 @@ def import_task(args, dataset_dir: Path, info: dict, fetch, revision: str) -> in
     shown = kept = 0
     for vid, record, starts in found:
         if starts:
-            hidden, reviewed = import_episode(args.root, vid, record, starts, revision)
+            hidden, reviewed = add_data.import_episode(args.root, vid, record, starts, revision)
             shown, kept = shown + hidden, kept + reviewed
         else:
             write_atomic(args.root / library.EPISODES / f"{vid}.json", record.model_dump_json(indent=1, exclude_none=True))
@@ -173,7 +164,7 @@ def cmd_import_labels(args) -> int:
     without, a seeded sample of the whole dataset for the audit (eng D15). Each gets its record, its labels untouched in
     imports/<video_id>.dataset.json with the labels that could not be shown as given in .skipped.json, and a copy for
     the app in predictions/. The audit's draw is kept in imports/<dataset>.sample.json."""
-    from . import lerobot, tasks
+    from . import add_data, lerobot, tasks
 
     if args.task is None and (args.episodes or args.unlabelled or args.labels_by):
         sys.exit("import-labels FAILED: --episodes, --unlabelled and --labels-by need --task")
@@ -184,7 +175,7 @@ def cmd_import_labels(args) -> int:
     local = Path(args.dataset).expanduser()
     try:
         if local.is_dir():
-            dataset_dir, revision = local.resolve(), "local"
+            dataset_dir, revision = Path(os.path.abspath(local)), "local"  # not resolved: a link keeps its place
             fetch = lerobot.local_source(dataset_dir)
         else:
             if args.dataset.count("/") != 1:
@@ -210,7 +201,7 @@ def cmd_import_labels(args) -> int:
                      "episode; move it aside first")
     shown = kept = 0
     for vid, record, starts in sample:
-        hidden, reviewed = import_episode(args.root, vid, record, starts, revision)
+        hidden, reviewed = add_data.import_episode(args.root, vid, record, starts, revision)
         shown, kept = shown + hidden, kept + reviewed
     name = draw["dataset"]
     write_atomic(args.root / "imports" / f"{name.replace('/', '__')}.sample.json",
@@ -389,6 +380,96 @@ def cmd_update(args) -> int:
         sys.exit("update refused: a run is already on (the app's Overview shows it)")
     with lock:
         return learn.main(args.root, task.key)
+
+
+def cmd_save_key(args) -> int:
+    """Save the key of an AI service, typed without being shown."""
+    address = args.server or llm.Model().address
+    key = getpass.getpass(f"Key for {address}: ").strip()
+    if not key:
+        sys.exit("save-key FAILED: no key given")
+    if args.server:
+        llm.save_key(address, key)
+    else:
+        try:
+            llm.save_claude_key(key)
+        except llm.CantAsk as err:
+            sys.exit(f"save-key FAILED: {err}")
+    print(f"saved for {address} in {llm.keys_file()}, readable by you only")
+    return 0
+
+
+def cmd_from_videos(args) -> int:
+    """A folder of videos as an unlabelled LeRobot dataset in downloads/, and its episodes ready to label."""
+    from . import add_data
+
+    try:
+        found = add_data.add_videos(args.root, args.folder, args.dataset, args.task)
+    except (ValueError, OSError, subprocess.CalledProcessError) as err:
+        sys.exit(f"from-videos FAILED: {err}")
+    print(f"{len(found)} videos linked as {args.dataset}; next: make label ARGS=\"{args.dataset} --task '{args.task}'\"")
+    return 0
+
+
+def cmd_label(args) -> int:
+    """Draft labels with an AI model that follows the task's guide, after saying what is sent where and asking."""
+    from . import label, learn
+
+    task = find_task(args.root, args.dataset, args.task, args.camera)
+    path = label.guide_path(args.root, task.key)
+    if not path.exists():
+        write_atomic(path, label.template(task.task))
+        print(f"Wrote an empty labelling guide. Fill it in, then run this again:\n  {os.path.relpath(path, Path.cwd())}")
+        return 0
+    model = llm.Model(args.model, args.server)
+    try:
+        guide = label.read_guide(args.root, task.key)
+        episodes = label.choose(args.root, task, args.episodes, args.rest)
+        records = [r for e in episodes if (r := library.read_record(args.root, e.video_id))]
+        tokens = label.picture_tokens(args.root, records)
+    except (ValueError, OSError, subprocess.CalledProcessError) as err:
+        sys.exit(f"label FAILED: {err}")
+    if not episodes:
+        print("Nothing to draft: every episode has a review or a draft. Name some with --episodes to draft them again.")
+        return 0
+    minutes, price = sum(r.num_frames / r.fps for r in records) / 60, llm.cost(model.name, tokens, 0)
+    print(f"{len(episodes)} episodes, {minutes:.1f} minutes of video, with {model.name} at {model.address}")
+    print("  The server is on this computer: nothing is uploaded." if model.local else
+          f"  This uploads still frames of these episodes and your guide to {model.address}.")
+    if price is not None:
+        print(f"  The pictures cost about ${price:.2f} at list price; the model's thinking and answers add to that.")
+    if not args.yes and input("Go ahead? [y/N] ").strip().lower() != "y":
+        print("Nothing was sent.")
+        return 0
+    lock = learn.take_lock(args.root)
+    if lock is None:
+        sys.exit("label refused: a run is already on; wait for it, or stop it in the app")
+    with lock:
+        try:
+            done = label.run(args.root, task, episodes, guide, model)
+        except llm.CantAsk as err:
+            sys.exit(f"label STOPPED: {err}\nDrafts written so far are kept.")
+        except KeyboardInterrupt:
+            sys.exit("\nlabel stopped. Drafts written so far are kept.")
+    used = done["drafted"].values()
+    spent = label.spent(done)
+    print(f"{len(used)} drafted, {len(done['failed'])} failed (AI draft {done['number']}); "
+          f"{sum(u['tokens_in'] for u in used):,} tokens in, {sum(u['tokens_out'] for u in used):,} out"
+          + (f", ${spent:.2f} at list price" if spent is not None else ""))
+    print("next: make review")
+    return 1 if done["failed"] else 0
+
+
+def cmd_take_answers(args) -> int:
+    """The answers Claude Code wrote, as AI drafts (handoff.py writes this command into its instructions)."""
+    from . import handoff
+
+    try:
+        done = handoff.take(args.root, args.folder)
+    except ValueError as err:
+        sys.exit(f"take-answers: {err}")
+    print(f"{len(done['drafted'])} drafted, {len(done['failed'])} not (AI draft {done['number']}); they are in robocheck now")
+    return 0
 
 
 def cmd_use_model(args) -> int:
@@ -672,7 +753,7 @@ def main() -> int:
     u.set_defaults(func=cmd_add_user)
     i = sub.add_parser("import-lerobot", parents=[data_root],
                        help="write an episode record for each downloaded episode of a LeRobot v3 dataset")
-    i.add_argument("dataset", type=lambda p: Path(p).resolve(), help="the dataset folder, inside the data folder")
+    i.add_argument("dataset", type=lambda p: Path(os.path.abspath(p)), help="the dataset folder, inside the data folder")
     i.add_argument("--camera", required=True, help="the video key to review, such as observation.images.top")
     i.add_argument("--episodes", nargs="*", type=int, help="episode indexes (default: every downloaded episode)")
     i.set_defaults(func=cmd_import)
@@ -717,6 +798,32 @@ def main() -> int:
     up.add_argument("--task", required=True, help="the task, as the dataset names it")
     up.add_argument("--camera", help="needed when the task was imported from more than one camera")
     up.set_defaults(func=cmd_update)
+    fv = sub.add_parser("from-videos", parents=[data_root],
+                        help="set a folder of .mp4 files up as an unlabelled LeRobot dataset, one episode per file")
+    fv.add_argument("folder", type=Path)
+    fv.add_argument("dataset", metavar="OWNER/NAME", help="a name for the new dataset; it is made in downloads/")
+    fv.add_argument("--task", required=True, help="what the videos show, in a few words")
+    fv.set_defaults(func=cmd_from_videos)
+    lb = sub.add_parser("label", parents=[data_root],
+                        help="draft labels for a task with an AI model that follows your guide (a first few episodes)")
+    lb.add_argument("dataset", metavar="OWNER/NAME")
+    lb.add_argument("--task", required=True, help="the task, as the dataset names it")
+    lb.add_argument("--camera", help="needed when the task was imported from more than one camera")
+    which = lb.add_mutually_exclusive_group()
+    which.add_argument("--episodes", type=int, nargs="+", help="exactly these episode numbers")
+    which.add_argument("--rest", action="store_true", help="every episode with no review and no AI draft yet")
+    lb.add_argument("--model", default=llm.CLAUDE, help="the model's name (default: %(default)s)")
+    lb.add_argument("--server", help="an OpenAI-compatible server's address, such as http://localhost:11434/v1 "
+                                     "(default: Claude)")
+    lb.add_argument("--yes", action="store_true", help="send without asking")
+    lb.set_defaults(func=cmd_label)
+    sk = sub.add_parser("save-key", help="save the key of an AI service for label, outside the repo")
+    sk.add_argument("--server", help="the server the key is for (default: Claude)")
+    sk.set_defaults(func=cmd_save_key)
+    ta = sub.add_parser("take-answers", parents=[data_root],
+                        help="check the labels Claude Code wrote and make them AI drafts (its instructions give the command)")
+    ta.add_argument("folder", type=Path)
+    ta.set_defaults(func=cmd_take_answers)
     um = sub.add_parser("use-model", parents=[data_root], help="add a shared model file for an imported task and draft with it")
     um.add_argument("file", type=Path)
     um.set_defaults(func=cmd_use_model)

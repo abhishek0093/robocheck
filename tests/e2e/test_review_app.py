@@ -97,7 +97,7 @@ def test_second_save_on_a_stale_revision_asks_before_overwriting(browser, server
 
 
 @pytest.mark.parametrize("status_code, body, message", [
-    (200, [], "No episodes yet. Import a LeRobot dataset with make import, then Reload."),
+    (200, [], "No episodes yet. Add your own with New task."),
     (500, {"detail": "disk unreadable"}, "Couldn't load the episode list: disk unreadable. Reload the page."),
 ])
 def test_picker_tells_an_empty_folder_and_a_failed_list_apart_from_filters(page: Page, server, status_code, body, message):

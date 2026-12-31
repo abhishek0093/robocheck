@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Glyph } from "./Glyph";
-import { costText, endText, runText, verdictText } from "./overviewText";
+import { LabelWithClaude } from "./LabelWithClaude";
+import { costText, endText, nextStep, runText, verdictText } from "./overviewText";
 import type { OverviewData, RunState } from "./types";
 
 const one = (n: number | null) => (n === null ? "–" : n.toFixed(1));
 
 const DEMO_NEXT = `git clone https://github.com/abhishek0093/robocheck.git && cd robocheck   # then docs/usage.md, Install
-make import-labels ARGS="OWNER/NAME --camera observation.images.top --task 'TASK NAME'"
-make review`;
+make review                                                                    # then press New task`;
 
 /** The loop's page for one dataset and task: update the model, see how it does, and what was wrong in the labels it
  *  started from. It covers the review, which stays loaded underneath. */
-export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, demo }: {
+export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, onDrafts, demo }: {
   demo: boolean; // the demo trains nothing
   taskKey: string; run: RunState | null; onRun: (run: RunState | null) => void;
   onClose: () => void; onNext: () => void; hasNext: boolean;
+  onDrafts: () => void; // Claude Code handed drafts in
 }) {
   const [data, setData] = useState<OverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +53,12 @@ export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, demo }
   const off = !data || busy || running || data.blocked !== null || missing.length > 0;
   const failed = !running && endText(mine, data?.current ?? null);
   const cost = data && !off && costText(data);
+  const next = data && !demo ? nextStep(data, hasNext) : null; // its button is the primary one
+  const btn = (step: string) => `btn${next === step ? " primary" : ""}`;
+  const elsewhere = mine?.kind === "label" || mine?.kind === "write"; // these have their own Stop
+  const wrote = mine?.kind === "write" ? mine : null;
+
+  const claude = <LabelWithClaude taskKey={taskKey} run={run} onRun={onRun} onDrafts={() => { void load(); onDrafts(); }} first={next === "draft"} />;
 
   return (
     <main className="overview" aria-labelledby="ov-title">
@@ -70,30 +77,57 @@ export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, demo }
             {data.left_out > 0 && <> · <span className="num">{data.left_out}</span> left out (rejected, or with no approved step)</>}
           </p>
           <div className="ov-actions">
-            {demo ? null : running
-              ? <button className="btn" disabled={busy} onClick={() => void act(() => api.stopRun(run.key))}>Stop</button>
-              : <button className="btn primary" disabled={off} aria-describedby="ov-why" onClick={() => void act(() => api.startRun(taskKey))}>
-                  {data.cost.download_gb ? "Download and train" : "Update model"}</button>}
-            <button className="btn" disabled={!hasNext} onClick={onNext}>Review next episode</button>
+            <button className={btn("review")} disabled={!hasNext} onClick={onNext}>Review next episode</button>
           </div>
           {demo && <>
-            <p>This demo does not train a model. With your own dataset, robocheck learns from your fixes here and drafts the labels of the next episodes:</p>
+            <p>This demo covers the review only. With your own videos or dataset, Claude can draft the labels from your guide, a model learns from your fixes here and drafts the next episodes, and you write a labelled dataset:</p>
             <pre className="mono">{DEMO_NEXT}</pre>
           </>}
-          <div id="ov-why" className="meta" aria-live="polite" hidden={demo}>
-            {running && <p>{runText(run)}{!mine && " (another task)"}</p>}
-            {failed && <p>{failed}</p>}
-            {!running && (missing.length > 0
-              ? <p>The model packages are not installed ({missing.join(", ")}). Run <code className="mono">{data.cost.install}</code>, then press again.{" "}
-                  <button className="linkbtn" onClick={() => void navigator.clipboard.writeText(data.cost.install)}>Copy</button>{" "}
-                  <button className="linkbtn" onClick={() => void load()}>Check again</button></p>
-              : data.blocked && <p>{data.blocked}{/[.!]$/.test(data.blocked) ? "" : "."}</p>)}
-            {cost && <p>{cost}</p>}
-          </div>
           {data.unreadable.map((u) => (
             <p key={u.episode} className="msg err"><Glyph name="error" />
               <span>ep {u.episode}{u.test ? " (a test episode, missing from the scores)" : ""}: {u.problem}.</span></p>
           ))}
+
+          {!demo && !data.labelled && claude}
+          {!demo && <section aria-labelledby="train-title">
+            <h2 id="train-title">Train a model on your reviews</h2>
+            <p className="meta">A small model on V-JEPA 2.1 video features learns from your finished reviews on this computer, then drafts the next episodes.</p>
+            <div className="ov-actions">
+              {running && !elsewhere
+                ? <button className="btn" disabled={busy} onClick={() => void act(() => api.stopRun(run.key))}>Stop</button>
+                : <button className={btn("train")} disabled={off} aria-describedby="ov-why" onClick={() => void act(() => api.startRun(taskKey))}>
+                    {data.cost.download_gb ? "Download and train" : "Update model"}</button>}
+            </div>
+            <div id="ov-why" className="meta" aria-live="polite">
+              {running && <p>{runText(run)}{!mine && " (another task)"}</p>}
+              {failed && <p>{failed}</p>}
+              {!running && (missing.length > 0
+                ? <p>The model packages are not installed ({missing.join(", ")}). Run <code className="mono">{data.cost.install}</code>, then press again.{" "}
+                    <button className="linkbtn" onClick={() => void navigator.clipboard.writeText(data.cost.install)}>Copy</button>{" "}
+                    <button className="linkbtn" onClick={() => void load()}>Check again</button></p>
+                : data.blocked && <p>{data.blocked}{/[.!]$/.test(data.blocked) ? "" : "."}</p>)}
+              {cost && <p>{cost}</p>}
+            </div>
+          </section>}
+          {!demo && <section aria-labelledby="write-title">
+            <h2 id="write-title">Write the labelled dataset</h2>
+            <p className="meta">Makes a new LeRobot v3 folder in <span className="mono">exports/</span> with the labels of your finished reviews
+              ({data.finished} in this task). The dataset itself is not changed.</p>
+            <div className="ov-actions">
+              <button className={btn("write")} disabled={busy || running || data.finished === 0} onClick={() => void act(() => api.writeDataset(taskKey))}>
+                Write labelled dataset</button>
+              {wrote && running && <button className="btn" disabled={busy} onClick={() => void act(() => api.stopRun(taskKey))}>Stop</button>}
+            </div>
+            {wrote?.status === "failed" && <p className="msg bad ov-lines" role="alert"><Glyph name="rejected" /><span>{wrote.error}</span></p>}
+            {wrote?.status === "done" && <>
+              <p role="status">Written to <span className="mono">{wrote.out}</span>: {wrote.episodes} {wrote.episodes === 1 ? "episode has" : "episodes have"} your
+                labels. All others are as they were; the list is in <span className="mono">robocheck-labels.json</span> there.</p>
+              {(wrote.left_out?.length ?? 0) > 0 && <p className="msg err ov-lines"><Glyph name="error" /><span>Left out:{"\n"}{wrote.left_out!.join("\n")}</span></p>}
+              <p>The folder links to the videos on this computer. Before you move or upload it, make a full copy, or the videos stay behind:</p>
+              <pre className="mono">{wrote.copy}</pre>
+            </>}
+          </section>}
+          {!demo && data.labelled && claude}
 
           <h2>Model scores</h2>
           {verdictText(data) && <p>{verdictText(data)}</p>}
@@ -119,14 +153,14 @@ export function Overview({ taskKey, run, onRun, onClose, onNext, hasNext, demo }
               would have on their own.</p>
           </>}
 
-          <h2>What was wrong in the dataset's labels</h2>
-          {data.errors.episodes === 0 ? <p className="meta">Nothing to count yet. Finished reviews are compared with the labels the dataset came with.</p> : <>
+          {data.labelled && <h2>What was wrong in the dataset's labels</h2>}
+          {!data.labelled ? null : data.errors.episodes === 0 ? <p className="meta">Nothing to count yet. Finished reviews are compared with the labels the dataset came with.</p> : <>
             <table className="narrow">
               <thead><tr><th scope="col">Mistake</th><th scope="col" className="n">Steps</th></tr></thead>
               <tbody>{data.errors.kinds.map(([kind, n]) => <tr key={kind}><th scope="row">{kind}</th><td className="n">{n}</td></tr>)}</tbody>
             </table>
             <p className="meta">In {data.errors.episodes} reviewed {data.errors.episodes === 1 ? "episode" : "episodes"}. The
-              dataset's labels were written by {data.labels_by === "people" ? "people" : "a machine"}, as set with <span className="mono">--labels-by</span>.</p>
+              dataset's labels were written by {data.labels_by === "people" ? "people" : "a machine"}, as given when it was added.</p>
           </>}
           {data.renamed.length > 0 && <>
             <h2>Most-corrected step names</h2>

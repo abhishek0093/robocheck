@@ -11,6 +11,7 @@ import pytest
 
 from robocheck import reviews
 from robocheck.models import PredictionFile
+from robocheck.stills import GAP
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -68,7 +69,7 @@ def test_thirds_and_the_clip_window():
 
 def test_sheet_has_a_row_per_subtask_and_lists_them(folder, tmp_path):
     image, index = fs.sheet(folder, "ep1", "prediction", tmp_path)
-    assert probe(image, "width,height") == {"width": 3 * 320 + 2 * fs.GAP, "height": 3 * 240 + 2 * fs.GAP}
+    assert probe(image, "width,height") == {"width": 3 * 320 + 2 * GAP, "height": 3 * 240 + 2 * GAP}
     lines = index.read_text().splitlines()
     assert lines[0] == "ep1: Fold the towel · labels from predictions/ep1.dataset.json · frames counted from the episode's first"
     assert lines[2:] == ["row 1  f0-f25 (stills f0, f12, f24)  Grasp the towel",
@@ -103,7 +104,7 @@ def test_sheet_names_what_is_missing(folder, tmp_path, video_id, source, message
 def test_gallery_writes_a_strip_and_a_clip_of_the_span(folder, tmp_path):
     strip, clip = fs.gallery(folder, "ep1", 10, 50, tmp_path, 1.5)
     assert strip.name == "ep1.f10-50.jpg" and clip.name == "ep1.f10-50.mp4"
-    assert probe(strip, "width,height") == {"width": 3 * 640 + 2 * fs.GAP, "height": 480}
+    assert probe(strip, "width,height") == {"width": 3 * 640 + 2 * GAP, "height": 480}
     shown = probe(clip, "width,height,nb_read_frames")
     assert shown == {"width": 640, "height": 480, "nb_read_frames": "30"}  # 1.5 s at 20 fps, around frame 30
     assert fs.gallery(folder, "ep1", 10, 50, tmp_path, None) == [strip]

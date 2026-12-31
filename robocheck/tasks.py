@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from . import library, reviews
 from .models import EpisodeRecord, PredictionFile
 
-TASKS, MODELS = "tasks", "models"
+TASKS, MODELS, LABELLING = "tasks", "models", "labelling"
 TEST_EVERY = 4
 DATASET, CLAUDE = "dataset", "claude"  # predictions/<video_id>.<source>.json
 LabelsBy = Literal["people", "machine"]
@@ -137,6 +137,15 @@ def draft_path(root: Path, task_key: str, number: int, video_id: str) -> Path:
     return root / MODELS / task_key / str(number) / "drafts" / f"{video_id}.model{number}.json"
 
 
+def ai_runs(root: Path, task_key: str) -> list[int]:
+    """The task's labelling runs by an AI model, oldest first: labelling/<key>/<n>/ (label.py)."""
+    return sorted(int(p.name) for p in (root / LABELLING / task_key).glob("*") if p.name.isdecimal() and p.is_dir())
+
+
+def ai_path(root: Path, task_key: str, number: int, video_id: str) -> Path:
+    return root / LABELLING / task_key / str(number) / f"{video_id}.ai{number}.json"
+
+
 def prediction_names(root: Path) -> list[str]:
     """The file names in predictions/, sorted: listed once for a whole task, as drafts() listing the folder for each
     episode took most of a second for 1,000 episodes."""
@@ -146,7 +155,8 @@ def prediction_names(root: Path) -> list[str]:
 def drafts(root: Path, video_id: str, task: TaskFile | None, listed: list[str] | None = None) -> list[Draft]:
     """The versions an episode's review can start from, the one that opens first at the front:
     - labels people wrote, if the dataset has them;
-    - else the draft of the model in use, then the other models' (newest first), then Claude's, then the dataset's labels, then any other prediction file.
+    - else the draft of the model in use, then the other models' (newest first), then the AI drafts
+      made from the labelling guide (newest first), then Claude's, then the dataset's labels, then any other prediction file.
     A test episode has no model drafts. listed: prediction_names(root), when asking for many episodes. Without a task file (a hand-made data folder) there may be only one file."""
     if task is None:
         path = library.prediction_for(video_id, root / "predictions")
@@ -166,6 +176,10 @@ def drafts(root: Path, video_id: str, task: TaskFile | None, listed: list[str] |
             path = draft_path(root, task.key, n, video_id)
             if path.exists():
                 out.append(Draft(path.name, path, f"Model {n}", "machine"))
+    for n in reversed(ai_runs(root, task.key)):
+        path = ai_path(root, task.key, n, video_id)
+        if path.exists():
+            out.append(Draft(path.name, path, f"AI draft {n}", "machine"))
     if claude:
         out.append(Draft(claude.name, claude, "Claude", "machine"))
     if given:

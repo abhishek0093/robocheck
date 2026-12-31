@@ -108,14 +108,48 @@ export interface RunState {
   error?: string;
   number?: number;
   verdict?: string | null; // null: the run only wrote drafts
+  kind?: "label" | "add" | "write"; // drafting labels, adding data or writing the dataset; none: a model update
+  drafted?: number; failed?: number;
+  how?: "check" | "scratch"; added?: number; refused?: string[]; first?: string; // add: how many came, which could not, the first one's video id
+  out?: string; episodes?: number; left_out?: string[]; copy?: string; // write: the new folder and what is in it
+}
+
+export type LabelsBy = "people" | "machine";
+
+/** What Check found at a folder or a Hugging Face name (robocheck/add_data.py, look). */
+export type Found =
+  | { kind: "videos"; source: string; videos: number; width: number; height: number; name: string }
+  | { kind: "collection"; source: string; datasets: string[] } // a repo that holds many datasets
+  | { kind: "dataset"; hub: boolean; source: string; name: string; labelled: boolean; cameras: string[]; camera: string;
+      episodes: number; tasks: [string, number][]; task_count: number; /* tasks: at most 200 of them */ task: string; left: number; imported: number; labels_by: LabelsBy | null; /* as given when it was added */ count: number; need_mb: number; free_mb: number | null };
+
+/** Labelling a task with Claude (robocheck/label.py, page). */
+export interface LabelPage {
+  key_saved: boolean; model: string;
+  guide: string; guide_problem: string | null; // what the guide still lacks
+  pilot: boolean; // nothing is drafted yet: the next run is the first try
+  episodes: number[]; minutes: number; cost: number | null; // what the next run would send; the pictures' price
+  again: number[]; // the guide changed since the last run: episodes to try it on
+  last: LabelRun | null; // while one is on: that one
+  batch: number; // the most episodes Claude Code gets at a time
+  handoff: { episodes: number[]; answered: number; line: string } | null; // prepared for the user's own Claude Code
+}
+
+export interface LabelRun {
+  number: number; drafted: number; cost: number | null; started: number | null; // seconds since 1970
+  stopped: string | null; // why it could not go on
+  episodes: { episode: number; state: "drafted" | "failed" | "left"; steps?: number; why?: string }[]; // in the order they are drafted
 }
 
 /** One task's Overview, worked out by robocheck/overview.py. */
 export interface OverviewData {
-  dataset: string; task: string; labels_by: "people" | "machine";
+  dataset: string; task: string; labels_by: LabelsBy;
   episodes: number; reviewed: number; new: number; left_out: number;
   test: number[]; min_test: number; // the reviewed test episodes
   newest: number | null; current: number | null; // model numbers
+  finished: number; // reviews that count
+  labelled: boolean; // the dataset came with step labels
+  to_review: number; // AI drafts with no saved review
   blocked: string | null; // why Update model can't be pressed
   verdict: { verdict: "better" | "worse" | "close" | "few"; won: number; of: number; new: string; old: string; in_use: boolean } | null;
   unreadable: { episode: number; test: boolean; problem: string }[];

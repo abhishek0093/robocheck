@@ -12,6 +12,7 @@ import { actionFor, EDIT_ACTIONS, type Action } from "./keys";
 import { InsertPanel, type InsertPanelHandle } from "./InsertPanel";
 import { addRange, besidePanel, byId, firstChild, gapOffers, idlePlacement, insertAction, markDraft, nextEpisode, nextPending, step,
   type Draft, type Gap, type PanelContext } from "./nav";
+import { EMPTY_FORM, NewTask } from "./NewTask";
 import { Overview } from "./Overview";
 import { runText } from "./overviewText";
 import { Outline } from "./Outline";
@@ -119,7 +120,9 @@ export function Review({ user, demo, onSignOut }: { user: string; demo: number |
   }, []);
 
   // The Overview lies over the review, which stays loaded, unsaved edits and undo included.
-  const [overview, setOverview] = useState(false);
+  const [overview, setOverview] = useState<string | null>(null); // its task
+  const [adding, setAdding] = useState(false); // the New task page, which lies there too
+  const [newForm, setNewForm] = useState(EMPTY_FORM);
   const [update, setUpdate] = useState<RunState | null>(null); // the last model update
   const [unseen, setUnseen] = useState(false); // it ended while the Overview was closed
   const running = update?.status === "running";
@@ -142,21 +145,26 @@ export function Review({ user, demo, onSignOut }: { user: string; demo: number |
   const wasRunning = useRef(false);
   useEffect(() => {
     if (wasRunning.current && !running) {
-      if (!overview) setUnseen(true);
+      if (!overview && !(adding && update?.kind === "add")) setUnseen(true);
       void refreshVideos(); // new drafts
     }
     wasRunning.current = running;
-  }, [running, overview, refreshVideos]);
-  const openOverview = useCallback(() => {
+  }, [running, overview, adding, update?.kind, refreshVideos]);
+  const cover = useCallback(() => {
     editor.current?.commitText();
     player.current?.pause();
     setUnseen(false);
     setPickerOpen(false);
-    setOverview(true);
   }, []);
+  const openOverview = useCallback((key: string) => { cover(); setAdding(false); setOverview(key); }, [cover]);
   const closeOverview = useCallback(() => {
-    setOverview(false);
+    setOverview(null);
     requestAnimationFrame(() => document.getElementById("overview-link")?.focus());
+  }, []);
+  const openNew = useCallback(() => { cover(); setAdding(true); }, [cover]);
+  const closeNew = useCallback(() => {
+    setAdding(false);
+    requestAnimationFrame(() => document.getElementById("picker")?.focus());
   }, []);
 
   const show = useCallback((s: Snapshot) => {
@@ -274,6 +282,34 @@ export function Review({ user, demo, onSignOut }: { user: string; demo: number |
     if (id === videoId && load.kind === "ready") return setPickerOpen(false);
     void leave(() => void doOpen(id));
   }, [videoId, load.kind, doOpen, leave]);
+
+  /** New episodes are in: open the first, and over it the Overview when they are to be labelled from scratch. */
+  const land = useCallback((run: RunState) => {
+    setAdding(false);
+    setUnseen(false);
+    setNewForm(EMPTY_FORM);
+    void refreshVideos();
+    void leave(() => {
+      if (run.first) void doOpen(run.first);
+      if (run.how === "scratch") openOverview(run.key);
+    });
+  }, [doOpen, leave, openOverview, refreshVideos]);
+  const openRun = useCallback(() => {
+    if (!update) return;
+    if (update.kind !== "add") return openOverview(update.key);
+    if (update.status === "done" && !update.refused?.length) return land(update);
+    openNew();
+  }, [update, land, openNew, openOverview]);
+
+  // An episode opened before it had any labels gets its first draft when one is written; nothing of the reviewer's is lost.
+  const [drafted, setDrafted] = useState<string | null>(null); // the open episode that just got one
+  const bare = doc !== null && load.kind === "ready" && doc.revision === 0 && doc.prediction_set === null && unsaved === 0;
+  const nowDrafted = bare && (videos.find((v) => v.video_id === videoId)?.drafted ?? false);
+  useEffect(() => {
+    if (!nowDrafted || !videoId || queue.busy) return;
+    setDrafted(videoId);
+    void doOpen(videoId);
+  }, [nowDrafted, videoId, queue, doOpen]);
 
   // Closing the tab with unsaved changes asks the browser's leave prompt (design D4).
   useEffect(() => {
@@ -735,7 +771,7 @@ export function Review({ user, demo, onSignOut }: { user: string; demo: number |
   const keyboardFocus = useRef(false);
   useLayoutEffect(() => {
     onKeyRef.current = (e: KeyboardEvent) => {
-      if (overview || conflict || leaving || showKeys || pickerOpen || menu || gapMenu || mistakeMenu || draftMenu) return; // dialogs and menus own the keyboard
+      if (overview || adding || conflict || leaving || showKeys || pickerOpen || menu || gapMenu || mistakeMenu || draftMenu) return; // dialogs and menus own the keyboard
       // Enter and Space on a button or link reached with the keyboard press it (the panel's Cancel cancels). After a
       // click on a button, Space still plays.
       if ((e.key === "Enter" || e.key === " ") && keyboardFocus.current
@@ -824,12 +860,13 @@ export function Review({ user, demo, onSignOut }: { user: string; demo: number |
   );
 
   return (<>
-    <div className={`app${insert ? " inserting" : ""}`} ref={appRef} inert={overview}>
+    <div className={`app${insert ? " inserting" : ""}`} ref={appRef} inert={overview !== null || adding}>
       <Header user={user} demo={demo} videos={videos} videosError={videosError} current={current} view={view} unsaved={unsaved} saveState={saveState}
         pickerOpen={pickerOpen} onPicker={setPickerOpen} onOpen={openVideo} onSave={() => void save()}
         onNextError={nextError} onSignOut={() => void leave(onSignOut)} locked={locked} hasNext={following !== null}
         onNext={() => void openNext()} runLine={update && (running || unseen) ? runText(update) : null}
-        onOverview={current?.task_key ? openOverview : null} />
+        onRunLine={openRun} onNew={demo === null ? openNew : null}
+        onOverview={current?.task_key ? () => openOverview(current.task_key!) : null} />
       {ready && doc && view ? (
         <>
           <Outline doc={doc} view={view} selected={selected} chip={chip} onChip={setChip} onSelect={(id) => select(id)}
@@ -870,7 +907,8 @@ export function Review({ user, demo, onSignOut }: { user: string; demo: number |
           <main className="stage">
             <div className="video">
               <div className={`stage-msg${load.kind === "error" ? " error" : ""}`} role={load.kind === "error" ? "alert" : undefined}>
-                {load.kind === "none" && "Pick a video to review"}
+                {load.kind === "none" && (demo !== null ? "Pick an episode to review" : <>Pick an episode, or add your own data.
+                  <button className="btn" onClick={openNew}>New task</button></>)}
                 {load.kind === "loading" && "Loading video…"}
                 {load.kind === "error" && <><Glyph name="error" />{load.message}
                   <button className="btn" onClick={() => videoId && void doOpen(videoId)}>Reload</button></>}
@@ -912,10 +950,16 @@ export function Review({ user, demo, onSignOut }: { user: string; demo: number |
           }} />
       )}
     </div>
-    {overview && current?.task_key && (
-      <Overview demo={demo !== null} taskKey={current.task_key} run={update} onRun={setUpdate} onClose={closeOverview} hasNext={following !== null}
-        onNext={() => { setOverview(false); void openNext(); }} />
+    {overview && (
+      <Overview key={overview} demo={demo !== null} taskKey={overview} run={update} onRun={setUpdate} onClose={closeOverview}
+        hasNext={ready && (drafted === videoId || following !== null)} onDrafts={() => void refreshVideos()}
+        onNext={() => {
+          setOverview(null);
+          if (drafted === videoId) return setDrafted(null); // the open one waits for its review
+          void openNext();
+        }} />
     )}
+    {adding && <NewTask form={newForm} onForm={setNewForm} run={update} onRun={setUpdate} onClose={closeNew} onLand={land} />}
   </>);
 }
 

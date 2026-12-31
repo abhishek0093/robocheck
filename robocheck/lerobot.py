@@ -30,24 +30,36 @@ def video_id(dataset: str, episode_index: int, camera: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "-", raw)
 
 
+KEPT_ROWS = Path(".cache/robocheck/episodes.parquet")  # in a Hub dataset's folder: its rows, read without the statistics
+
+
+def row_columns(names: list[str]) -> list[str]:
+    """The columns of meta/episodes robocheck uses: all but each episode's statistics, which are most of a big dataset's
+    700 MB."""
+    return [c for c in names if not c.startswith("stats/")]
+
+
 def episode_rows(dataset_dir: Path) -> list[dict]:
     import pyarrow.parquet as pq
 
+    if (dataset_dir / KEPT_ROWS).exists():
+        return pq.read_table(dataset_dir / KEPT_ROWS).to_pylist()
     files = sorted((dataset_dir / "meta" / "episodes").glob("chunk-*/file-*.parquet"))
     if not files:
         raise ValueError(f"no meta/episodes/chunk-*/file-*.parquet in {dataset_dir}; is it a LeRobot v3 dataset?")
-    return [row for f in files for row in pq.read_table(f).to_pylist()]
+    return [row for f in files for row in pq.read_table(f, columns=row_columns(pq.read_schema(f).names)).to_pylist()]
 
 
 def checked_dataset(root: Path, dataset_dir: Path, info: dict, camera: str) -> tuple[Path, str]:
-    """The dataset folder, resolved, and its owner/name, after checking it is a v3 dataset inside the data folder with
-    this camera."""
+    """The dataset folder's full path and its owner/name, after checking it is a v3 dataset inside the data folder with
+    this camera. A link inside the data folder counts as inside and keeps its own name, wherever it leads."""
     if not str(info.get("codebase_version", "")).startswith("v3"):
         raise ValueError(f"{dataset_dir.name} is LeRobot {info.get('codebase_version')}; robocheck reads v3 datasets")
     if info.get("features", {}).get(camera, {}).get("dtype") != "video":
         cameras = [k for k, v in info.get("features", {}).items() if v.get("dtype") == "video"]
         raise ValueError(f"{camera} is not a video key of {dataset_dir.name}; it has {', '.join(cameras)}")
-    dataset_dir = dataset_dir.resolve()
+    given, base = Path(os.path.abspath(dataset_dir)), Path(os.path.abspath(root))
+    dataset_dir = root.resolve() / given.relative_to(base) if given.is_relative_to(base) else dataset_dir.resolve()
     if not dataset_dir.is_relative_to(root.resolve()):
         raise ValueError(f"{dataset_dir} is outside the data folder {root}; download it inside (a symlink works)")
     return dataset_dir, "/".join(dataset_dir.parts[-2:])
@@ -130,6 +142,7 @@ def episode_prediction(video_id: str, record: EpisodeRecord, subtasks: list[Pred
 # ---------------------------------------------------------------- import-labels: a seeded sample of labelled episodes
 
 LABELS = "language_persistent"  # the data column with the subtask rows
+LEGACY = ("subtask_index", "subtask_annotation")  # older label columns, not read
 SOURCE = "dataset"  # predictions/<video_id>.dataset.json: the labels as the dataset gives them
 
 
@@ -140,7 +153,7 @@ def label_layout(info: dict, name: str) -> str | None:
     if LABELS in features:
         return "it also has a subtask_index column (legacy); reading language_persistent" if (
             "subtask_index" in features) else None
-    legacy = [k for k in ("subtask_index", "subtask_annotation") if k in features]
+    legacy = [k for k in LEGACY if k in features]
     if legacy:
         raise ValueError(f"{name} keeps its labels in {legacy[0]}, which robocheck does not read; it reads the "
                          f"{LABELS} column (LeRobot's current layout)")
@@ -331,12 +344,17 @@ def gaps(spans: list[tuple[int, int, str]], num_frames: int) -> list[str]:
     return out
 
 
+NEW_ROW = {"role": "assistant", "content": "", "style": "subtask", "timestamp": 0.0, "camera": None, "tool_calls": None}
+
+
 def relabelled(old: list[dict], spans: list[tuple[int, int, str]], fps: float) -> list[dict]:
     """An episode's language_persistent list with its subtask rows replaced by spans, in time order, where the first
     subtask row was; plan, memory and other rows stay as they were. A label the review kept as the dataset gave it
     keeps its original timestamp; a changed one starts at start_frame / fps. role, camera and tool_calls are copied
-    from the dataset's own first subtask row."""
+    from the dataset's own first subtask row; an episode with none gets LeRobot's (NEW_ROW), after its other rows."""
     given = [r for r in old if r.get("style") == "subtask"]
+    if not given:
+        return old + [{**NEW_ROW, "content": text, "timestamp": start / fps} for start, _, text in spans]
     kept = {(r["content"], round(r["timestamp"] * fps)): r["timestamp"] for r in given}
     new = [{**given[0], "content": text, "timestamp": kept.get((text, start), start / fps)} for start, _, text in spans]
     at = old.index(given[0])
@@ -345,12 +363,27 @@ def relabelled(old: list[dict], spans: list[tuple[int, int, str]], fps: float) -
     return rest[:before] + new + rest[before:]
 
 
+def with_label_column(table):
+    """The data file's table, with a language_persistent column of empty lists (LeRobot's types) if it has none."""
+    import pyarrow as pa
+
+    if LABELS in table.column_names:
+        return table
+    row = pa.struct([pa.field("role", pa.string(), nullable=False), ("content", pa.string()), ("style", pa.string()),
+                     pa.field("timestamp", pa.float32(), nullable=False), ("camera", pa.string()),
+                     ("tool_calls", pa.list_(pa.string()))])
+    # Metadata a library left about the columns (pandas, datasets) no longer describes them.
+    return table.append_column(LABELS, pa.array([[]] * len(table), pa.list_(row))).replace_schema_metadata(None)
+
+
 def apply_labels(dataset_dir: Path, sidecar: Path, out: Path) -> dict:
     """Write the sidecar's labels into out, a new folder in the dataset's own layout: each data file holding a listed
     episode is rewritten with that episode's new list on every frame (C13), keeping its row groups; everything else
-    (meta/, videos/, the other data files) is a symlink to dataset_dir, never a copy. Raises ValueError, writing
-    nothing, if the dataset keeps its labels elsewhere or keeps statistics of them, a listed episode is not in its
-    data files or has no subtask rows there to replace, or an episode's labels leave a span the layout can't hold.
+    (meta/, videos/, the other data files) is a symlink to dataset_dir, never a copy. A dataset with no label column
+    gets one: then every data file is rewritten, with empty lists for episodes not listed, as LeRobot needs the same
+    columns in all of them, and meta/info.json names the new column. Raises ValueError, writing nothing, if the dataset
+    keeps its labels elsewhere or keeps statistics of them, a listed episode is not in its data files, or an episode's
+    labels leave a span the layout can't hold.
     The folder is built beside out under an unfinished name and gets its own only when every check passes (check_copy,
     then LeRobot's loader if it is installed), so a failed or interrupted run never looks finished; the next one
     replaces what it left."""
@@ -359,7 +392,9 @@ def apply_labels(dataset_dir: Path, sidecar: Path, out: Path) -> dict:
     import pyarrow.parquet as pq
 
     info = json.loads((dataset_dir / "meta" / "info.json").read_text())
-    label_layout(info, dataset_dir.name)
+    adding = not {LABELS, *LEGACY} & set(info.get("features", {}))
+    if not adding:
+        label_layout(info, dataset_dir.name)
     if stats := label_stats(dataset_dir):
         raise ValueError(f"{dataset_dir.name} keeps statistics of {LABELS} ({', '.join(stats)}), which robocheck can't "
                          "recompute; nothing written")
@@ -368,16 +403,14 @@ def apply_labels(dataset_dir: Path, sidecar: Path, out: Path) -> dict:
     spans: dict[int, list[tuple[int, int, str]]] = {}
     for r in pq.read_table(sidecar).to_pylist():
         spans.setdefault(r["episode_index"], []).append((r["start_frame"], r["end_frame"], r["text"]))
-    files, frames, unlabelled = {}, {}, []
+    files, frames = {}, {}
     for f in sorted((dataset_dir / "data").rglob("*.parquet")):
         listed = {e: n for e, n in episode_frames(f).items() if e in spans}
-        if listed:
-            files[f], given = sorted(listed), subtask_starts(f)
+        if listed or adding:
+            files[f] = sorted(listed)
             frames.update(listed)
-            unlabelled += [e for e in listed if not given[e]]
     problems = [f"episode {e} is not in {dataset_dir.name}/data; download it first"
                 for e in sorted(set(spans) - set(frames))]
-    problems += [f"episode {e} has no subtask rows in {dataset_dir.name} to replace" for e in sorted(unlabelled)]
     problems += [f"episode {e}: {why}" for e in sorted(frames) for why in gaps(sorted(spans[e]), frames[e])]
     if problems:
         raise ValueError(f"{len(problems)} problems; nothing written:\n" + "\n".join(f"  {p}" for p in problems))
@@ -388,13 +421,21 @@ def apply_labels(dataset_dir: Path, sidecar: Path, out: Path) -> dict:
     for entry in dataset_dir.iterdir():
         if entry.name != "data" and not entry.name.startswith("."):
             (out / entry.name).symlink_to(entry.resolve())
+    if adding:  # its own meta/, for an info.json with the new column
+        (out / "meta").unlink()
+        (out / "meta").mkdir()
+        for entry in (dataset_dir / "meta").iterdir():
+            if entry.name != "info.json" and not entry.name.startswith("."):
+                (out / "meta" / entry.name).symlink_to(entry.resolve())
+        info["features"][LABELS] = {"dtype": "language", "shape": [1], "names": None}
+        (out / "meta" / "info.json").write_text(json.dumps(info, indent=4))
     for f in sorted((dataset_dir / "data").rglob("*.parquet")):
         target = out / f.relative_to(dataset_dir)
         target.parent.mkdir(parents=True, exist_ok=True)
         if f not in files:
             target.symlink_to(f.resolve())
             continue
-        table = pq.read_table(f)
+        table = with_label_column(pq.read_table(f))
         column = table[LABELS].combine_chunks()
         episode = table["episode_index"].to_numpy()
         starts = np.flatnonzero(np.r_[True, episode[1:] != episode[:-1]])
@@ -434,7 +475,7 @@ def check_copy(dataset_dir: Path, out: Path, files: dict[Path, list[int]], spans
         raise ValueError(f"links that lead nowhere: {', '.join(broken)}; the unfinished folder is {out}")
     for f, listed in files.items():
         name = f.relative_to(dataset_dir)
-        old, new = pq.read_table(f), pq.read_table(out / name)
+        old, new = with_label_column(pq.read_table(f)), pq.read_table(out / name)
         if not new.drop([LABELS]).equals(old.drop([LABELS])):
             raise ValueError(f"{name}: columns other than the labels changed; the unfinished folder is {out}")
         for e in pc.unique(old["episode_index"]).to_pylist():

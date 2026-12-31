@@ -64,6 +64,8 @@ def test_import_command_writes_records_for_the_episodes_asked_for_and_reports_pr
     assert cli.main() == 0
     assert "1 episodes -> episodes/; 1 not downloaded, left out" in capsys.readouterr().out
     assert [p.name for p in (tmp_path / "episodes").iterdir()] == ["owner__set__ep000001__top.json"]
+    task = json.loads(next((tmp_path / "tasks").glob("*.json")).read_text())  # so the app has an Overview for it
+    assert [e["episode_index"] for e in task["episodes"]] == [1]
     monkeypatch.setattr("sys.argv", ["robocheck", "import-lerobot", str(d), "--camera", CAMERA, "--root", str(tmp_path)])
     assert cli.main() == 1
     out = capsys.readouterr().out
@@ -81,6 +83,19 @@ def test_import_refuses_what_it_cannot_read(tmp_path, change, reason):
     root.mkdir(exist_ok=True)
     with pytest.raises(ValueError, match=reason):
         lerobot.records(root, d, change.get("camera", CAMERA))
+
+
+def test_a_dataset_linked_into_the_data_folder_is_inside_it_under_the_links_name(tmp_path, monkeypatch, capsys):
+    d = make_dataset(tmp_path / "disk", ROWS[:1])
+    root = tmp_path / "root"
+    (root / "downloads" / "me").mkdir(parents=True)
+    link = root / "downloads" / "me" / "towels"
+    link.symlink_to(d)
+    found, problems, _ = lerobot.records(root, link, CAMERA)
+    assert problems == [] and list(found) == ["me__towels__ep000000__top"]
+    assert found["me__towels__ep000000__top"].file.startswith("downloads/me/towels/videos/")
+    monkeypatch.setattr("sys.argv", ["robocheck", "import-lerobot", str(link), "--camera", CAMERA, "--root", str(root)])
+    assert cli.main() == 0 and "1 episodes" in capsys.readouterr().out
 
 
 def test_labels_in_seconds_round_to_frames_and_the_unshowable_are_counted():

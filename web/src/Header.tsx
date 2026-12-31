@@ -22,6 +22,8 @@ interface Props {
   locked: boolean; // a dataset's episode: it has no cycles to count
   hasNext: boolean;
   runLine: string | null; // a model update that is on, or ended and was not looked at yet
+  onRunLine: () => void;
+  onNew: (() => void) | null; // null: the demo, which adds nothing
   onOverview: (() => void) | null; // null: the episode belongs to no dataset task
   onNext: () => void;
 }
@@ -56,11 +58,11 @@ export function Header(p: Props) {
     <header className="bar">
       <span className="wordmark">robocheck</span>
       <div className="picker-wrap" ref={wrapRef}>
-        <button className="picker" aria-haspopup="dialog" aria-expanded={p.pickerOpen} onClick={() => p.onPicker(!p.pickerOpen)}>
+        <button className="picker" id="picker" aria-haspopup="dialog" aria-expanded={p.pickerOpen} onClick={() => p.onPicker(!p.pickerOpen)}>
           {p.current ? `${p.current.dataset} · ${p.current.episode}` : "Pick an episode"}
           <span aria-hidden="true">▾</span>
         </button>
-        {p.pickerOpen && <VideoPicker videos={p.videos} error={p.videosError} currentId={p.current?.video_id ?? null} onOpen={p.onOpen} />}
+        {p.pickerOpen && <VideoPicker videos={p.videos} error={p.videosError} current={p.current} onOpen={p.onOpen} onNew={p.onNew} />}
       </div>
       {p.view && (
         <div className="counts" aria-label="Decided per level">
@@ -78,7 +80,7 @@ export function Header(p: Props) {
         </div>
       )}
       {p.onOverview && <button className="linkbtn" id="overview-link" onClick={p.onOverview}>Overview</button>}
-      {p.onOverview && p.runLine && <button className="linkbtn runline" role="status" title={p.runLine} onClick={p.onOverview}>{p.runLine}</button>}
+      {p.runLine && <button className="linkbtn runline" role="status" title={p.runLine} onClick={p.onRunLine}>{p.runLine}</button>}
       <span className="spacer" />
       {p.unsaved > 0 && (
         <span className="unsaved"><span className="num">{p.unsaved}</span> unsaved {p.unsaved === 1 ? "change" : "changes"}</span>
@@ -107,10 +109,10 @@ function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void 
   return null;
 }
 
-function VideoPicker({ videos, error, currentId, onOpen }: {
-  videos: VideoItem[]; error: string | null; currentId: string | null; onOpen: (id: string) => void;
+function VideoPicker({ videos, error, current, onOpen, onNew }: {
+  videos: VideoItem[]; error: string | null; current: VideoItem | null; onOpen: (id: string) => void; onNew: (() => void) | null;
 }) {
-  const [dataset, setDataset] = useState("all");
+  const [dataset, setDataset] = useState(current?.dataset ?? "all"); // each opening starts at the dataset being reviewed
   const [task, setTask] = useState("all");
   const [status, setStatus] = useState("all");
   const datasets = useMemo(() => [...new Set(videos.map((v) => v.dataset))].sort(), [videos]);
@@ -129,6 +131,7 @@ function VideoPicker({ videos, error, currentId, onOpen }: {
 
   return (
     <div className="popover" role="dialog" aria-label="Pick an episode">
+      {onNew && <button className="new-task" onClick={onNew}>+ New task</button>}
       <div className="filters">
         <label>Dataset
           <select value={dataset} onChange={(e) => { setDataset(e.target.value); setTask("all"); }}>
@@ -151,7 +154,7 @@ function VideoPicker({ videos, error, currentId, onOpen }: {
         <p className="meta pad" role="alert">Couldn't load the episode list: {error}. Reload the page.</p>
       ) : videos.length === 0 ? (
         <p className="meta pad">
-          No episodes yet. Import a LeRobot dataset with <span className="mono">make import</span>, then Reload.
+          No episodes yet. Add your own with New task.
         </p>
       ) : shown.length === 0 && <p className="meta pad">No episodes match these filters.</p>}
       {[...groups.entries()].map(([group, items]) => (
@@ -160,7 +163,7 @@ function VideoPicker({ videos, error, currentId, onOpen }: {
           {items.map((v) => {
             const st = videoStatus(v);
             return (
-              <button key={v.video_id} className={`video-item${v.video_id === currentId ? " current" : ""}`} onClick={() => onOpen(v.video_id)}>
+              <button key={v.video_id} className={`video-item${v.video_id === current?.video_id ? " current" : ""}`} onClick={() => onOpen(v.video_id)}>
                 <span className="mono">{v.episode}</span>
                 <span className={`vstatus ${st}`}>
                   {st === "reviewed" ? <Glyph name="approved" />

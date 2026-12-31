@@ -38,5 +38,5 @@ def test_a_visitor_fixes_a_wrong_name_and_sees_it_counted(page: Page, url):
     expect(page.locator(".save-status.saved")).to_be_visible()
     page.locator("#overview-link").click()
     expect(page.get_by_role("row", name="Wrong name")).to_contain_text("1")
-    expect(page.get_by_text("This demo does not train a model.")).to_be_visible()
+    expect(page.get_by_text("This demo covers the review only.")).to_be_visible()
     expect(page.get_by_role("button", name="Update model")).to_have_count(0)

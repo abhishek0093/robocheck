@@ -132,10 +132,10 @@ components:
 
 **Memorable thing:** calm certainty. "I always know where I am, what's left, and that nothing I do gets lost." Every rule below serves it.
 
-**Product context:** the review app of robocheck, an open-source tool for checking the subtask labels in LeRobot robot datasets (it began as roboreview, the same app for egocentric factory video). A reviewer checks the subtasks of each episode, often written by a vision-language model or predicted by robocheck's own model, fixes boundaries and descriptions, and approves them for robot training; once the LeRobot import lands, the dataset fixes the episode itself (LeRobot design review D11, 2026-12-18). Until those screens land, the Layout and Shapes rules below describe the current screen, with roboreview's cycle, episode and subtask lanes. Users are annotators and robotics ML engineers in long keyboard-driven sessions on desktop monitors in daylight.
+**Product context:** the app of robocheck, an open-source tool that takes robot recordings from raw video to checked subtask labels in LeRobot datasets (it began as roboreview, the same app for egocentric factory video). A user adds videos or a dataset (New task) and has Claude draft the steps from their guide, or starts from the labels the dataset has. A reviewer then checks the subtasks of each episode, fixes boundaries and descriptions, and approves them; a model learns from the fixes, and the labels are written into a new dataset. The dataset fixes the episode itself (LeRobot design review D11, 2026-12-18). Users are annotators and robotics ML engineers in long keyboard-driven sessions on desktop monitors in daylight.
 
 **Mode per surface:**
-- **Operate:** the review screen and the sign-in screen. There is no marketing surface.
+- **Operate:** the review screen, New task, the Overview and the sign-in screen. There is no marketing surface.
 
 **Key characteristics:**
 - Settled, not exciting: nothing shouts except pending work.
@@ -218,10 +218,13 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
   - hovering a block in the lanes or the zoom strip shows "Subtask 1.2.3 · description", the description cut at 80 characters, "Rejected:" or "Deleted:" in front when it is
   - while the New subtask panel is open, it takes the place of the lanes, the legend and the zoom strip
 - **Header:** wordmark, video picker, progress counts, then the error count ("⚠ Errors n", amber, jumps to the next flagged segment), then unsaved count and Save on the right.
-- **Overview link and run line:** after the counts, an underlined "Overview" link on episodes of an imported task; beside it, while a model update runs or has ended unseen, one line of its state ("Reading video 3 of 12"), also a link.
+- **Overview link and run line:** after the counts, an underlined "Overview" link on episodes of an imported task; beside it, while a background run (a model update, drafting, adding or writing data) is on or has ended unseen, one line of its state ("Reading video 3 of 12"), also a link.
 - **Demo:** the demo shows "Demo: 4 label mistakes to find" in `ink-2` where Sign out is.
 - **Draft source line:** above the outline, ✦ and "Draft: Model 2" (or "Dataset labels, written by a machine"), with Change until the first edit.
-- **Overview page:** covers the review, which stays loaded and inert underneath. One left-aligned column: title and count, the one primary button (Update model) with its cost or the reason it is off beside it, then Model scores, What was wrong in the dataset's labels, and Step names as plain tables. No charts, no cards. Verdicts are words, never colour alone.
+- **Overview page:** covers the review, which stays loaded and inert underneath. One left-aligned column in the order of the loop: title and count with Review next episode, Draft labels with Claude, Train a model on your reviews, Write the labelled dataset, then Model scores, What was wrong in the dataset's labels (only when it came with labels), and Step names as plain tables. For a dataset that came with labels, drafting comes after writing. One primary button: the next step's. The drafting section has the guide, then two radio rows for how to send it (an API key, or the user's own Claude Code), and only the chosen one's fields; while the button is off, an error-tint line right under it says why (what the guide lacks, or another run); for Claude Code, the line to paste in a mono block with Copy. While Claude drafts: Stop beside the button, one line with how many are done and for how long, and a table with a row per episode; a run that could not go on says why in the rejected-tint message there. No charts, no cards. Verdicts are words, never colour alone.
+- **New task page:** the same frame as the Overview. Two radio rows (Check labels I already have, Label from scratch), one box for a path or a Hub name with Check, then what was found with only the fields it needs and one primary button that says what it does ("Download 522 MB and add 20 episodes"). Problems are listed one per line in the rejected-tint message. What was typed is kept while the app is open. A Hub repo that holds many datasets gets one more box, with the names as suggestions and Open as the primary button. With more than 200 tasks, a Find a task box stands above the task list, with one line saying how many there are.
+- **New task in the picker:** "+ New task" is the first row, 36px, 14px/500 `ink-1`, `chrome-hover` on hover, `chrome-rule` below, and stays at the top with the filters. Not blue: Approve is the review screen's one primary. The empty stage offers it too. The demo has none.
+- **Video picker filters:** Dataset, Task and Status. Each time the picker opens, Dataset is the open episode's (All when none is open); the other filters start at All.
 - **Video picker rows:** episode, then status word, then "subtasks n/m". A fully decided episode shows ✓ before "Reviewed". An episode a model drafted shows ✦ in `ink-2` before its status word until then (accessible name "Model draft to review"); ✦ is a marker, not a status, so it takes no status colour.
 - **Spacing:** a 4px base. Use 16px panel padding, 24px between editor sections and 8px between related controls.
 
@@ -371,6 +374,8 @@ Sources: the review-screen design review (D3-D15), its eng review (D1-D14), and 
 
 | Date | Decision | Rationale |
 |------|----------|-----------|
+| 2026-12-31 | The Overview follows the loop, and its one primary button is the next step | The app now goes from raw videos to a labelled dataset; a newcomer should see one thing to do next (founder, 2026-12-31) |
+| 2026-12-30 | New task: first row of the picker and on the empty stage; two choices first, then one box for a path or a Hub name | A reviewer who wants to add a task should see how (founder, 2026-12-30) |
 | 2026-12-25 | Overview page with the Update model button, one per task, opened from the header; tables only | The app's point is that the model learns from the fixes; a rough overview of the label mistakes is enough (founder, 2026-12-25) |
 | 2026-12-25 | LeRobot episodes are locked; Next episode ⇧J; a draft source line that can be switched until the first edit | The dataset fixes an episode's bounds and task; a task is reviewed in one sitting; the reviewer must know whose labels they start from (autoplan 2026-12-25) |
 | 2026-12-25 | The demo has no sign-in and says it trains nothing | A visitor should be fixing a label within a minute (founder, 2026-12-25) |

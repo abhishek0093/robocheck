@@ -1,7 +1,7 @@
 # Usage: install, review, export and the model commands
 
-How to install robocheck, import one task of a LeRobot dataset, review it, let a model learn from the reviews, and
-write the reviewed labels back. To look at the review app first, without any of this: `make demo` (synthetic episodes,
+How to install robocheck, add your data, have Claude draft its labels, review them, let a model learn from the reviews,
+and write the labelled dataset. To look at the review app first, without any of this: `make demo` (synthetic episodes,
 no account), or the released demo in the [README](../README.md#try-the-demo).
 
 ## Install
@@ -16,7 +16,47 @@ make install            # Python dependencies, then builds the web app (web/dist
 ffmpeg (installed in the env above) checks each episode's timing (`make import`, `make frames`) and runs the browser
 tests and the model commands.
 
-## One task, from import to write-back
+## The whole loop, in the app
+
+Start it with `make review`. The Overview of a task has one section per step, and its blue button is the next one.
+
+### Add data: New task
+
+**+ New task** is the first row of the episode list. Choose what you want to do, paste a source and press **Check**: it says
+what is there and adds nothing yet.
+
+| Source | What happens |
+|---|---|
+| A folder of .mp4 files, one per episode | Becomes a LeRobot v3 dataset of links in `downloads/`. You say what the robot does, in a few words. All files need one size and frame rate; a file that does not fit is named, and then nothing is added |
+| A LeRobot v3 folder | Linked into `downloads/local/` if it lies elsewhere. Pick the camera and the task |
+| A Hugging Face name, such as `lerobot/aloha_mobile_shrimp` | Downloads only the files of the episodes you ask for (20 to start with, one camera); the size and your free space are shown before |
+| A collection on Hugging Face, such as `lerobot/community_dataset_v3` | A repo that holds many datasets in its folders. New task lists them and you choose one, or type it whole: `lerobot/community_dataset_v3/kaiserbuffle/hanoi`. Here it is called `community_dataset_v3/kaiserbuffle__hanoi` |
+
+A dataset needs its `meta/info.json`: it says at which frames each episode starts and ends. Loose .mp4 files need none; give their folder.
+Big datasets spread a task's episodes over many large files: one episode of `lerobot/droid_1.0.1` can mean 500 MB, so lower the number of episodes there. When a
+dataset has more than 200 tasks, the list shows the most common ones and **Find a task** searches them all. Episodes with no task name are left out.
+
+Browsers play H.264, VP9 and AV1 in .mp4. Phone videos are often something else; ffmpeg makes copies that work, in a new folder:
+
+```bash
+mkdir fixed
+for f in *.mov; do ffmpeg -i "$f" -r 30 -vf scale=1280:720 -c:v libx264 -pix_fmt yuv420p -an "fixed/${f%.*}.mp4"; done
+```
+
+A download goes on when you close the page. Stopped or failed, it adds no episode, and finished files are kept for the next try. A
+dataset you asked to accept terms for, or a private one, needs `hf auth login` first. More episodes of a dataset: add the same source again; those you have stay as they are. A folder of videos is taken once, whole: put
+new videos in a folder of their own, which becomes a dataset of its own.
+
+### Write the labelled dataset
+
+**Write labelled dataset** on the Overview makes `exports/<owner>__<name>-labelled/`, a new folder in the dataset's own layout,
+from the finished reviews of all its tasks. It fetches the metadata and data files (the numbers, not the videos) of a Hub dataset you do not have yet, since
+LeRobot needs them all; for a very big dataset that is a lot (about 14 GB for DROID). `robocheck-labels.json` in it lists the reviewed episodes and those left out, with the reason: LeRobot's
+format has no gaps, so an episode with a stretch without a step can't be written. Episodes you have not reviewed keep the labels they came with, or none.
+
+The folder links to the original videos. Before you move or upload it, make a full copy: `cp -RL exports/NAME-labelled NEW_FOLDER`.
+
+## One task from the terminal
 
 ```bash
 make import-labels ARGS="OWNER/NAME --camera observation.images.top --task 'TASK NAME'"
@@ -63,6 +103,31 @@ The rules:
 `make use-model ARGS="model.pt"` adds a model file someone shared (their `models/<key>/<n>/model.pt`). It is read as
 plain data, never as code, and refused unless it fits a task you imported.
 
+## Draft labels with Claude
+
+For episodes with no labels, or none you trust, Claude can write the first draft from a guide in your words. How good the drafts are on your data, only your review can tell.
+
+1. Add the episodes ([New task](#add-data-new-task)). From scratch, you land on the Overview at this section.
+2. Write the guide: what the videos show, each step as a `### name` line with when it starts and ends, special cases, how exact to be.
+3. Choose how to send it, and try it on 4 episodes. The line under the button says which ones. Nothing is sent before the press.
+4. Review the drafts ("AI draft 1"), improve the guide, try the changed guide on a few more, then draft the rest.
+
+What goes to Anthropic is the same both ways: still frames of the chosen episodes, 2 a second, the task's name and the guide. An answer with a step name
+that is not in the guide, or a time outside the episode, is refused.
+
+**With an API key.** You need an Anthropic API key with credit; make one in the [Claude Console](https://platform.claude.com/settings/keys). robocheck checks it with Anthropic and keeps it in `~/.config/robocheck/keys.json`, readable by you only and outside the data folder. Everyone with an account on your copy of robocheck can use it; Remove deletes it. The page shows about what the pictures cost.
+
+**With Claude Code**, on a Pro or Max plan. robocheck can't sign in with a claude.ai plan: Anthropic allows that only in its own apps. So your own Claude Code does the work:
+
+1. Press **Prepare**. robocheck writes a folder with the pictures, the guide and instructions, at most 8 episodes at a time.
+2. Paste the line it shows into a terminal where [Claude Code](https://code.claude.com/docs) is installed and signed in.
+3. Claude Code looks at the pictures, writes one answer per episode, and runs the command from its instructions, which checks the answers and hands them over. Keep its permission questions on. The drafts then appear on the Overview.
+
+It counts towards your plan's limits. robocheck does not start Claude Code and never reads its sign-in.
+
+Claude only writes drafts: it never changes a saved review. `make label` does the same as the API key from the terminal. When you train a first model on a task like this, Claude's drafts still
+open first unless the model scores better on the test episodes; **Use this model** switches by hand.
+
 ## The data folder
 
 The commands read and write one data folder: the repo root, or any folder passed with `--root DIR`. Fill it from a
@@ -108,7 +173,7 @@ make import-labels ARGS="OWNER/NAME --camera observation.images.head"   # --samp
 - `--revision` takes a branch, tag or commit; the import records the commit it resolved to, so the audit names the
   exact labels it checked. A folder you downloaded yourself works too: pass its path instead of `OWNER/NAME`.
 - This draw, across a dataset's tasks, is for an audit. With `--task` the import serves the learning loop
-  ([above](#one-task-from-import-to-write-back)).
+  ([above](#one-task-from-the-terminal)).
 - It refuses to set up an episode that already has another prediction file (the app opens one per episode), and never
   replaces the prediction file of an episode with a saved review. A failed download stops it with the file named;
   run it again to resume.

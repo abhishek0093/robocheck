@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use robocheck, please cite it as below."
-title: "robocheck: review and fix subtask labels in LeRobot robot datasets"
+title: "robocheck: label robot videos with AI, fix the labels, train on the fixes"
 type: software
 authors:
   - given-names: Abhishek
@@ -11,15 +11,15 @@ license: Apache-2.0
 version: 0.3.0
 date-released: 2026-12-27
 abstract: >-
-  robocheck is an open-source tool for checking the subtask labels in LeRobot
-  robot-learning datasets, many of which are written by a vision-language model
-  and never checked. A person approves, rejects or fixes each subtask of an
-  episode in a local review app that plays the original video frame-accurately;
-  approved subtasks export as JSONL training rows; a set of labels is scored
-  against its review; and a model built on frozen V-JEPA 2.1 video features, a
-  one-stage MS-TCN temporal network and Viterbi decoding learns from approved
-  reviews to label more episodes. It began as roboreview, the same pipeline for
-  egocentric factory video.
+  robocheck is an open-source tool that takes robot recordings from raw video to
+  checked subtask labels in the LeRobot format. A vision-language model drafts
+  the steps of each episode from a guide the user writes, or the labels a dataset
+  already has are the start; a person approves, rejects or fixes each subtask in
+  a local review app that plays the original video frame-accurately; a model built
+  on frozen V-JEPA 2.1 video features, a one-stage MS-TCN temporal network and
+  Viterbi decoding learns from the finished reviews to draft more episodes; and
+  the reviewed labels are written into a new LeRobot v3 dataset. It began as
+  roboreview, the same pipeline for egocentric factory video.
 keywords:
   - robotics
   - LeRobot

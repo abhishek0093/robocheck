@@ -12,8 +12,10 @@ shirt-packing video that also has cycles and several episodes, which LeRobot epi
 - **The draft line** above the outline says whose labels you started from: the dataset's, a model's or Claude's. Until
   you make the first change you can switch to another draft there; afterwards your review keeps the one it started from.
 - **Next episode (⇧J)** saves and opens the next episode of the same task that is not finished.
-- **Overview** in the header opens the task's page: Update model, the scores, what was wrong in the dataset's labels and
-  how many fixes each draft needed. Your review stays open underneath, unsaved changes included; Esc goes back.
+- **The episode list** (the picker at the top) opens on the dataset you are reviewing; choose All under Dataset for the others.
+- **+ New task**, the first row of the episode list, adds a folder of videos or a dataset ([usage](usage.md#add-data-new-task)).
+- **Overview** in the header opens the task's page: drafting with Claude, training a model, writing the labelled dataset, the
+  scores, what was wrong in the dataset's labels and how many fixes each draft needed. Your review stays open underneath, unsaved changes included; Esc goes back.
 - **Use the same words for the same step.** The model learns the names you approve, and "pick up food" and "grab the
   food" are two steps to it. The name list (E) shows the ones already used.
 - **Leave no gaps** if the labels should go back into the dataset: LeRobot's format runs each step until the next one
@@ -170,8 +172,8 @@ every step; then it shows ✓ Reviewed.
 
 ## Checking a dataset's own labels
 
-`make import-labels` brings in the subtask labels a LeRobot dataset already has (often written by a vision-language
-model, a VLM) as the episode's prediction, "From dataset". You review them like any prediction; `make audit` then
+**New task**, "Check labels I already have" (or `make import-labels`) brings in the subtask labels a LeRobot dataset already has
+(often written by a vision-language model, a VLM) as the episode's prediction, "From dataset". You review them like any prediction; `make audit` then
 counts the VLM's mistakes from your review.
 
 - Fix each step the way the sections below describe: rename it, move its edges, split, merge, delete what never

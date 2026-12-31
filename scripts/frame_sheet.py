@@ -13,60 +13,18 @@ model's features use (video.seek_args), so a still of frame 40 is frame start_fr
 process per run. The output is report media: keep it out of git and never serve it from the app (AGENTS.md).
 """
 import argparse
-import json
 import subprocess
 import sys
 from pathlib import Path
-
-import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from robocheck import library, reviews  # noqa: E402
 from robocheck.models import EpisodeRecord, PredictionFile, live  # noqa: E402
+from robocheck.stills import frame_size, grid, stills, write_jpeg  # noqa: E402
 from robocheck.video import seek_args  # noqa: E402
 
-SHEET_HEIGHT, GALLERY_HEIGHT, GAP = 240, 480, 4
-
-
-def frame_size(src: Path, height: int) -> tuple[int, int]:
-    """(width, height) of src scaled to height, keeping its shape; both even, as video encoders need."""
-    probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                       "stream=width,height", "-of", "json", str(src)],
-                                      capture_output=True, text=True, check=True).stdout)["streams"][0]
-    return 2 * round(probe["width"] * height / probe["height"] / 2), height
-
-
-def stills(src: Path, start_frame: int, fps: float, frames: list[int], size: tuple[int, int]) -> dict[int, np.ndarray]:
-    """Frames start_frame + f of src for each f in frames (counted from start_frame), as height x width x 3 uint8."""
-    wanted = sorted(set(frames))
-    w, h = size
-    pick = "+".join(f"eq(n\\,{f})" for f in wanted)
-    cmd = ["ffmpeg", "-v", "error", *seek_args(start_frame, fps), "-i", str(src),
-           "-vf", f"select={pick},scale={w}:{h}", "-frames:v", str(len(wanted)),
-           "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    out = subprocess.run(cmd, capture_output=True, check=True).stdout
-    if len(out) != len(wanted) * w * h * 3:
-        raise ValueError(f"{src.name}: got {len(out) // (w * h * 3)} of {len(wanted)} frames; is the file shorter "
-                         "than its episode record says?")
-    return dict(zip(wanted, np.frombuffer(out, np.uint8).reshape(len(wanted), h, w, 3)))
-
-
-def grid(rows: list[list[np.ndarray]]) -> np.ndarray:
-    """Tiles of one size in rows, GAP black pixels between them."""
-    h, w, _ = rows[0][0].shape
-    cols = max(len(r) for r in rows)
-    out = np.zeros((len(rows) * (h + GAP) - GAP, cols * (w + GAP) - GAP, 3), np.uint8)
-    for i, row in enumerate(rows):
-        for j, tile in enumerate(row):
-            out[i * (h + GAP):i * (h + GAP) + h, j * (w + GAP):j * (w + GAP) + w] = tile
-    return out
-
-
-def write_jpeg(image: np.ndarray, path: Path) -> None:
-    h, w, _ = image.shape
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "-",
-                    "-frames:v", "1", "-update", "1", "-q:v", "3", str(path)], input=image.tobytes(), check=True)
+SHEET_HEIGHT, GALLERY_HEIGHT = 240, 480
 
 
 def thirds(start: int, end: int) -> list[int]:

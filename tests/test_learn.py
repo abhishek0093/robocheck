@@ -8,11 +8,11 @@ pytest.importorskip("torch")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from robocheck import cli, features, learn, library, names, overview, tasks  # noqa: E402
+from robocheck import cli, features, learn, lerobot, library, names, overview, tasks  # noqa: E402
 from robocheck.accounts import Accounts  # noqa: E402
 from robocheck.server import create_app  # noqa: E402
 
-from loop_data import DATASET, DIM, STEPS, TASK, folder, review, vid  # noqa: E402
+from loop_data import DATASET, DIM, FRAMES, STEPS, TASK, folder, review, segments, vid  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -68,6 +68,30 @@ def test_steps_of_one_name_in_a_row_stay_apart(tmp_path):
     assert learn.run(tmp_path, task.key, updates=900)["drafts"] == 1  # labels people wrote stay the draft
     found = overview.test_labels(tmp_path, task.key, 1, vid(3))
     assert [s.text for s in found.segments if s.level == "subtask"] == ["put cap into bin"] * 2
+
+
+@pytest.mark.parametrize("draft, episodes, verdict, used", [
+    (STEPS, 5, "few", False),  # too few test episodes to say
+    (STEPS, 17, "close", False),
+    ([(0, FRAMES, "place food")], 17, "better", True),
+])
+def test_a_first_model_takes_over_from_ai_drafts_only_when_it_is_better(tmp_path, draft, episodes, verdict, used):
+    key = folder(tmp_path, episodes, given=None).key
+    for i in range(episodes):
+        record = library.read_record(tmp_path, vid(i))
+        tasks.write_atomic(tasks.ai_path(tmp_path, key, 1, vid(i)), lerobot.episode_prediction(
+            vid(i), record, segments(draft), "claude", "ai1").model_dump_json())
+    for i in range(episodes - 1):
+        review(tmp_path, i, draft="ai1")
+    assert learn.run(tmp_path, key, updates=600)["verdict"] == verdict
+    assert model_files(tmp_path, key) == ([1], 1 if used else None)
+    page = overview.overview(tmp_path, key)
+    assert (page["verdict"]["verdict"], page["verdict"]["old"], page["labelled"], page["to_review"]) == (verdict, "AI drafts", False, 1)
+    first = lambda: tasks.drafts(tmp_path, vid(episodes - 1), tasks.load(tmp_path, key))[0].label  # noqa: E731
+    assert first() == ("Model 1" if used else "AI draft 1")
+    learn.use(tmp_path, key, 1)  # the user may switch at any time
+    learn.run(tmp_path, key, drafts_only=True)
+    assert first() == "Model 1"
 
 
 def test_a_first_model_worse_than_the_datasets_labels_is_not_used(tmp_path, monkeypatch):

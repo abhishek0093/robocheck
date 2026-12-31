@@ -600,3 +600,29 @@ def test_the_list_carries_each_reviews_status(env):
     doc = client.post("/api/videos/ep0/apply", json={"doc": doc, "edit": {"op": "set_status", "id": "s001", "status": "approved"}}).json()["doc"]
     client.put("/api/videos/ep0", json={"doc": doc, "base_revision": 1})
     assert status() == "reviewed"
+
+
+# ---------------------------------------------------------------- new data, Claude Code, writing
+
+NEW_ROUTES = [("/api/new/look", {"source": "/x"}), ("/api/new/add", {"source": "/x", "how": "check"}), ("/api/write", {"key": "k"}),
+              ("/api/tasks/k/handoff", {"episodes": [0]})]
+
+
+@pytest.mark.parametrize("path, body", NEW_ROUTES)
+def test_the_new_routes_need_a_sign_in_a_json_body_and_a_real_data_folder(env, path, body):
+    assert TestClient(env.app, base_url="http://127.0.0.1").post(path, json=body).status_code == 401
+    client = signed_in(env)
+    assert client.post(path).status_code == 422
+    assert client.post(path, content=json.dumps(body), headers={"content-type": "text/plain"}).status_code == 422  # another site's form
+    demo = TestClient(create_app(env.root, demo=3), base_url="http://127.0.0.1").post(path, json=body)
+    assert demo.status_code == 409 and "The demo does not" in demo.json()["detail"]["message"]
+
+
+def test_looking_says_what_is_wrong_in_words_and_unknown_tasks_are_not_found(env):
+    client = signed_in(env)
+    r = client.post("/api/new/look", json={"source": "/no/such/folder"})
+    assert (r.status_code, r.json()["detail"]["message"]) == (409, "There is no folder at /no/such/folder")
+    assert client.post("/api/new/add", json={"source": "/no/such/folder", "how": "scratch", "task": "x"}).status_code == 409
+    assert client.post("/api/new/add", json={"source": "/x", "how": "other"}).status_code == 422
+    assert client.post("/api/write", json={"key": "../x"}).status_code == 404
+    assert client.post("/api/tasks/none/handoff", json={"episodes": [0]}).status_code == 404

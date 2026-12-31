@@ -147,12 +147,45 @@ def test_a_first_label_after_frame_0_is_written_as_it_is(dataset, tmp_path):
     ([(0, 0, 10, "grasp"), (0, 10, 20, "fold")], 'episode 0: f20-f25 after "fold" has no subtask'),
     ([(0, 0, 10, "grasp"), (0, 10, 30, "fold")], "episode 0: the labels run to f30, past the episode's 25 frames"),
     ([(7, 0, 10, "grasp")], "episode 7 is not in set/data; download it first"),
-    ([(2, 0, 30, "grasp")], "episode 2 has no subtask rows in set to replace"),
 ])
 def test_labels_the_layout_cant_hold_are_refused_and_nothing_is_written(dataset, tmp_path, rows, problem):
     with pytest.raises(ValueError, match="1 problems; nothing written") as err:
         lerobot.apply_labels(dataset, sidecar(tmp_path / "l.parquet", rows), tmp_path / "out")
     assert problem in str(err.value) and not (tmp_path / "out").exists()
+
+
+def test_an_episode_with_no_labels_yet_gets_them_after_its_other_rows(dataset, tmp_path):
+    lerobot.apply_labels(dataset, sidecar(tmp_path / "l.parquet", [(2, 0, 10, "grasp"), (2, 10, 30, "fold")]), tmp_path / "out")
+    rows = lists(tmp_path / "out" / DATA, 2)
+    assert len(rows) == 30 and all(r == rows[0] for r in rows)
+    assert rows[0] == [subtask("grasp", 0.0), subtask("fold", 0.5)]
+    plan = subtask("make tea", 0.0, style="plan")
+    assert lerobot.relabelled([plan], [(0, 9, "grasp")], FPS) == [plan, subtask("grasp", 0.0)]
+
+
+@pytest.fixture
+def unlabelled(dataset):
+    """The dataset with no label column at all, in two data files."""
+    info = json.loads((dataset / "meta" / "info.json").read_text())
+    del info["features"]["language_persistent"]
+    (dataset / "meta" / "info.json").write_text(json.dumps(info))
+    for f in (dataset / "data").rglob("*.parquet"):
+        pq.write_table(pq.read_table(f).drop(["language_persistent"]).replace_schema_metadata({"pandas": "{}"}), f)
+    return dataset
+
+
+def test_a_dataset_with_no_label_column_gets_one_in_every_file(unlabelled, tmp_path):
+    out, other = tmp_path / "out", "data/chunk-000/file-001.parquet"
+    done = lerobot.apply_labels(unlabelled, sidecar(tmp_path / "l.parquet", REVIEWED), out)
+    assert (done["episodes"], done["files"]) == (1, 2)
+    assert lists(out / DATA, 0)[24] == [subtask("grasp", 0.0), subtask("fold", 0.5), subtask("smooth", pytest.approx(0.9))]
+    assert lists(out / DATA, 1) == [[]] * 35 and lists(out / other, 9) == [[]]
+    assert pq.read_schema(out / DATA).field("language_persistent").type == pq.read_schema(out / other).field("language_persistent").type
+    assert pq.read_table(out / DATA).drop(["language_persistent"]).equals(pq.read_table(unlabelled / DATA))
+    before, after = (json.loads((d / "meta" / "info.json").read_text()) for d in (unlabelled, out))
+    assert after["features"].pop("language_persistent") == {"dtype": "language", "shape": [1], "names": None}
+    assert after == before
+    assert (out / "meta" / "episodes").is_symlink() and not (out / "meta").is_symlink()
 
 
 def test_statistics_of_the_label_column_are_refused(dataset, tmp_path):
