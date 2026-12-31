@@ -175,6 +175,38 @@ def test_a_download_shows_its_size_first_then_how_far_it_is_and_the_header_leads
     expect(page.get_by_role("alert")).to_contain_text("No answer from Hugging Face")
 
 
+def test_enter_in_the_episode_count_downloads_nothing_and_shows_the_new_size(page: Page, server, monkeypatch):
+    monkeypatch.setattr(add_data, "look", lambda root, source, camera=None, task=None, count=None, find="": {
+        "kind": "dataset", "hub": True, "source": source, "name": source, "labelled": False, "cameras": ["top"], "camera": "top", "episodes": 85,
+        "tasks": [("Stack", 85)], "task_count": 1, "task": "Stack", "left": 85, "imported": 0, "count": count or 20, "need_mb": 500 * (count or 20), "free_mb": 204_000})
+    started = []
+    monkeypatch.setattr(add_data, "start", lambda *a, **k: started.append(a))
+    sign_in(page, server)
+    new_task(page, "Label from scratch", "o/big")
+    page.get_by_label("Episodes").fill("2")
+    page.get_by_label("Episodes").press("Enter")
+    expect(page.get_by_role("button", name="Download 1000 MB and add 2 episodes")).to_be_enabled()
+    assert started == []
+
+
+def test_adding_more_keeps_who_wrote_the_labels(page: Page, server, videos, tmp_path_factory):
+    plain, labelled = tmp_path_factory.mktemp("sets") / "plain", tmp_path_factory.mktemp("sets") / "labelled"
+    from_videos.make_dataset(videos, "Stack", plain)
+    side = plain.with_name("l.parquet")
+    lerobot.write_sidecar([{"episode_index": 0, "start_frame": 0, "end_frame": 40, "text": "stack", "source": "x", "error_type": []}], side, {})
+    lerobot.apply_labels(plain, side, labelled)
+    add_data.add_dataset(server.root, labelled, from_videos.CAMERA, "Stack", 2, labels_by="people")
+    key = tasks.key("local/labelled", "Stack", from_videos.CAMERA)
+    sign_in(page, server)
+    new_task(page, "Check labels I already have", labelled)
+    expect(page.get_by_label("Who wrote the labels")).to_have_value("people")
+    page.get_by_role("radio", name="Label from scratch").check()
+    page.get_by_role("button", name="Add 3 episodes").click()
+    expect(page.get_by_role("heading", level=1)).to_contain_text("labelled", timeout=15_000)
+    task = tasks.load(server.root, key)
+    assert (len(task.episodes), task.labels_by) == (5, "people")
+
+
 def test_a_dataset_is_picked_from_a_collection_and_a_task_is_searched_among_many(page: Page, server, monkeypatch):
     asked = []
 

@@ -44,7 +44,8 @@ for f in *.mov; do ffmpeg -i "$f" -r 30 -vf scale=1280:720 -c:v libx264 -pix_fmt
 ```
 
 A download goes on when you close the page. Stopped or failed, it adds no episode, and finished files are kept for the next try. A
-dataset you asked to accept terms for, or a private one, needs `hf auth login` first. More episodes: add the same source again; those you have stay as they are.
+dataset you asked to accept terms for, or a private one, needs `hf auth login` first. More episodes of a dataset: add the same source again; those you have stay as they are. A folder of videos is taken once, whole: put
+new videos in a folder of their own, which becomes a dataset of its own.
 
 ### Write the labelled dataset
 

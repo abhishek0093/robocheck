@@ -10,9 +10,9 @@ export interface NewTaskForm {
   source: string;
   found: Found | null;
   task: string; name: string; // of a folder of videos
-  by: LabelsBy; // who wrote the dataset's labels
+  by: LabelsBy | null; // who wrote the dataset's labels, once chosen
 }
-export const EMPTY_FORM: NewTaskForm = { how: null, source: "", found: null, task: "", name: "", by: "machine" };
+export const EMPTY_FORM: NewTaskForm = { how: null, source: "", found: null, task: "", name: "", by: null };
 
 /** The page for adding data: check labels a dataset has, or label videos from scratch. It covers the review, as the
  *  Overview does. Nothing is added before the last button. */
@@ -63,9 +63,10 @@ export function NewTask({ form, onForm, run, onRun, onClose, onLand }: {
     if (!found || !how || found.kind === "collection") return;
     void act(async () => onRun(await api.addData(found.kind === "videos"
       ? { how, source, name: form.name, task: form.task }
-      : { how, source, name: found.name, task: found.task, camera: found.camera, count: found.count, labels_by: form.by })));
+      : { how, source, name: found.name, task: found.task, camera: found.camera, count: found.count, labels_by: how === "check" ? by : undefined })));
   };
   const dataset = found?.kind === "dataset" ? found : null;
+  const by = form.by ?? dataset?.labels_by ?? "machine";
   const labelled = dataset?.labelled ?? false;
   const wrongWay = found !== null && how === "check" && !labelled;
   const noRoom = dataset !== null && dataset.free_mb !== null && dataset.need_mb >= dataset.free_mb;
@@ -152,10 +153,11 @@ export function NewTask({ form, onForm, run, onRun, onClose, onLand }: {
                 {found.hub && found.left > 0 && <>
                   <label htmlFor="new-count">Episodes</label>
                   <input id="new-count" type="number" min={1} max={found.left} key={found.count} defaultValue={found.count} disabled={locked}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } } /* show the new size first */}
                     onBlur={(e) => { const n = Number(e.target.value); if (n >= 1 && n !== found.count) void look({ camera: found.camera, task: found.task, count: n }); }} /></>}
                 {how === "check" && <>
                   <label htmlFor="new-by">Who wrote the labels</label>
-                  <select id="new-by" value={form.by} disabled={locked} onChange={(e) => onForm({ ...form, by: e.target.value as LabelsBy })}>
+                  <select id="new-by" value={by} disabled={locked} onChange={(e) => onForm({ ...form, by: e.target.value as LabelsBy })}>
                     <option value="machine">A model, or not sure</option><option value="people">People</option></select></>}
               </>}
             </div>

@@ -132,10 +132,10 @@ components:
 
 **Memorable thing:** calm certainty. "I always know where I am, what's left, and that nothing I do gets lost." Every rule below serves it.
 
-**Product context:** the review app of robocheck, an open-source tool for checking the subtask labels in LeRobot robot datasets (it began as roboreview, the same app for egocentric factory video). A reviewer checks the subtasks of each episode, often written by a vision-language model or predicted by robocheck's own model, fixes boundaries and descriptions, and approves them for robot training; once the LeRobot import lands, the dataset fixes the episode itself (LeRobot design review D11, 2026-12-18). Until those screens land, the Layout and Shapes rules below describe the current screen, with roboreview's cycle, episode and subtask lanes. Users are annotators and robotics ML engineers in long keyboard-driven sessions on desktop monitors in daylight.
+**Product context:** the app of robocheck, an open-source tool that takes robot recordings from raw video to checked subtask labels in LeRobot datasets (it began as roboreview, the same app for egocentric factory video). A user adds videos or a dataset (New task) and has Claude draft the steps from their guide, or starts from the labels the dataset has. A reviewer then checks the subtasks of each episode, fixes boundaries and descriptions, and approves them; a model learns from the fixes, and the labels are written into a new dataset. The dataset fixes the episode itself (LeRobot design review D11, 2026-12-18). Users are annotators and robotics ML engineers in long keyboard-driven sessions on desktop monitors in daylight.
 
 **Mode per surface:**
-- **Operate:** the review screen and the sign-in screen. There is no marketing surface.
+- **Operate:** the review screen, New task, the Overview and the sign-in screen. There is no marketing surface.
 
 **Key characteristics:**
 - Settled, not exciting: nothing shouts except pending work.

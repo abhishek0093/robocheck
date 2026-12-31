@@ -50,6 +50,12 @@ def test_from_videos_to_a_labelled_dataset(root, videos):  # noqa: F811
     assert write_data.write(root, key)["out"] == "exports/me__cups-labelled-2"  # never over an earlier one
 
 
+def test_a_folder_called_videos_can_be_written_too(root, videos):  # noqa: F811
+    found = add_data.add_videos(root, videos, "local/videos", "Stack")
+    review(root, next(iter(found)), [0, 8])
+    assert write_data.write(root, tasks.key("local/videos", "Stack", CAMERA))["out"] == "exports/local__videos-labelled"
+
+
 def test_the_other_data_files_of_a_hub_dataset_are_fetched_first(root, hub, dataset):  # noqa: F811
     folder, _, fetch, sizes = add_data.hub_metadata(root, "owner/cups")
     found, _ = add_data.add_dataset(root, folder, CAMERA, "Stack the cups", 1, fetch, sizes)

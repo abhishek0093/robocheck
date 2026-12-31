@@ -22,9 +22,9 @@ TASKS = "meta/tasks.parquet"
 
 
 def folder_of(root: Path, task: tasks.TaskFile) -> Path:
-    """The dataset's folder: what comes before videos/ in its episodes' files."""
+    """The dataset's folder: what comes before the last videos/ in its episodes' files, as it may be called videos too."""
     record = library.read_record(root, task.episodes[0].video_id)
-    return root / record.file.split("/videos/")[0]
+    return root / record.file.rsplit("/videos/", 1)[0]
 
 
 def free_folder(root: Path, dataset: str) -> Path:

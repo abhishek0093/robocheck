@@ -121,7 +121,7 @@ export type Found =
   | { kind: "videos"; source: string; videos: number; width: number; height: number; name: string }
   | { kind: "collection"; source: string; datasets: string[] } // a repo that holds many datasets
   | { kind: "dataset"; hub: boolean; source: string; name: string; labelled: boolean; cameras: string[]; camera: string;
-      episodes: number; tasks: [string, number][]; task_count: number; /* tasks: at most 200 of them */ task: string; left: number; imported: number; count: number; need_mb: number; free_mb: number | null };
+      episodes: number; tasks: [string, number][]; task_count: number; /* tasks: at most 200 of them */ task: string; left: number; imported: number; labels_by: LabelsBy | null; /* as given when it was added */ count: number; need_mb: number; free_mb: number | null };
 
 /** Labelling a task with Claude (robocheck/label.py, page). */
 export interface LabelPage {

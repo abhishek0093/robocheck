@@ -164,6 +164,11 @@ def test_labels_come_in_as_drafts_with_who_wrote_them(root, dataset, tmp_path):
     assert [d.label for d in drafts[0]] == ["Dataset labels"] and drafts[1] == []
     assert [(s.text, s.start_frame) for s in tasks.read_draft(drafts[0][0], task.episodes[0].video_id).segments
             if s.level == "subtask"] == [("grasp", 0), ("stack", 8)]
+    assert add_data.look(root, str(labelled))["labels_by"] == "people"  # known when more episodes are added
+
+
+def test_who_wrote_the_labels_is_unknown_before_a_task_is_added(root, dataset):
+    assert add_data.look(root, str(dataset))["labels_by"] is None
 
 
 def test_an_episode_already_here_is_never_pointed_at_other_video(root, dataset):
@@ -247,6 +252,15 @@ def test_episode_statistics_are_never_read(root, hub, dataset):
     kept = pq.read_schema(root / "downloads/owner/cups" / lerobot.KEPT_ROWS).names
     assert "tasks" in kept and "stats/action/max" not in kept
     assert lerobot.episode_rows(root / "downloads/owner/cups") == lerobot.episode_rows(dataset)
+
+
+def test_rows_kept_from_an_older_commit_give_way_to_the_datasets_own_files(root, hub, dataset):
+    add_data.look(root, "owner/cups")
+    here = root / "downloads/owner/cups"
+    assert (here / lerobot.KEPT_ROWS).exists()
+    shutil.copytree(dataset / "meta/episodes", here / "meta/episodes")  # as hf download of a newer commit leaves them
+    add_data.look(root, "owner/cups")
+    assert not (here / lerobot.KEPT_ROWS).exists()
 
 
 def test_a_long_task_list_is_cut_and_searched_and_nameless_tasks_are_left_out(root, dataset, monkeypatch):

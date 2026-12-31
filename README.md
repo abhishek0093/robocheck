@@ -1,6 +1,6 @@
 # robocheck: label robot videos with AI, fix the labels, train on the fixes
 
-**robocheck is an open-source tool that takes robot recordings from raw video to checked subtask labels.** Subtask labels say which step of the task each stretch of an episode shows, and robot policies now train on them. You add a folder of videos or a [LeRobot](https://github.com/huggingface/lerobot) dataset, Claude drafts the steps from a guide you write, you check and fix every step in a local web app, and a small model on V-JEPA 2.1 features learns from your fixes to draft the next episodes. The result is a LeRobot v3 dataset with your labels. If your dataset already has labels, start at checking them: many were written by a model that nobody checked.
+**robocheck is an open-source tool that takes robot recordings from raw video to checked subtask labels.** Subtask labels say which step of the task each stretch of an episode shows, and robot policies now train on them. You add a folder of videos or a [LeRobot](https://github.com/huggingface/lerobot) dataset, Claude drafts the steps from a guide you write, you check and fix every step in a local web app, and a small model on V-JEPA 2.1 features learns from your fixes to draft the next episodes. The result is a LeRobot v3 dataset with your labels. If your dataset already has labels, start at checking them.
 
 ```
 raw videos or a      Claude drafts        you check and fix       a model learns         labelled
@@ -28,6 +28,10 @@ LeRobot dataset  ->  from your guide  ->  every step          ->  from your fixe
 - **Nothing is lost.** The original label stays next to every fix, edits can be undone, steps can carry comments, and your dataset is never changed.
 - **Runs on your computer.** Videos and reviews stay there. Only when you ask Claude for drafts do still frames of the episodes you pick, and your guide, go to Anthropic.
 - **Help.** A [reviewer guide](docs/reviewer-guide.md) with every key, and [issues](https://github.com/abhishek0093/robocheck/issues) for questions.
+
+![The Overview page of a folder of raw videos: a labelling guide that names three steps, the choice between an API key and Claude Code, and the button Try it on 4 episodes with what it sends and costs](docs/media/draft.png)
+
+*From raw videos: write what the steps are, then have Claude draft a few episodes. (An example guide on test videos.)*
 
 | Review | Overview |
 |---|---|

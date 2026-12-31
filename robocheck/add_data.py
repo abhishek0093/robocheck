@@ -143,7 +143,7 @@ def choices(root: Path, folder: Path, name: str, info: dict, camera: str | None,
     if not listed:
         raise Problem(f"No task has \"{find.strip()}\" in its name")
     task = task if task in counts else listed[0][0]
-    have = imported(root, name, task, camera)
+    have, known = imported(root, name, task, camera), tasks.load(root, tasks.key(name, task, camera))
     mine = sorted((r for r in rows if r["tasks"][0] == task), key=lambda r: r["episode_index"])
     left = [r for r in mine if r["episode_index"] not in have]
     shown = listed[:SHOWN]
@@ -151,6 +151,7 @@ def choices(root: Path, folder: Path, name: str, info: dict, camera: str | None,
         shown = [(task, counts[task]), *shown]
     return {"name": name, "cameras": cameras, "camera": camera, "tasks": shown, "task_count": len(counts),
             "episodes": len(rows), "task": task, "left": len(left), "rows": left, "imported": len(have),
+            "labels_by": known.labels_by if known else None,
             "data": sorted({data_file(info, r) for r in mine})[:1]}
 
 
@@ -309,7 +310,9 @@ def hub_metadata(root: Path, source: str) -> tuple[Path, dict, "Fetch", dict[str
     info = read_info(base / inside)
     rows = sorted(rel for rel in sizes if rel.startswith("meta/episodes/") and rel.endswith(".parquet"))
     kept = base / inside / lerobot.KEPT_ROWS
-    if not kept.exists() and not all((base / inside / rel).exists() for rel in rows):
+    if all((base / inside / rel).exists() for rel in rows):
+        kept.unlink(missing_ok=True)  # the files themselves, perhaps downloaded since from a newer commit
+    elif not kept.exists():
         keep_rows(repo, about.sha, [prefix + rel for rel in rows], kept)
     folder = root / "downloads" / local_name(source)
     if inside and not os.path.lexists(folder):
