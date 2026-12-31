@@ -12,9 +12,9 @@ LeRobot dataset  ->  from your guide  ->  every step          ->  from your fixe
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](requirements.txt)
 
-![A captioned recording of robocheck: a step labelled "place food to fridge" is played, renamed to "place cup to fridge" because the robot holds a cup, given the right start and end, approved and saved; then the Overview page is shown](docs/media/demo.gif)
+![A captioned recording of robocheck: a folder of robot videos is added as a new task, a guide lists the steps, Claude Code drafts them, and the drafts are played in the review app; then, in a dataset that already has labels, a step labelled "place food to fridge" is renamed to "place cup to fridge", re-timed, approved and saved; last, the Overview page shows what was wrong, Update model and Write labelled dataset](docs/media/demo.gif)
 
-*Fixing a real label in [HIW-500](https://huggingface.co/datasets/BitRobot/HIW-500-LeRobot) by BitRobot ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); the footage is shown inside the app with captions added.*
+*From raw videos to a labelled dataset, with waits cut. First, Claude Code drafts the steps of three recordings; then a label that came with the dataset is fixed. Footage: [HIW-500](https://huggingface.co/datasets/BitRobot/HIW-500-LeRobot) by BitRobot ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), shown inside the app with captions added.*
 
 ## Features
 
@@ -42,7 +42,7 @@ LeRobot dataset  ->  from your guide  ->  every step          ->  from your fixe
 Three short synthetic episodes with 4 label mistakes to find and fix. It needs [uv](https://docs.astral.sh/uv/) and nothing else: no account, no dataset, no GPU. It shows the review app; it does not train a model.
 
 ```bash
-uvx --python 3.13 --from https://github.com/abhishek0093/robocheck/releases/download/v0.4.0/robocheck-0.4.0-py3-none-any.whl robocheck-demo
+uvx --python 3.13 --from https://github.com/abhishek0093/robocheck/releases/download/v0.4.1/robocheck-0.4.1-py3-none-any.whl robocheck-demo
 ```
 
 ## What it does

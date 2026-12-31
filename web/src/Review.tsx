@@ -803,13 +803,16 @@ export function Review({ user, demo, onSignOut }: { user: string; demo: number |
     playheadRef.current = f;
     setPlayhead(f);
   }, []);
+  // Behind the Overview or New task it waits until the review is back on screen.
+  const hidden = overview !== null || adding;
+  const toPlay = useRef(false); // set when a video finishes loading
+  useEffect(() => { toPlay.current = load.kind === "ready"; }, [load.kind, videoId]);
   useEffect(() => {
-    if (load.kind === "ready" && selectedRef.current) {
-      const s = docRef.current?.segments.find((x) => x.id === selectedRef.current);
-      if (s) requestAnimationFrame(() => player.current?.playSegment(s));
-    }
-    // Only when a video finishes loading.
-  }, [load.kind, videoId]);
+    if (!toPlay.current || hidden) return;
+    toPlay.current = false;
+    const s = docRef.current?.segments.find((x) => x.id === selectedRef.current);
+    if (s) requestAnimationFrame(() => player.current?.playSegment(s));
+  }, [load.kind, videoId, hidden]);
 
   /** The row menu's items for a segment (design H7e, O2): add above / below, merge, delete or restore. */
   const menuItems = (s: Segment): MenuItem[] => {
@@ -860,7 +863,7 @@ export function Review({ user, demo, onSignOut }: { user: string; demo: number |
   );
 
   return (<>
-    <div className={`app${insert ? " inserting" : ""}`} ref={appRef} inert={overview !== null || adding}>
+    <div className={`app${insert ? " inserting" : ""}`} ref={appRef} inert={hidden}>
       <Header user={user} demo={demo} videos={videos} videosError={videosError} current={current} view={view} unsaved={unsaved} saveState={saveState}
         pickerOpen={pickerOpen} onPicker={setPickerOpen} onOpen={openVideo} onSave={() => void save()}
         onNextError={nextError} onSignOut={() => void leave(onSignOut)} locked={locked} hasNext={following !== null}

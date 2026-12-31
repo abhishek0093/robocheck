@@ -104,6 +104,27 @@ def test_the_users_own_claude_code_writes_the_drafts(page: Page, server, videos,
     expect(page.locator(".draft-source")).to_contain_text("Draft: AI draft 1")
 
 
+def test_a_long_first_video_waits_behind_the_overview_and_drafts_still_appear(page: Page, server, tmp_path_factory, claude):
+    folder = tmp_path_factory.mktemp("mine") / "cup videos"
+    for i in range(5):
+        make_clip(folder / f"{i}.mp4", 500, "20", "320x240")  # 25 s: it would play all through the wait below
+    key = add_videos(page, server, folder)
+    paused = "v => v.paused"
+    expect(page.locator(".app video")).to_have_js_property("readyState", 4)
+    assert page.locator(".app video").evaluate(paused)  # behind the Overview nothing plays
+    page.get_by_role("radio", name="With Claude Code").check()
+    page.get_by_role("button", name="Prepare 4 episodes").click()
+    expect(page.locator(".ov-paste")).to_be_visible(timeout=15_000)
+    (work,) = handoff.folders(server.root, key)
+    for e in (0, 1, 2, 4):
+        (work / "answers" / f"ep{e}.json").write_text(json.dumps(GOOD))
+    handoff.take(server.root, work)
+    expect(page.get_by_text("Last run: 4 drafted.")).to_be_visible(timeout=8_000)
+    page.get_by_role("button", name="Review next episode").click()
+    expect(page.locator(".draft-source")).to_contain_text("Draft: AI draft 1")
+    expect(page.locator(".app video")).to_have_js_property("paused", False)  # now it is on screen
+
+
 def test_labels_a_dataset_has_are_opened_to_check(page: Page, server, videos, tmp_path_factory):
     plain, labelled = tmp_path_factory.mktemp("sets") / "plain", tmp_path_factory.mktemp("sets") / "labelled"
     from_videos.make_dataset(videos, "Stack", plain)
