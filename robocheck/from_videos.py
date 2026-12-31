@@ -31,6 +31,10 @@ def stream(path: Path) -> tuple[int, int]:
     return v["width"], v["height"]
 
 
+def videos_in(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.iterdir() if p.suffix.lower() == ".mp4" and not p.name.startswith("."))
+
+
 def make_dataset(folder: Path, task: str, out: Path) -> int:
     """Write out, a new LeRobot v3 dataset of the folder's .mp4 files in name order, and return how many there are.
     Every file must have steady frame timing and all must share one frame rate and size, as LeRobot needs; a ValueError
@@ -42,7 +46,7 @@ def make_dataset(folder: Path, task: str, out: Path) -> int:
         raise ValueError("name the task the videos show")
     if out.exists() and any(out.iterdir()):
         raise ValueError(f"{out} is not empty; give a new folder")
-    videos = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".mp4" and not p.name.startswith("."))
+    videos = videos_in(folder)
     if not videos:
         raise ValueError(f"no .mp4 files in {folder}")
     shapes, problems = {}, []

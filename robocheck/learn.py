@@ -296,11 +296,14 @@ def train(root: Path, task: tasks.TaskFile, read, say, updates: int) -> tuple[in
     resolve = names.resolver(listed, grouped)
     test_docs = {v: docs[v] for v in test}
     mine = overview.scores(test_docs, lambda v: PredictionFile.model_validate_json((folder / "test" / f"{v}.json").read_text()), resolve)
-    theirs = overview.scores(test_docs, lambda v: overview.given_labels(root, v) if before is None
-                             else overview.test_labels(root, key, before, v), resolve)
+    given = overview.scores(test_docs, lambda v: overview.given_labels(root, v), resolve)
+    theirs = overview.scores(test_docs, lambda v: overview.test_labels(root, key, before, v), resolve) if before else (
+        given or overview.scores(test_docs, lambda v: overview.ai_labels(root, key, v), resolve))
     outcome = overview.verdict(mine, theirs)[0]
+    # A first model takes the place of drafts made from the user's guide only when it is better, or when the user says so.
+    over_ai = before is None and not given and bool(tasks.ai_runs(root, key))
     folder.rename(overview.model_dir(root, key, number))
-    if outcome != "worse":
+    if outcome == "better" or outcome != "worse" and not over_ai:
         use(root, key, number)
     return number, outcome
 

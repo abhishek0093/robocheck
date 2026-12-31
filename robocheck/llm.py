@@ -163,6 +163,8 @@ def _ask_claude(model: Model, system: str, parts: list[str | bytes], schema: dic
         raise NoAnswer("the model declined to label this episode")
     if said.stop_reason == "max_tokens":
         raise NoAnswer(f"the answer was cut off at {MAX_TOKENS:,} tokens")
+    if said.stop_reason is None:
+        raise BadAnswer("the connection broke off before the answer was complete")
     if said.stop_reason != "end_turn":
         raise BadAnswer(f"the answer did not fit the asked shape ({said.stop_reason})")
     text = next((b.text for b in reversed(said.content) if b.type == "text"), None)

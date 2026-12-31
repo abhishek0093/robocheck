@@ -167,6 +167,17 @@ def choose(root: Path, task: tasks.TaskFile, episodes: list[int] | None, rest: b
     return left if rest else [e for e in left if not e.test][:PILOT]
 
 
+def try_again(root: Path, task: tasks.TaskFile) -> list[tasks.TaskEpisode]:
+    """Up to PILOT episodes to try the guide on when it changed after the last run: those drafted that nobody has reviewed,
+    then new ones. Never test episodes."""
+    runs = tasks.ai_runs(root, task.key)
+    if not runs or (tasks.ai_path(root, task.key, runs[-1], "x").parent / "guide.md").read_text() == guide_path(root, task.key).read_text():
+        return []
+    left = [e for e in task.episodes if not e.test and not (root / "reviews" / f"{e.video_id}.json").exists()]
+    drafted = lambda e: any(tasks.ai_path(root, task.key, n, e.video_id).exists() for n in runs)  # noqa: E731
+    return sorted(left, key=lambda e: not drafted(e))[:PILOT]
+
+
 def picture_tokens(root: Path, records: list[EpisodeRecord]) -> int:
     """Claude's tokens for the sheets of these episodes: one per 28 x 28 pixels, partly filled ones counted."""
     total = 0
@@ -241,6 +252,8 @@ def spent(about: dict) -> float | None:
 def page(root: Path, task: tasks.TaskFile) -> dict:
     """What the Overview shows for labelling with Claude: whether there is a key (never the key), the guide, what the
     next run would send and cost, and how the last one went."""
+    from . import handoff  # it uses this module
+
     path, model, runs = guide_path(root, task.key), llm.Model(), tasks.ai_runs(root, task.key)
     text = path.read_text() if path.exists() else template(task.task)
     try:
@@ -264,10 +277,12 @@ def page(root: Path, task: tasks.TaskFile) -> dict:
             return {"episode": episode, "state": "left"}
         last = {"number": runs[-1], "drafted": len(about["drafted"]), "cost": spent(about), "stopped": about["stopped"],
                 "started": about.get("started"), "episodes": [how(e) for e in about["asked"]]}
-    return {"key_saved": model.address in llm.saved_keys(), "model": model.name, "guide": text,
+    again = [] if pilot or problem else [e.episode_index for e in try_again(root, task)]
+    return {"again": again, "key_saved": model.address in llm.saved_keys(), "model": model.name, "guide": text,
             "guide_problem": problem, "pilot": pilot, "episodes": [e.episode_index for e in episodes],
             "minutes": sum(r.num_frames / r.fps for r in records) / 60,
-            "cost": llm.cost(model.name, picture_tokens(root, records), 0), "last": last}
+            "cost": llm.cost(model.name, picture_tokens(root, records), 0), "last": last,
+            "handoff": handoff.waiting(root, task.key), "batch": handoff.BATCH}
 
 
 def start(root: Path, key: str, episodes: list[int]) -> None:
