@@ -62,7 +62,7 @@ export function Header(p: Props) {
           {p.current ? `${p.current.dataset} · ${p.current.episode}` : "Pick an episode"}
           <span aria-hidden="true">▾</span>
         </button>
-        {p.pickerOpen && <VideoPicker videos={p.videos} error={p.videosError} currentId={p.current?.video_id ?? null} onOpen={p.onOpen} onNew={p.onNew} />}
+        {p.pickerOpen && <VideoPicker videos={p.videos} error={p.videosError} current={p.current} onOpen={p.onOpen} onNew={p.onNew} />}
       </div>
       {p.view && (
         <div className="counts" aria-label="Decided per level">
@@ -109,10 +109,10 @@ function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void 
   return null;
 }
 
-function VideoPicker({ videos, error, currentId, onOpen, onNew }: {
-  videos: VideoItem[]; error: string | null; currentId: string | null; onOpen: (id: string) => void; onNew: (() => void) | null;
+function VideoPicker({ videos, error, current, onOpen, onNew }: {
+  videos: VideoItem[]; error: string | null; current: VideoItem | null; onOpen: (id: string) => void; onNew: (() => void) | null;
 }) {
-  const [dataset, setDataset] = useState("all");
+  const [dataset, setDataset] = useState(current?.dataset ?? "all"); // each opening starts at the dataset being reviewed
   const [task, setTask] = useState("all");
   const [status, setStatus] = useState("all");
   const datasets = useMemo(() => [...new Set(videos.map((v) => v.dataset))].sort(), [videos]);
@@ -163,7 +163,7 @@ function VideoPicker({ videos, error, currentId, onOpen, onNew }: {
           {items.map((v) => {
             const st = videoStatus(v);
             return (
-              <button key={v.video_id} className={`video-item${v.video_id === currentId ? " current" : ""}`} onClick={() => onOpen(v.video_id)}>
+              <button key={v.video_id} className={`video-item${v.video_id === current?.video_id ? " current" : ""}`} onClick={() => onOpen(v.video_id)}>
                 <span className="mono">{v.episode}</span>
                 <span className={`vstatus ${st}`}>
                   {st === "reviewed" ? <Glyph name="approved" />

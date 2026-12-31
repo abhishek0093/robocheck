@@ -163,3 +163,24 @@ def test_an_add_refused_while_the_server_is_down_can_be_tried_again(page: Page, 
     page.keyboard.press("Enter")  # refused by the stopped queue
     page.wait_for_timeout(300)
     expect(page.locator(".inserting .btn.primary", has_text="Add subtask")).to_be_visible()
+
+
+def test_the_picker_opens_on_the_dataset_being_reviewed(page: Page, task):
+    """QA 2026-12-31: it opened on every dataset, so the one being reviewed had to be chosen again each time."""
+    record = json.loads((task.root / "episodes" / "owner__packed__ep1.json").read_text())
+    (task.root / "episodes" / "owner__other__ep7.json").write_text(json.dumps(record | {"dataset": "owner/other", "episode_index": 7}))
+    open_episode(page, task, "ep 0")
+    picker, button = page.get_by_role("dialog", name="Pick an episode"), page.locator("#picker")
+    button.click()
+    expect(picker.get_by_label("Dataset")).to_have_value("packed")
+    expect(picker.locator(".group-name")).to_have_text(["packed · Fold the towel"])
+    picker.get_by_label("Dataset").select_option("all")  # the others are one choice away
+    expect(picker.locator(".group-name")).to_have_count(2)
+    page.keyboard.press("Escape")
+    button.click()
+    expect(picker.get_by_label("Dataset")).to_have_value("packed")
+    picker.get_by_label("Dataset").select_option("other")
+    picker.locator(".video-item").click()
+    expect(button).to_contain_text("other")
+    button.click()
+    expect(picker.get_by_label("Dataset")).to_have_value("other")  # it follows the open episode

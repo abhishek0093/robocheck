@@ -12,6 +12,7 @@ shirt-packing video that also has cycles and several episodes, which LeRobot epi
 - **The draft line** above the outline says whose labels you started from: the dataset's, a model's or Claude's. Until
   you make the first change you can switch to another draft there; afterwards your review keeps the one it started from.
 - **Next episode (⇧J)** saves and opens the next episode of the same task that is not finished.
+- **The episode list** (the picker at the top) opens on the dataset you are reviewing; choose All under Dataset for the others.
 - **+ New task**, the first row of the episode list, adds a folder of videos or a dataset ([usage](usage.md#add-data-new-task)).
 - **Overview** in the header opens the task's page: drafting with Claude, training a model, writing the labelled dataset, the
   scores, what was wrong in the dataset's labels and how many fixes each draft needed. Your review stays open underneath, unsaved changes included; Esc goes back.
